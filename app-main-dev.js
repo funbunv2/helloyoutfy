@@ -5588,6 +5588,18 @@ function bindCoreAudioListeners(player) {
 }
 
 function rebindAudioListeners() {
+  // Restore the original per-player lyrics binding guard on crossfade.
+  if (lyricsManager && !audio.dataset.lyricsListenersBound) {
+    const player = audio;
+    player.addEventListener('timeupdate', () => {
+      if (player === audio) lyricsManager?.handleTimeUpdate();
+    });
+    player.addEventListener('loadedmetadata', () => {
+      if (player === audio && lyricsManager) lyricsManager.songDuration = audio.duration || 0;
+    });
+    player.dataset.lyricsListenersBound = '1';
+  }
+
   // Point the module-level EQ node variables (gainNode/bassNode/midNode/trebleNode) at
   // whichever physical element is now the active `audio`. Without this, EQ sliders keep
   // adjusting whatever chain was active before the swap — a chain attached to the element
@@ -7374,6 +7386,7 @@ class UnifiedLyricsManager {
             player.addEventListener('loadedmetadata', () => {
                 if (player === audio) this.songDuration = Number.isFinite(audio.duration) ? audio.duration : 0;
             });
+            player.dataset.lyricsListenersBound = '1';
         });
     }
     async toggle() {
@@ -8121,17 +8134,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
   startLyricsSync() {
       if (this.lyricsSyncRunning) return;
       this.lyricsSyncRunning = true;
-      let lastUpdate = -Infinity;
-      const loop = (now = performance.now()) => {
+      const loop = () => {
           if (!this.lyricsSyncRunning) return;
           if (audio.paused || document.hidden || !this.isOpen) {
               this.lyricsIdleTimer = setTimeout(loop, 250);
               return;
           }
-          if (!constrainedHardware || now - lastUpdate >= 32) {
-              lastUpdate = now;
-              this.handleTimeUpdate(false);
-          }
+          this.handleTimeUpdate(false);
           this.lyricsFrame = requestAnimationFrame(loop);
       };
       loop();
