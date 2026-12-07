@@ -3111,7 +3111,8 @@ isPlaying2 = false;
   static highlightCurrentTrack() {
     document.querySelectorAll('.queue-item').forEach((item, index) => {
       const queueIndex = Number(item.dataset.queueIndex ?? index);
-      item.classList.toggle('playing', queueIndex === currentTrackIndex);
+      const playing = queueIndex === currentTrackIndex;
+      if (item.classList.contains('playing') !== playing) item.classList.toggle('playing', playing);
     });
   }
 
@@ -3538,12 +3539,15 @@ async function playTrackAtIndex(where, a, index) {
   PlayerController.loadingTrackRequest = request;
   const stale = () => request !== PlayerController.trackRequest || queue[currentTrackIndex]?.uid !== track.uid;
   lyricsManager?.beginTrackPlayback(track, where, request);
-  if (lyricsManager) void lyricsManager.onTrackChange().catch(error => console.warn('Lyrics track change failed', error));
+  if (lyricsManager) {
+    setTimeout(() => {
+      if (!stale()) void lyricsManager.onTrackChange().catch(error => console.warn('Lyrics track change failed', error));
+    }, 0);
+  }
   console.log('playTrackAtIndex called, track:', track?.title);
 
   try {
     if (!a.paused) a.pause();
-    streamingManager.resetPlaybackSource(a);
     if (stale()) return;
 
     if (track.type === 'youtube' && !track.src) { toast('Track still loading...'); return; }
@@ -3583,21 +3587,10 @@ isPlaying2 = true;
 
     recordPlay(track);
     const imagethingy = document.getElementById('playerImg');
-    imagethingy.style.display = "";
+    if (imagethingy) imagethingy.style.display = "";
     updatePlayerUI(track);
     PlayerController.updatePlayPauseBtn();
     PlayerController.highlightCurrentTrack();
-    if (lyricsManager?.isOpen) lyricsManager.onTrackChange();
-
-    const theArtist = document.getElementById('playerArtist').innerText.split(',')[0];
-    const img = document.getElementById('playerImg');
-    const theTtitle = document.getElementById('playerTitle').innerText;
-
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: theTtitle,
-      artist: theArtist,
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-    });
   } catch (error) {
     if (stale()) return;
     console.error('Error playing track:', error);
@@ -3621,14 +3614,7 @@ isPlaying2 = false;
     const imagethingy = document.getElementById('playerImg');
     imagethingy.style.display = "";
     updatePlayerUI(queue[currentTrackIndex]);
-    const theArtist = document.getElementById('playerArtist').innerText.split(',')[0];
-    const img = document.getElementById('playerImg');
-    const theTtitle = document.getElementById('playerTitle').innerText;
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: theTtitle,
-      artist: theArtist,
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-    });  } finally {
+  } finally {
     if (PlayerController.loadingTrackRequest === request) PlayerController.loadingTrackRequest = null;
   }
 }
@@ -3648,17 +3634,6 @@ function recordPlay(track) {
   }
   playStats.trackStats[track.uid].plays++;
   playStats.totalPlays++;
-
-  if (lyricsManager?.isOpen) lyricsManager.onTrackChange();
-  
-  const img = document.getElementById('playerImg');
-  const theTtitle = document.getElementById('playerTitle').innerText;
-  const theArtist = document.getElementById('playerArtist').innerText.split(',')[0];
-   navigator.mediaSession.metadata = new MediaMetadata({
-      title: theTtitle,
-      artist: theArtist,
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-    });
 }
 
 function updatePlayTime(seconds) {
@@ -3692,61 +3667,55 @@ function updateGlassHomeHero(track) {
   const queueSongs = Array.isArray(queue) ? queue.length : 0;
   const activeTrack = track || queue[currentTrackIndex];
 
-  if (heroTrackCount) heroTrackCount.textContent = totalSongs.toLocaleString();
-  if (heroQueueCount) heroQueueCount.textContent = queueSongs.toLocaleString();
-  if (heroTitle) heroTitle.textContent = activeTrack?.title || 'No track playing';
-  if (heroArtist) heroArtist.textContent = activeTrack?.artist || (totalSongs ? 'Choose something from your library' : 'Select a track to begin');
+  setPlayerText(heroTrackCount, totalSongs.toLocaleString());
+  setPlayerText(heroQueueCount, queueSongs.toLocaleString());
+  setPlayerText(heroTitle, activeTrack?.title || 'No track playing');
+  setPlayerText(heroArtist, activeTrack?.artist || (totalSongs ? 'Choose something from your library' : 'Select a track to begin'));
   if (heroStatus) {
     const queueText = queueSongs === 1 ? '1 song in queue' : `${queueSongs} songs in queue`;
     const libraryText = totalSongs === 1 ? '1 saved song' : `${totalSongs} saved songs`;
-    heroStatus.textContent = totalSongs ? `${queueText} • ${libraryText}` : '0 songs ready';
+    setPlayerText(heroStatus, totalSongs ? `${queueText} • ${libraryText}` : '0 songs ready');
   }
-  if (heroArt) {
-    if (activeTrack?.albumArt) {
-      heroArt.style.backgroundImage = `linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0)), url("${activeTrack.albumArt}")`;
-    } else {
-      heroArt.style.backgroundImage = '';
-    }
+  if (heroArt && heroArt.__youtifyArtwork !== (activeTrack?.albumArt || '')) {
+    const artwork = activeTrack?.albumArt || '';
+    heroArt.style.backgroundImage = artwork ? `linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0)), url("${artwork}")` : '';
+    heroArt.__youtifyArtwork = artwork;
   }
   updateFavoriteNowButton();
 }
 
-function updatePlayerUIWithoutAAB(track) {
-  const title = document.getElementById('playerTitle');
-  const artist = document.getElementById('playerArtist');
-  const img = document.getElementById('playerImg');
-
-  if (title) title.textContent = track.title || 'Unknown Track';
-  if (artist) artist.textContent = track.artist || 'Unknown Artist';
-  if (img) img.src = track.albumArt || '';
-
-  updateGlassHomeHero(track);
-  updateMiniPlayer(track);
-  navigator.mediaSession.metadata = new MediaMetadata({
-      title: title.textContent,
-      artist: artist.textContent.split(",")[0],
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-  });
+function setPlayerText(node, value) {
+  if (node && node.textContent !== value) node.textContent = value;
 }
-
-function updatePlayerUI(track) {
-  const title = document.getElementById('playerTitle');
-  const artist = document.getElementById('playerArtist');
-  const img = document.getElementById('playerImg');
-
-  if (title) title.textContent = track.title || 'Unknown Track';
-  if (artist) artist.textContent = track.artist || 'Unknown Artist';
-  if (img) img.src = track.albumArt || '';
-
+function setPlayerArtwork(node, value) {
+  if (node && node.getAttribute('src') !== value) node.setAttribute('src', value);
+}
+let lastMediaSessionTrack = null;
+function updatePlayerMediaMetadata(track) {
+  if (!navigator.mediaSession || typeof MediaMetadata !== 'function') return;
+  const fields = [track.title || 'Unknown Track', (track.artist || 'Unknown Artist').split(",")[0],
+    track.albumArt || 'data:image/png;base64,'];
+  if (lastMediaSessionTrack?.every((value, i) => value === fields[i])) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: fields[0], artist: fields[1],
+    artwork: [{ src: fields[2], sizes: '512x512', type: 'image/jpeg' }]
+  });
+  lastMediaSessionTrack = fields;
+}
+function updatePlayerUIWithoutAAB(track) {
+  if (!track) return;
+  setPlayerText(document.getElementById('playerTitle'), track.title || 'Unknown Track');
+  setPlayerText(document.getElementById('playerArtist'), track.artist || 'Unknown Artist');
+  setPlayerArtwork(document.getElementById('playerImg'), track.albumArt || '');
   updateGlassHomeHero(track);
   updateMiniPlayer(track);
+  updatePlayerMediaMetadata(track);
+}
+function updatePlayerUI(track) {
+  if (!track) return;
+  updatePlayerUIWithoutAAB(track);
   ThemeManager.applyAlbumColors(track);
   FullLyricsPlayer.syncTrackInfo();
-  navigator.mediaSession.metadata = new MediaMetadata({
-      title: title.textContent,
-      artist: artist.textContent.split(",")[0],
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-  });
 }
 
 function noAlbumArtBackground() {
@@ -3785,11 +3754,11 @@ function updateMiniPlayer(track) {
   const title  = document.getElementById('miniTitle');
   const artist = document.getElementById('miniArtist');
   const btn    = document.getElementById('miniPlayBtn');
-  if (img)    img.src         = track.albumArt || '';
-  if (title)  title.textContent  = track.title || 'Unknown';
-  if (artist) artist.textContent = track.artist || 'Unknown Artist';
-  if (btn)    btn.textContent = (isPlaying1 || isPlaying2) ? '⏸' : '▶';
-  mini.classList.add('show');
+  setPlayerArtwork(img, track.albumArt || '');
+  setPlayerText(title, track.title || 'Unknown');
+  setPlayerText(artist, track.artist || 'Unknown Artist');
+  setPlayerText(btn, (isPlaying1 || isPlaying2) ? '⏸' : '▶');
+  if (!mini.classList.contains('show')) mini.classList.add('show');
 }
 
 function initMiniPlayer() {
@@ -7419,6 +7388,18 @@ class UnifiedLyricsManager {
         }
     }
     async onTrackChange() {
+        const track = queue[currentTrackIndex];
+        const key = track ? this.getLyricsTrackId(track) : null;
+        const open = this.isOpen;
+        const current = this.trackChangeJob;
+        if (current && current.key === key && current.open === open) return current.promise;
+        const job = { key, open, promise: null };
+        this.trackChangeJob = job;
+        job.promise = this.loadTrackChange();
+        try { return await job.promise; }
+        finally { if (this.trackChangeJob === job) this.trackChangeJob = null; }
+    }
+    async loadTrackChange() {
         this.updateLyricPreloads();
         if (this.isFetching) {
             const t = queue[currentTrackIndex];
@@ -10658,9 +10639,9 @@ function updateFavoriteNowButton() {
   const btn = document.getElementById('favoriteNowBtn');
   const currentTrack = queue[currentTrackIndex];
   if (!btn) return;
-  btn.textContent = currentTrack?.uid && favoriteTracks.has(currentTrack.uid)
+  setPlayerText(btn, currentTrack?.uid && favoriteTracks.has(currentTrack.uid)
     ? 'Remove from favorites'
-    : 'Favorite current track';
+    : 'Favorite current track');
 }
 
 function playRandomTrack() {
@@ -12486,14 +12467,20 @@ function handleEffectsButtonClick() {
 
 
 document.addEventListener('DOMContentLoaded', () => {
+  let trackInfoFrame = null;
+  const observer = new MutationObserver(() => {
+    if (trackInfoFrame !== null) return;
+    trackInfoFrame = requestAnimationFrame(() => {
+      trackInfoFrame = null;
+      FullLyricsPlayer.syncTrackInfo();
+    });
+  });
   ['playerImg', 'playerTitle', 'playerArtist'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
-    new MutationObserver(() => FullLyricsPlayer.syncTrackInfo()).observe(el, {
-      attributes: true,
-      childList: true,
-      characterData: true
-    });
+    observer.observe(el, id === 'playerImg'
+      ? { attributes: true, attributeFilter: ['src'] }
+      : { childList: true, characterData: true, subtree: true });
   });
 });
 
