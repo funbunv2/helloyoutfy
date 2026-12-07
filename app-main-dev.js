@@ -1835,7 +1835,6 @@ class AudioEngine {
     const el = document.getElementById('crossfadeValue');
     if (el) el.textContent = value
     localStorage.setItem('youtifiy_crossfade', value);
-    PlayerController.scheduleCrossfade();
   }
 
   static toggleEffects() {
@@ -3190,35 +3189,6 @@ isPlaying2 = false;
     } catch (error) { apply(); cleanup(); }
   }
 
-  static crossfadeStartTimer = null;
-  static crossfadeStarting = false;
-
-  static scheduleCrossfade() {
-    clearTimeout(this.crossfadeStartTimer);
-    this.crossfadeStartTimer = null;
-    const player = audio;
-    const fade = Number(crossfadeDuration);
-    if (!(fade > 0) || player.paused || player.ended || player.seeking ||
-        player.readyState < 3 || !(player.playbackRate > 0) || isCrossfading || this.crossfadeStarting) return;
-    const track = queue[currentTrackIndex];
-    if (!track) return;
-    const duration = Number.isFinite(player.duration) && player.duration > 0
-      ? player.duration : Number(track.duration);
-    const remaining = duration - player.currentTime;
-    if (!Number.isFinite(remaining) || remaining <= 0) return;
-    if (remaining > fade) {
-      // Wake once near the fade boundary. Media events reschedule on seeks,
-      // rate changes and buffering, so idle and ordinary playback need no poll.
-      const delay = Math.min(2147483647, Math.max(25, 1000 * (remaining - fade) / player.playbackRate));
-      this.crossfadeStartTimer = setTimeout(() => this.scheduleCrossfade(), delay);
-      return;
-    }
-    this.crossfadeStarting = true;
-    void this.startCrossfade(player)
-      .catch(error => console.warn('Could not start crossfade:', error))
-      .finally(() => { this.crossfadeStarting = false; });
-  }
-
   static async startCrossfade(a) {
     if (isCrossfading || Number(crossfadeDuration) <= 0) return;
     try { const j = window.YoutifyChat && window.YoutifyChat.jam; if (j && j.id && !j.host) return; } catch (e) {}
@@ -3261,8 +3231,8 @@ isPlaying2 = false;
       outChain.fadeNode.gain.setValueAtTime(1, audioContext.currentTime);
 
       fadingIn.pause();
-      streamingManager.resetPlaybackSource(fadingIn);
-      await new Promise(r => setTimeout(r, 20));
+      // Assigning the prepared source below resets the media element itself.
+      // Do not start an empty media load or wait before preparing the next track.
       if (stale()) return;
 
       const audioSrc = await streamingManager.prepareTrackForPlayback(nextTrack);
@@ -3345,12 +3315,10 @@ isPlaying2 = false;
       inChain.fadeNode.gain.setValueAtTime(1, t);
       session.completeVisualUpdate?.();
       fadingOut.pause();
-      streamingManager.resetPlaybackSource(fadingOut);
       session.transition?.skipTransition();
       session.visualCleanup?.();
       PlayerController.crossfadeSession = null;
       isCrossfading = false;
-      PlayerController.scheduleCrossfade();
     }, fadeDurationMs + 100);
   }
 
@@ -3361,8 +3329,6 @@ isPlaying2 = false;
   // audio2 and overwrite currentTrackIndex out from under whatever the user just navigated
   // to, several seconds after they moved on.
   static cancelCrossfade() {
-    clearTimeout(this.crossfadeStartTimer);
-    this.crossfadeStartTimer = null;
     const session = PlayerController.crossfadeSession;
     PlayerController.crossfadeSession = null;
     if (session) {
@@ -3388,7 +3354,6 @@ isPlaying2 = false;
         }
       } catch (e) {}
       try { audio2.pause(); } catch (e) {}
-      streamingManager.resetPlaybackSource(audio2);
       audio2.volume = currentVolume;
       audio.volume = currentVolume;
       isCrossfading = false;
@@ -3521,6 +3486,39 @@ function highlightCurrentTrack() { PlayerController.highlightCurrentTrack(); }
 function getNextTrackIndex()     { return PlayerController.getNextIndex(); }
 function startCrossfade(a)       { return PlayerController.startCrossfade(a); }
 
+// crossfade polling interval (runs every 50ms)
+try {
+  let crossfadeTriggered = false;
+
+  setInterval(async () => {
+    const songTitle = document.getElementById('playerTitle')?.textContent || '';
+    const mediaDuration = Number(audio.duration);
+    const trackDuration = Number.isFinite(mediaDuration) && mediaDuration > 0
+      ? mediaDuration
+      : Number(queue[currentTrackIndex]?.duration || 0);
+    const fadeSeconds = Number(crossfadeDuration) || 0;
+    const remaining = trackDuration - audio.currentTime;
+
+    if (!PlayerController.loadingTrackRequest && !audio.paused && !audio.seeking &&
+        !isCrossfading && !crossfadeTriggered && fadeSeconds > 0 &&
+        trackDuration > 0 && remaining > 0 && remaining <= fadeSeconds) {
+      crossfadeTriggered = true;
+      try {
+        await PlayerController.startCrossfade(audio);
+      } finally {
+        crossfadeTriggered = false;
+      }
+    }
+    if (songTitle != "No track playing") {
+      try {
+      if (queue[currentTrackIndex]?.title && queue[currentTrackIndex].title.slice(0, 3) != songTitle.slice(0, 3)) {
+        updatePlayerUIWithoutAAB(queue[currentTrackIndex]);
+      }
+      } catch (e) {}
+    }
+  }, 50);
+} catch (e) {}
+
 // ============================================================================
 // PLAYBACK & TRACK PLAY
 // ============================================================================
@@ -3537,6 +3535,7 @@ async function playTrackAtIndex(where, a, index) {
   currentTrackIndex = index;
   const track = queue[index];
   const request = PlayerController.trackRequest = (PlayerController.trackRequest || 0) + 1;
+  PlayerController.loadingTrackRequest = request;
   const stale = () => request !== PlayerController.trackRequest || queue[currentTrackIndex]?.uid !== track.uid;
   lyricsManager?.beginTrackPlayback(track, where, request);
   if (lyricsManager) void lyricsManager.onTrackChange().catch(error => console.warn('Lyrics track change failed', error));
@@ -3545,7 +3544,6 @@ async function playTrackAtIndex(where, a, index) {
   try {
     if (!a.paused) a.pause();
     streamingManager.resetPlaybackSource(a);
-    await new Promise(r => setTimeout(r, 50));
     if (stale()) return;
 
     if (track.type === 'youtube' && !track.src) { toast('Track still loading...'); return; }
@@ -3630,7 +3628,8 @@ isPlaying2 = false;
       title: theTtitle,
       artist: theArtist,
       artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-    });
+    });  } finally {
+    if (PlayerController.loadingTrackRequest === request) PlayerController.loadingTrackRequest = null;
   }
 }
 
@@ -5567,15 +5566,8 @@ const addCurrentTrackToPlaylist = () => PlaylistManager.addCurrent();
 function bindCoreAudioListeners(player) {
   // Crossfade swaps the two existing players. Only the live one drives the UI.
   player.addEventListener('timeupdate', () => {
-    if (player !== audio) return;
-    PlayerController.updateProgressBar();
-    if (Number(crossfadeDuration) > 0) PlayerController.scheduleCrossfade();
+    if (player === audio) PlayerController.updateProgressBar();
   });
-  for (const name of ['playing', 'pause', 'seeking', 'seeked', 'ratechange', 'waiting', 'durationchange', 'emptied']) {
-    player.addEventListener(name, () => {
-      if (player === audio) PlayerController.scheduleCrossfade();
-    });
-  }
   player.addEventListener('ended', () => {
     if (player === audio && !isCrossfading) PlayerController.next(0, false, true);
   });
