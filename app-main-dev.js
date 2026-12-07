@@ -225,11 +225,25 @@ class Utils {
     return div.innerHTML;
   }
 
-  static matchesTrack(track, query) {
+  static trackSearchText = new WeakMap();
+
+  static trackMatcher(query) {
     const normalize = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
     const words = normalize(query).trim().split(/\s+/).filter(Boolean);
-    const text = [track.title, track.artist, track.album].map(normalize).join(' ');
-    return words.every(word => text.includes(word));
+    if (!words.length) return () => true;
+    return track => {
+      const { title, artist, album } = track;
+      let cached = this.trackSearchText.get(track);
+      if (!cached || cached.title !== title || cached.artist !== artist || cached.album !== album) {
+        cached = { title, artist, album, text: [title, artist, album].map(normalize).join(' ') };
+        this.trackSearchText.set(track, cached);
+      }
+      return words.every(word => cached.text.includes(word));
+    };
+  }
+
+  static matchesTrack(track, query) {
+    return this.trackMatcher(query)(track);
   }
 
   static formatTime(seconds) {
@@ -3096,16 +3110,23 @@ isPlaying2 = false;
     const liveSeconds = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
     const currentSeconds = Math.max(0, Math.min(durationSeconds,
       Number.isFinite(previewSeconds) ? previewSeconds : liveSeconds));
-    const percent = durationSeconds > 0 ? currentSeconds / durationSeconds * 100 : 0;
-    if (fill) fill.style.width = percent + '%';
+    const percent = (durationSeconds > 0 ? currentSeconds / durationSeconds * 100 : 0) + '%';
+    const currentLabel = Utils.formatTime(currentSeconds);
+    const durationLabel = Utils.formatTime(audio.duration);
+    if (fill && fill.style.width !== percent) fill.style.width = percent;
     if (progressSlider) {
-      progressSlider.style.setProperty('--slider-progress', percent + '%');
-      progressSlider.setAttribute('aria-valuemax', String(Math.round(durationSeconds)));
-      progressSlider.setAttribute('aria-valuenow', String(Math.round(currentSeconds)));
-      progressSlider.setAttribute('aria-valuetext', `${Utils.formatTime(currentSeconds)} of ${Utils.formatTime(durationSeconds)}`);
+      if (progressSlider.style.getPropertyValue('--slider-progress') !== percent) {
+        progressSlider.style.setProperty('--slider-progress', percent);
+      }
+      const max = String(Math.round(durationSeconds));
+      const value = String(Math.round(currentSeconds));
+      const label = `${currentLabel} of ${Utils.formatTime(durationSeconds)}`;
+      if (progressSlider.getAttribute('aria-valuemax') !== max) progressSlider.setAttribute('aria-valuemax', max);
+      if (progressSlider.getAttribute('aria-valuenow') !== value) progressSlider.setAttribute('aria-valuenow', value);
+      if (progressSlider.getAttribute('aria-valuetext') !== label) progressSlider.setAttribute('aria-valuetext', label);
     }
-    if (current) current.textContent = Utils.formatTime(currentSeconds);
-    if (duration) duration.textContent = Utils.formatTime(audio.duration);
+    if (current && current.textContent !== currentLabel) current.textContent = currentLabel;
+    if (duration && duration.textContent !== durationLabel) duration.textContent = durationLabel;
     if (lyricsManager?.isOpen && !lyricsManager.amEl?.hasAttribute('data-yl-mini-big')) lyricsManager.handleTimeUpdate(false);
   }
 
@@ -3815,12 +3836,7 @@ class QueueManager {
       return;
     }
 
-    const entries = queue
-      .map((track, index) => ({ track, index }))
-      .filter(({ track }) => {
-        if (!isFiltered) return true;
-        return Utils.matchesTrack(track, normalizedQuery);
-      });
+    const entries = getVisibleQueueEntries(normalizedQuery);
     QueueManager.updateSearchControls(entries.length, queue.length, isFiltered, entries.map(entry => entry.track));
 
     if (entries.length === 0) {
@@ -3875,21 +3891,29 @@ class QueueManager {
     QueueManager.updateSearchControls(entries.length, queue.length, isFiltered, entries.map(entry => entry.track));
   }
 
-  static durationPending = new Map();
+  static durationPending = new Set();
   static durationReading = new Set();
   static durationWorkers = 0;
+  static durationStatusFrame = null;
 
   static loadMissingDurations() {
+    const now = Date.now();
+    this.durationPending.clear();
     for (const track of queue) {
       if (Number.isFinite(Number(track.duration)) && Number(track.duration) > 0) continue;
       if (track.type === 'youtube' && !track.src) continue;
-      if (track.durationRetryAfter > Date.now() || this.durationReading.has(track)) continue;
-      this.durationPending.set(track, track);
+      if (track.durationRetryAfter > now || this.durationReading.has(track)) continue;
+      this.durationPending.add(track);
     }
+    this.drainMissingDurations();
+  }
+
+  static drainMissingDurations() {
     while (this.durationWorkers < 3 && this.durationPending.size) {
-      const track = this.durationPending.keys().next().value;
+      const track = this.durationPending.values().next().value;
       this.durationPending.delete(track);
-      if (!queue.includes(track)) continue;
+      const duration = Number(track.duration);
+      if (!queue.includes(track) || (Number.isFinite(duration) && duration > 0)) continue;
       this.durationWorkers++; this.durationReading.add(track);
       this.getAudioDuration(track).then(duration => {
         if (!Number.isFinite(duration) || duration <= 0) throw new Error('Duration unavailable');
@@ -3898,8 +3922,13 @@ class QueueManager {
         if (el) el.textContent = Utils.formatTime(duration);
       }).catch(() => { track.durationRetryAfter = Date.now() + 60000; }).finally(() => {
         this.durationWorkers--; this.durationReading.delete(track);
-        QueueManager.refreshSearchStatus();
-        QueueManager.loadMissingDurations();
+        if (this.durationStatusFrame === null) {
+          this.durationStatusFrame = requestAnimationFrame(() => {
+            this.durationStatusFrame = null;
+            this.refreshSearchStatus();
+          });
+        }
+        this.drainMissingDurations();
       });
     }
   }
@@ -5553,40 +5582,23 @@ const addCurrentTrackToPlaylist = () => PlaylistManager.addCurrent();
 
 
 
-function rebindAudioListeners() {
-  // audio/audio2 are two fixed, persistent <audio> elements that get swapped
-  // by reference on every crossfade (see PlayerController crossfade code) -
-  // they are never recreated. addEventListener never replaces a prior
-  // listener, so re-adding the same three "core" listeners here on every
-  // swap silently stacked duplicate listeners forever, causing things like
-  // next-track firing multiple times per song end after repeated crossfades.
-  // Guard with a one-time marker per physical element instead.
-  if (!audio.dataset.coreListenersBound) {
-    audio.addEventListener('timeupdate', () => PlayerController.updateProgressBar());
-    audio.addEventListener('ended', (e) => {
-      // During a crossfade the old physical element can still emit `ended` after
-      // the references have been swapped. Only the currently-active element may
-      // advance the queue, otherwise a completed fade can immediately skip again.
-      if (e.currentTarget === audio && !isCrossfading) {
-        PlayerController.next(0, false, true);
-      }
-    });
-    audio.addEventListener('loadedmetadata', () => {
+function bindCoreAudioListeners(player) {
+  // Crossfade swaps the two existing players. Only the live one drives the UI.
+  player.addEventListener('timeupdate', () => {
+    if (player === audio) PlayerController.updateProgressBar();
+  });
+  player.addEventListener('ended', () => {
+    if (player === audio && !isCrossfading) PlayerController.next(0, false, true);
+  });
+  player.addEventListener('loadedmetadata', () => {
+    if (player === audio) {
       const d = document.getElementById('duration');
       if (d) d.textContent = Utils.formatTime(audio.duration);
-    });
-    audio.dataset.coreListenersBound = '1';
-  }
+    }
+  });
+}
 
-  // Rebind lyrics manager if it's active (also guarded per-element)
-  if (lyricsManager && !audio.dataset.lyricsListenersBound) {
-    audio.addEventListener('timeupdate', lyricsManager.handleTimeUpdate);
-    audio.addEventListener('loadedmetadata', () => {
-      lyricsManager.songDuration = audio.duration || 0;
-    });
-    audio.dataset.lyricsListenersBound = '1';
-  }
-
+function rebindAudioListeners() {
   // Point the module-level EQ node variables (gainNode/bassNode/midNode/trebleNode) at
   // whichever physical element is now the active `audio`. Without this, EQ sliders keep
   // adjusting whatever chain was active before the swap — a chain attached to the element
@@ -7374,7 +7386,6 @@ class UnifiedLyricsManager {
             player.addEventListener('loadedmetadata', () => {
                 if (player === audio) this.songDuration = Number.isFinite(audio.duration) ? audio.duration : 0;
             });
-            player.dataset.lyricsListenersBound = '1';
         });
     }
     async toggle() {
@@ -10373,19 +10384,7 @@ audio.onplay = function() {isPlaying1 = true; PlayerController.updatePlayPauseBt
 audio.onpause = function() {isPlaying1 = false; PlayerController.updatePlayPauseBtn();};
 audio2.onplay = function() {isPlaying2 = true; PlayerController.updatePlayPauseBtn();};
 audio2.onpause = function() {isPlaying2 = false; PlayerController.updatePlayPauseBtn();};
-audio.addEventListener('timeupdate', () => PlayerController.updateProgressBar());
-audio.addEventListener('ended', (e) => {
-  // Ignore the old physical audio element finishing after a crossfade swap.
-  // Its ended event must not advance the queue a second time.
-  if (e.currentTarget === audio && !isCrossfading) {
-    PlayerController.next(0, false, true);
-  }
-});
-audio.addEventListener('loadedmetadata', () => {
-  const d = document.getElementById('duration');
-  if (d) d.textContent = Utils.formatTime(audio.duration);
-});
-audio.dataset.coreListenersBound = '1';
+[audio, audio2].forEach(bindCoreAudioListeners);
 
 if (navigator.mediaSession) {
   try { navigator.mediaSession.setActionHandler('nexttrack', () => PlayerController.next(0, false)); } catch {}
@@ -10624,14 +10623,13 @@ function getQueueSearchQuery() {
   return String(document.getElementById('searchInput')?.value || '').trim().toLowerCase();
 }
 
-function getVisibleQueueEntries() {
-  const normalizedQuery = getQueueSearchQuery();
-  return queue
-    .map((track, index) => ({ track, index }))
-    .filter(({ track }) => {
-      if (!normalizedQuery) return true;
-      return Utils.matchesTrack(track, normalizedQuery);
-    });
+function getVisibleQueueEntries(query = getQueueSearchQuery()) {
+  const matches = Utils.trackMatcher(query);
+  const entries = [];
+  queue.forEach((track, index) => {
+    if (matches(track)) entries.push({ track, index });
+  });
+  return entries;
 }
 
 function loadFavoriteTracks() {
@@ -13374,18 +13372,19 @@ const state = {
 };
 
 /* ---------- tiny helpers ---------- */
+const chatTimeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const chatDayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
 function shortTime(ts) {
   if (!ts) return "";
   const d = new Date(ts);
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? d.toString() : chatTimeFormat.format(d);
 }
-function dayLabel(ts) {
-  const d = new Date(ts), now = new Date();
-  const same = (a, b) => a.toDateString() === b.toDateString();
-  if (same(d, now)) return "Today";
-  const y = new Date(now); y.setDate(y.getDate() - 1);
-  if (same(d, y)) return "Yesterday";
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+function dayLabel(ts, today, yesterday, tomorrow) {
+  const d = new Date(ts);
+  if (d >= today && d < tomorrow) return "Today";
+  if (d >= yesterday && d < today) return "Yesterday";
+  return Number.isNaN(d.getTime()) ? d.toString() : chatDayFormat.format(d);
 }
 function initials(name) {
   return (name || "?").trim().slice(0, 1).toUpperCase() || "?";
@@ -13493,15 +13492,17 @@ function avatarEl(uid, name, size) {
 function paintAvatarInto(id, uid, name) {
   const host = $(id);
   if (!host) return;
-  host.innerHTML = "";
   const src = pfpFor(uid);
   if (src) {
-    const img = document.createElement("img");
-    img.src = src; img.alt = name || "";
-    img.onerror = () => { host.innerHTML = ""; host.textContent = initials(name); };
-    host.appendChild(img);
+    let img = host.firstElementChild;
+    if (img?.tagName !== "IMG") img = document.createElement("img");
+    img.alt = name || "";
+    img.onerror = () => { if (img.parentElement === host) host.textContent = initials(img.alt); };
+    if (img.getAttribute("src") !== src) img.src = src;
+    if (img.parentElement !== host) host.replaceChildren(img);
   } else {
-    host.textContent = initials(name);
+    const label = initials(name);
+    if (host.firstElementChild || host.textContent !== label) host.textContent = label;
   }
 }
 function refreshOwnAvatars() {
@@ -13790,14 +13791,23 @@ function endSessionLocal() {
   sessionStarted = false;
   try { if (jam.id && jam.host) endJam(); else if (jam.id) leaveJam(); } catch (e) {}
   try { stopTyping(); } catch (e) {}
+  listenTyping(null);
+  for (const key of ["unsubThread", "unsubReads"]) {
+    try { state[key]?.(); } catch (e) {}
+    state[key] = null;
+  }
+  state.openThread = null;
+  state.threadReads = {};
+  threadPage = null;
   try { if (meRef) dbfns.remove(meRef); } catch (e) {}
+  clearTimeout(reconnectTimer);
   while (sessionTeardown.length) {
     const fn = sessionTeardown.pop();
     try { fn(); } catch (e) {}
   }
   meRef = null;
   profileHydrated = false;
-  state.people = {}; state.profiles = {}; state.threads = {};
+  state.profiles = {};
   state.stats = {}; state.lastSeen = {}; state.typing = {};
   state.people = {}; state.threads = {}; state.groups = {};
   lastRoomMsgs = null; lastThreadMsgs = null; lastNewsMsgs = null;
@@ -13805,6 +13815,9 @@ function endSessionLocal() {
 
 function startSession() {
   const { ref, set, onValue, onDisconnect, update } = dbfns;
+  const listeners = new AbortController();
+  trackSession(() => listeners.abort());
+  const listenerOptions = { signal: listeners.signal };
 
   meRef = ref(db, `${ROOT}/presence/${state.uid}`);
 
@@ -13873,19 +13886,19 @@ function startSession() {
         const p = P();
         if (p && p.isActiveElement && !p.isActiveElement(e.target)) return;
         if (jam.id && jam.host && !jam.applying) publishJam(true);
-      });
+      }, listenerOptions);
     });
   });
   // the crossfade finishing is the moment the host's track actually changes
   document.addEventListener("youtify:crossfade-swapped", () => {
     if (jam.id && jam.host && !jam.applying) publishJam(true);
-  });
+  }, listenerOptions);
 
   window.addEventListener("beforeunload", () => {
     try { if (meRef) dbfns.remove(meRef); } catch (e) {}
     try { if (jam.id && jam.host) dbfns.remove(dbfns.ref(db, `${ROOT}/jams/${jam.id}`)); } catch (e) {}
     try { stopTyping(); } catch (e) {}
-  });
+  }, listenerOptions);
 
   trackSession(listenModeration());
   trackSession(initAdmin());
@@ -13911,8 +13924,8 @@ function startSession() {
     if (document.hidden) { stopTyping(); return; }
     publishStats(false);
     markVisibleRead();
-  });
-  window.addEventListener("focus", markVisibleRead);
+  }, listenerOptions);
+  window.addEventListener("focus", markVisibleRead, listenerOptions);
 
   showView("room");
 }
@@ -13993,26 +14006,34 @@ function listenLastSeen() {
   });
 }
 
-let presSig = "", presNames = "";
 function listenPresence() {
   const { ref, onValue } = dbfns;
-  presSig = ""; presNames = "";
   return onValue(ref(db, `${ROOT}/presence`), (snap) => {
+    const previous = state.people;
     state.people = snap.val() || {};
-    const list = Object.values(state.people).filter(Boolean);
+    const keys = Object.keys(state.people);
+    const membershipChanged = keys.length !== Object.keys(previous).length ||
+      keys.some((uid) => !Object.hasOwn(previous, uid));
+    const namesChanged = membershipChanged ||
+      keys.some((uid) => state.people[uid]?.name !== previous[uid]?.name);
+    if (namesChanged) bumpCandidates();
 
-    const names = list.map((p) => (p.uid || "") + "|" + (p.name || "")).sort().join("\n");
-    if (names !== presNames) { presNames = names; bumpCandidates(); }
-
-    const sig = list.map((p) => (p.uid || "") + "|" + (p.name || "") + "|" + (p.track || "")).sort().join("\n");
-    if (sig === presSig) return;
-    presSig = sig;
-
-    const others = Object.keys(state.people).filter((k) => k !== state.uid).length;
-    const c = $("ycOnlineCount"); if (c) c.textContent = others ? String(others) : "";
-    if (state.view === "people") schedule("people", renderPeople);
-    if (threadsAreVisible()) schedule("dms", renderThreads);
-    if (state.view === "thread" && state.openThread) refreshThreadHead();
+    const avatarsChanged = keys.some((uid) => state.people[uid]?.pfp !== previous[uid]?.pfp);
+    const tracksChanged = keys.some((uid) => state.people[uid]?.track !== previous[uid]?.track);
+    const peopleChanged = namesChanged || avatarsChanged;
+    const others = keys.length - Number(Object.hasOwn(state.people, state.uid));
+    const count = others ? String(others) : "";
+    const badge = $("ycOnlineCount");
+    if (badge && badge.textContent !== count) badge.textContent = count;
+    if ((peopleChanged || tracksChanged) && canSee("people")) schedule("people", renderPeople);
+    if (peopleChanged && threadsAreVisible()) schedule("dms", renderThreads);
+    const uid = state.openThread?.uid;
+    const peer = state.people[uid], previousPeer = previous[uid];
+    const threadChanged = !!peer !== !!previousPeer || peer?.name !== previousPeer?.name ||
+      peer?.pfp !== previousPeer?.pfp || peer?.track !== previousPeer?.track;
+    if (uid && threadChanged && canSee("thread")) {
+      schedule("threadHead", () => { if (canSee("thread")) refreshThreadHead(); });
+    }
   });
 }
 
@@ -14720,15 +14741,14 @@ function paintTyping() {
   const el = $("ycTyping");
   if (!el) return;
   const names = typingNames();
-  if (!names.length) { el.classList.remove("on"); el.querySelector(".who").textContent = ""; return; }
-
-  let label;
+  let label = "";
   if (names.length === 1) label = names[0] + " is typing";
   else if (names.length === 2) label = names[0] + " and " + names[1] + " are typing";
-  else label = names.length + " people are typing";
+  else if (names.length) label = names.length + " people are typing";
 
-  el.querySelector(".who").textContent = label;
-  el.classList.add("on");
+  const who = el.querySelector(".who");
+  if (who.textContent !== label) who.textContent = label;
+  el.classList.toggle("on", !!label);
 }
 
 /* Entries expire by time, not by an event, so nudge the label periodically. */
@@ -15129,8 +15149,11 @@ async function openThreadSynced(tid, uid) {
     onChildChanged(q, put),
     onChildRemoved(q, (s) => { liveMap.delete(s.key); kick(); })
   ];
-  setTimeout(kick, 1200); // empty thread never fires a child event
-  state.unsubThread = () => offs.forEach((f) => { try { f(); } catch (e) {} });
+  const emptyTimer = setTimeout(kick, 1200); // empty thread never fires a child event
+  state.unsubThread = () => {
+    clearTimeout(emptyTimer);
+    offs.forEach((f) => { try { f(); } catch (e) {} });
+  };
 }
 
 /* Saves the thread against whatever revision the server is currently on. */
@@ -16197,19 +16220,13 @@ function isEmojiOnly(text) {
   try { return EMOJI_ONLY_RE.test(t); } catch (e) { return false; }
 }
 
-function profStamp(uid) {
-  const p = state.profiles && state.profiles[uid];
-  return p ? ((p.name || "") + ":" + (p.pfp ? p.pfp.length : 0)) : "";
-}
-
 function msgSignature(m, grouped, pinged, receiptLabel) {
   return [
     m.key || "", m.ts || 0, m.edited || 0, m.text || "", m.caption || "",
     m.image ? 1 : 0, m.gif ? 1 : 0, m.system ? 1 : 0, m.kind || "", m.name || "",
     m.replyTo ? (m.replyTo.key + "|" + (m.replyTo.text || "")) : "",
     m.reactions ? JSON.stringify(m.reactions) : "",
-    grouped ? 1 : 0, pinged ? 1 : 0, receiptLabel || "",
-    profStamp(m.uid)
+    grouped ? 1 : 0, pinged ? 1 : 0, receiptLabel || ""
   ].join("\u0001");
 }
 
@@ -16244,7 +16261,11 @@ function renderMessages(box, msgs, emptyText, force) {
   // only the newest of your own messages carries the receipt
   const isThreadBox = box.id === "ycThreadScroll";
   let lastOwnIdx = -1;
-  if (isThreadBox) msgs.forEach((m, i) => { if (!m.system && m.uid === state.uid) lastOwnIdx = i; });
+  if (isThreadBox) {
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (!msgs[i].system && msgs[i].uid === state.uid) { lastOwnIdx = i; break; }
+    }
+  }
 
   const want = [];
   // Pagination is part of this list. Leaving it out makes every existing row
@@ -16255,12 +16276,19 @@ function renderMessages(box, msgs, emptyText, force) {
     if (top) want.push(top);
   }
   const keep = new Set();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
   let prev = null;
+  let prevDay;
 
   msgs.forEach((m, idx) => {
-    const day = dayLabel(m.ts);
+    const day = dayLabel(m.ts, today, yesterday, tomorrow);
 
-    if (!prev || dayLabel(prev.ts) !== day) {
+    if (!prev || prevDay !== day) {
       const dkey = "day\u0001" + idx + "\u0001" + day;
       let d = cache.get(dkey);
       if (!d) {
@@ -16278,28 +16306,37 @@ function renderMessages(box, msgs, emptyText, force) {
     const grouped = !isSystem && prev && !prev.system &&
                     prev.uid === m.uid &&
                     Math.abs((m.ts || 0) - (prev.ts || 0)) < 4 * 60 * 1000 &&
-                    dayLabel(prev.ts) === day;
+                    prevDay === day;
     const pinged = !isSystem && !mine && mentionsMe(m);
     const showReceipt = isThreadBox && idx === lastOwnIdx && !isSystem;
     const receiptLabel = showReceipt ? receiptFor(m) : null;
 
     const key = "msg\u0001" + (m.key || ("idx" + idx));
     const sig = msgSignature(m, grouped, pinged, receiptLabel);
+    const avatar = !isSystem && !grouped ? pfpFor(m.uid) : null;
+    const name = !isSystem && !grouped ? (mine ? state.name : m.name || nameFor(m.uid)) : null;
 
     let entry = cache.get(key);
-    if (!entry || entry.sig !== sig) {
+    if (!entry || entry.sig !== sig || entry.avatar !== avatar || entry.name !== name) {
       const el = buildMessageRow(m, { mine, isSystem, grouped, pinged, showReceipt, receiptLabel, stick, box, quiet: first || !!entry });
-      entry = { el, sig };
+      entry = { el, sig, avatar, name };
       cache.set(key, entry);
     }
     want.push(entry.el); keep.add(key);
     prev = m;
+    prevDay = day;
   });
 
   cache.forEach((_, k) => { if (!keep.has(k)) cache.delete(k); });
 
-  // Remove obsolete nodes first so replacing one row doesn't shift every row
-  // after it. Keep unchanged rows (including images and the pagination marker).
+  const changed = syncChatRows(box, want);
+  if (box.dataset.rendered !== "1") box.dataset.rendered = "1";
+  if ((changed || force) && stick) scrollToBottom(box);
+  else if (changed) box.scrollTop = keepScroll;
+}
+
+// Drop obsolete nodes first so replacing one row leaves its neighbors in place.
+function syncChatRows(box, want) {
   let changed = false;
   const wantedNodes = new Set(want);
   for (const child of Array.from(box.children)) {
@@ -16310,21 +16347,31 @@ function renderMessages(box, msgs, emptyText, force) {
     if (cur !== want[i]) { box.insertBefore(want[i], cur || null); changed = true; }
   }
 
-  if (box.dataset.rendered !== "1") box.dataset.rendered = "1";
-  if ((changed || force) && stick) scrollToBottom(box);
-  else if (changed) box.scrollTop = keepScroll;
+  return changed;
 }
 
 function renderVisibleChat() {
   if (!panelIsOpen() || document.hidden) return;
   if (state.view === "room" && lastRoomMsgs) renderMessages($("ycRoomScroll"), lastRoomMsgs, "No messages yet. Say something 👀");
   else if (state.view === "announce" && lastNewsMsgs) renderMessages($("ycNewsScroll"), lastNewsMsgs, "No announcements yet.");
-  else if (state.view === "thread" && lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  else if (state.view === "thread") {
+    refreshThreadHead();
+    if (lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  }
   else if (state.view === "people") renderPeople();
   if (threadsAreVisible()) renderThreads();
 }
 
-function personRow(p) {
+function reuseChatRow(previous, rows, key, values, build) {
+  let entry = previous?.get(key);
+  if (!entry || values.some((value, index) => value !== entry.values[index])) {
+    entry = { values, node: build() };
+  }
+  rows.set(key, entry);
+  return entry.node;
+}
+
+function personRow(p, status) {
   const row = document.createElement("div");
   row.className = "yc-row" + (p.online ? "" : " offline");
   row.title = "See their profile";
@@ -16347,8 +16394,7 @@ function personRow(p) {
 
   const sub = document.createElement("div");
   sub.className = "yc-row-sub";
-  if (p.online) sub.textContent = p.track || "not playing anything";
-  else sub.textContent = p.lastSeen ? "last seen " + ago(p.lastSeen) : "offline";
+  sub.textContent = status;
 
   main.append(nm, sub);
   row.append(avWrap, main, dmIconBtn(p.uid, p.name));
@@ -16359,7 +16405,8 @@ function renderPeople() {
   if (!canSee("people")) return;
   const box = $("ycPeopleList");
   if (!box) return;
-  box.innerHTML = "";
+  const rows = new Map();
+  const row = (key, fields, build) => reuseChatRow(box.__peopleRows, rows, key, fields, build);
 
   /* Presence only holds people connected right now — it's wiped on disconnect.
      knownPeople() merges every other place a person can be recorded, including
@@ -16382,12 +16429,13 @@ function renderPeople() {
   });
 
   if (!list.length) {
-    const e = document.createElement("div");
-    e.className = "yc-empty";
-    e.style.margin = "20px auto";
-    e.textContent = "Nobody else has joined yet.";
-    box.appendChild(e);
-    return;
+    row("empty", [], () => {
+      const e = document.createElement("div");
+      e.className = "yc-empty";
+      e.style.margin = "20px auto";
+      e.textContent = "Nobody else has joined yet.";
+      return e;
+    });
   }
 
   const byName = (a, b) => (a.name || "").localeCompare(b.name || "");
@@ -16395,16 +16443,24 @@ function renderPeople() {
   const offline = list.filter((p) => !p.online)
                       .sort((a, b) => (b.lastSeen - a.lastSeen) || byName(a, b));
 
+  const addPerson = (p) => {
+    const status = p.online ? p.track || "not playing anything" : p.lastSeen ? "last seen " + ago(p.lastSeen) : "offline";
+    row("person:" + p.uid, [p.name, p.online, status, pfpFor(p.uid)], () => personRow(p, status));
+  };
   if (online.length) {
-    box.appendChild(sectionTitle("Online — " + online.length));
-    online.forEach((p) => box.appendChild(personRow(p)));
+    row("online", [online.length], () => sectionTitle("Online — " + online.length));
+    online.forEach(addPerson);
   }
   if (offline.length) {
-    const t = sectionTitle("Offline — " + offline.length);
-    if (online.length) t.style.marginTop = "10px";
-    box.appendChild(t);
-    offline.forEach((p) => box.appendChild(personRow(p)));
+    row("offline", [offline.length, !!online.length], () => {
+      const title = sectionTitle("Offline — " + offline.length);
+      if (online.length) title.style.marginTop = "10px";
+      return title;
+    });
+    offline.forEach(addPerson);
   }
+  box.__peopleRows = rows;
+  syncChatRows(box, Array.from(rows.values(), (entry) => entry.node));
 }
 
 const wideChat = window.matchMedia("(min-width: 861px)");
@@ -16419,14 +16475,7 @@ function threadsAreVisible() {
   return canSee("dms") || (persistentDmRail() && panelIsOpen() && !document.hidden && state.view !== "gate");
 }
 
-function renderThreads() {
-  if (!threadsAreVisible()) return;
-  const box = $("ycDmList");
-  if (!box) return;
-  const previousScroll = box.scrollTop;
-  box.replaceChildren();
-
-  // "new group" sits at the top of the list
+function newGroupRow() {
   const make = document.createElement("button");
   make.type = "button";
   make.className = "yc-row";
@@ -16447,84 +16496,116 @@ function renderThreads() {
   mkSub.textContent = "Start a chat with a few people";
   mkMain.append(mkName, mkSub);
   make.append(mkAv, mkMain);
-  box.appendChild(make);
+  return make;
+}
+
+function threadRow(t, nmStr, online, unread, who) {
+  const isGroup = !!t.group;
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "yc-row";
+  row.dataset.threadName = nmStr.toLocaleLowerCase();
+  row.onclick = () => openThread(t.uid, nmStr);
+
+  const avWrap = document.createElement("span");
+  avWrap.className = "yc-av-wrap";
+  if (isGroup) {
+    const g = document.createElement("span");
+    g.className = "yc-av";
+    g.textContent = "\u{1F465}";
+    avWrap.appendChild(g);
+  } else {
+    avWrap.appendChild(avatarEl(t.uid, nmStr));
+    const ring = document.createElement("span");
+    ring.className = "yc-ring" + (online ? "" : " off");
+    avWrap.appendChild(ring);
+  }
+
+  const main = document.createElement("span");
+  main.className = "yc-row-main";
+  const nm = document.createElement("span");
+  nm.className = "yc-row-name";
+  const nmText = document.createElement("span"); nmText.textContent = nmStr;
+  nm.append(nmText);
+  if (unread) {
+    const b = document.createElement("span"); b.className = "yc-badge"; b.textContent = "new";
+    nm.appendChild(b);
+  }
+  const sub = document.createElement("span");
+  sub.className = "yc-row-sub";
+  richPreview(sub, t.lastText || "");
+  if (who) sub.insertBefore(document.createTextNode(who), sub.firstChild);
+  main.append(nm, sub);
+
+  const when = document.createElement("span");
+  when.className = "yc-row-time";
+  when.textContent = shortTime(t.lastTs);
+
+  row.append(avWrap, main, when);
+  return row;
+}
+
+function renderThreads() {
+  if (!threadsAreVisible()) return;
+  const box = $("ycDmList");
+  if (!box) return;
+  const rows = new Map();
+  const row = (key, fields, build) => reuseChatRow(box.__threadRows, rows, key, fields, build);
+  const previousScroll = box.scrollTop;
+  const activeUid = state.view === "thread" ? state.openThread?.uid : null;
+  row("newGroup", [], newGroupRow);
 
   const entries = Object.entries(allThreads())
     .map(([uid, t]) => ({ uid, ...t }))
     .sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
 
   if (!entries.length) {
-    const e = document.createElement("div");
-    e.className = "yc-empty";
-    e.innerHTML = "No DMs yet.<br>Open <b>People</b> and tap someone to start one.";
-    box.appendChild(e);
-    return;
+    row("empty", [], () => {
+      const e = document.createElement("div");
+      e.className = "yc-empty";
+      e.innerHTML = "No DMs yet.<br>Open <b>People</b> and tap someone to start one.";
+      return e;
+    });
   }
 
   entries.forEach((t) => {
     const isGroup = !!t.group;
     const online = !isGroup && !!state.people[t.uid];
-    const read = Number(localStorage.getItem(readKey(t.uid)) || 0);
-    const unread = t.lastFrom !== state.uid && (t.lastTs || 0) > read;
-    const nmStr = nameFor(t.uid, t.name);
-
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "yc-row";
-    row.dataset.threadName = nmStr.toLocaleLowerCase();
-    if (state.view === "thread" && state.openThread?.uid === t.uid) row.setAttribute("aria-current", "true");
-    row.onclick = () => openThread(t.uid, nmStr);
-
-    const avWrap = document.createElement("span");
-    avWrap.className = "yc-av-wrap";
-    if (isGroup) {
-      const g = document.createElement("span");
-      g.className = "yc-av";
-      g.textContent = "\u{1F465}";
-      avWrap.appendChild(g);
-    } else {
-      avWrap.appendChild(avatarEl(t.uid, nmStr));
-      const ring = document.createElement("span");
-      ring.className = "yc-ring" + (online ? "" : " off");
-      avWrap.appendChild(ring);
-    }
-
-    const main = document.createElement("span");
-    main.className = "yc-row-main";
-    const nm = document.createElement("span");
-    nm.className = "yc-row-name";
-    const nmText = document.createElement("span"); nmText.textContent = nmStr;
-    nm.append(nmText);
-    if (unread) {
-      const b = document.createElement("span"); b.className = "yc-badge"; b.textContent = "new";
-      nm.appendChild(b);
-    }
-    const sub = document.createElement("span");
-    sub.className = "yc-row-sub";
+    const unread = t.lastFrom !== state.uid && (t.lastTs || 0) > readStamp(readKey(t.uid));
+    const name = nameFor(t.uid, t.name);
     const who = t.lastFrom === state.uid ? "you: " : (isGroup && t.lastName ? t.lastName + ": " : "");
-    richPreview(sub, t.lastText || "");
-    if (who) sub.insertBefore(document.createTextNode(who), sub.firstChild);
-    main.append(nm, sub);
-
-    const when = document.createElement("span");
-    when.className = "yc-row-time";
-    when.textContent = shortTime(t.lastTs);
-
-    row.append(avWrap, main, when);
-    box.appendChild(row);
+    const fields = [name, isGroup, online, unread, who, t.lastText, t.lastTs, isGroup ? null : pfpFor(t.uid)];
+    const node = row("thread:" + t.uid, fields, () => threadRow(t, name, online, unread, who));
+    if (activeUid === t.uid) {
+      if (!node.hasAttribute("aria-current")) node.setAttribute("aria-current", "true");
+    } else if (node.hasAttribute("aria-current")) {
+      node.removeAttribute("aria-current");
+    }
   });
+  box.__threadRows = rows;
+  const want = Array.from(rows.values(), (entry) => entry.node);
+  const searchEmpty = box.querySelector(".yc-search-empty");
+  if (searchEmpty) want.push(searchEmpty);
+  const changed = syncChatRows(box, want);
   filterThreads();
-  box.scrollTop = previousScroll;
+  if (changed) box.scrollTop = previousScroll;
 }
 
 function filterThreads() {
   const box = $("ycDmList");
   if (!box) return;
   const query = classicChat ? "" : $("ycDmSearch").value.trim().toLocaleLowerCase();
-  box.querySelector(".yc-search-empty")?.remove();
-  const rows = [...box.querySelectorAll("[data-thread-name]")];
-  for (const row of rows) row.hidden = !row.dataset.threadName.includes(query);
-  if (query && rows.length && rows.every(row => row.hidden)) {
+  const searchEmpty = box.querySelector(".yc-search-empty");
+  const rows = box.querySelectorAll("[data-thread-name]");
+  let match = false;
+  for (const row of rows) {
+    const hidden = !row.dataset.threadName.includes(query);
+    if (row.hidden !== hidden) row.hidden = hidden;
+    if (!hidden) match = true;
+  }
+  if (!query || !rows.length || match) {
+    searchEmpty?.remove();
+  } else if (!searchEmpty) {
     const empty = document.createElement("div");
     empty.className = "yc-empty yc-search-empty";
     empty.textContent = "No matching conversations";
@@ -19571,6 +19652,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!slot || !main) return;
   const originalGetById = document.getElementById.bind(document);
   let searchBox = slot.querySelector('.search-container');
+  let observedHeader;
+  const headerObserver = new MutationObserver(sync);
 
   // Other app code looks up searchInput by ID; follow the live search box.
   document.getElementById = function (id) {
@@ -19582,7 +19665,13 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   function sync() {
-    const header = main.querySelector('#searchContainer');
+    const candidate = originalGetById('searchContainer');
+    const header = candidate && main.contains(candidate) ? candidate : null;
+    if (header !== observedHeader) {
+      headerObserver.disconnect();
+      if (header) headerObserver.observe(header, { childList: true, attributes: true, attributeFilter: ['style'] });
+      observedHeader = header;
+    }
     const inMain = header?.querySelector('.search-container');
     const inSlot = slot.querySelector('.search-container');
     const view = typeof currentView !== 'undefined' ? currentView : 'home';
@@ -19607,11 +19696,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  new MutationObserver(sync).observe(main, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ['style']
-  });
+  // Queue rows and other descendants update independently of the header.
+  new MutationObserver(sync).observe(main, { childList: true });
+  new MutationObserver(sync).observe(slot, { childList: true });
   sync();
-  setInterval(sync, 800);
 })();
 
 // ===================== Christmas theme + Snake easter egg =====================
