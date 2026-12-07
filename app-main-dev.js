@@ -1311,7 +1311,10 @@ let trebleNode = null;
 // newly-built chain (e.g. audio2's, built lazily on first crossfade) with whatever the
 // user already has dialed in, instead of the new chain silently starting flat/unequalized.
 let eqSettings = { bass: 0, mid: 0, treble: 0, gain: 1 };
-let waveformData = new Map();
+// Hardware hints are coarse and may be missing. Keep the layout and effects
+// preferences, but use smaller work budgets on devices such as 4 GB Chromebooks.
+const constrainedHardware = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) ||
+  (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
 let lyricsManager = null;
 let albumArtBackground = false; // Deprecated in the dev layout.
 let performanceModeEnabled = localStorage.getItem('youtify_performance_mode') === 'on';
@@ -1506,11 +1509,9 @@ const youtubeAPI = new YouTubeAPI(apiKey);
 
 class StreamingAudioManager {
   constructor() {
-    this.currentSource = null;
     this.db = null;
-    this.currentTrackId = null;
     this.activeURLs = new Set();
-    this.folderSources = new WeakMap();
+    this.playbackSources = new WeakMap();
     this.isInitialized = false;
     this.initPromise = null;
     this.dbReady = false;
@@ -1591,17 +1592,9 @@ class StreamingAudioManager {
 
   async createStreamingURL(trackId, _retryCount = 0) {
     try {
-      await this.ensureConnection();
-      this.cleanup();
       const track = await this.getTrackFromDB(trackId);
       if (!track?.audioData) throw new Error('Track not found in database');
-      this.currentTrackId = trackId;
-      const blob = new Blob([track.audioData], { type: track.mimeType || 'audio/mpeg' });
-      const url = URL.createObjectURL(blob);
-      this.activeURLs.add(url);
-      this.currentSource = url;
-      console.log(`✅ Created streaming URL for track ${trackId}`);
-      return url;
+      return this.createPlaybackURL(new Blob([track.audioData], { type: track.mimeType || 'audio/mpeg' }));
     } catch (error) {
       console.error('Error creating streaming URL:', error);
       if (error.name === 'InvalidStateError' && error.message.includes('database connection is closing')) {
@@ -1634,59 +1627,62 @@ class StreamingAudioManager {
     });
   }
 
-  cleanup() {
-    if (this.currentSource) {
-      URL.revokeObjectURL(this.currentSource);
-      this.activeURLs.delete(this.currentSource);
-      this.currentSource = null;
-      this.currentTrackId = null;
-    }
+  createPlaybackURL(file) {
+    const url = URL.createObjectURL(file);
+    this.activeURLs.add(url);
+    return url;
   }
 
-  cleanupAll() {
-    this.activeURLs.forEach(url => URL.revokeObjectURL(url));
-    this.activeURLs.clear();
-    this.currentSource = null;
-    this.currentTrackId = null;
+  releasePlaybackURL(url) {
+    if (this.activeURLs.delete(url)) URL.revokeObjectURL(url);
   }
 
   async prepareTrackForPlayback(track) {
     if (track.type === 'folder' && track.fileHandle) {
       const file = await track.fileHandle.getFile();
-      return URL.createObjectURL(file);
+      return this.createPlaybackURL(file);
     }
     if (track.type === 'import' && track.file) {
-      return URL.createObjectURL(track.file);
+      return this.createPlaybackURL(track.file);
     }
     if (track.type === 'local' && track.idbId) return await this.createStreamingURL(track.idbId);
     return track.src;
   }
 
   setPlaybackSource(element, track, url) {
+    const previous = this.playbackSources.get(element);
     element.src = url;
-    if (track.type === 'folder' && track.fileHandle) {
-      this.folderSources.set(element, { handle: track.fileHandle, url });
+    if (this.activeURLs.has(url)) {
+      this.playbackSources.set(element, { handle: track.fileHandle, url });
     } else {
-      this.folderSources.delete(element);
+      this.playbackSources.delete(element);
     }
+    if (previous?.url !== url) this.releasePlaybackURL(previous?.url);
+  }
+
+  resetPlaybackSource(element) {
+    element.removeAttribute('src');
+    element.load();
+    const previous = this.playbackSources.get(element);
+    this.playbackSources.delete(element);
+    this.releasePlaybackURL(previous?.url);
   }
 
   async refreshFolderPlayback(track) {
     // Saving invalidates File snapshots behind existing object URLs.
     let file;
     for (const element of [audio, audio2]) {
-      const source = this.folderSources.get(element);
-      if (source?.handle !== track.fileHandle || source.url !== element.src) continue;
+      const source = this.playbackSources.get(element);
+      if (!source || source.handle !== track.fileHandle || source.url !== element.src) continue;
       file ??= await track.fileHandle.getFile();
-      if (element.src !== source.url) continue;
+      if (this.playbackSources.get(element) !== source || element.src !== source.url) continue;
 
       const position = element.currentTime;
       const rate = element.playbackRate;
       const wasPlaying = !element.paused;
-      this.setPlaybackSource(element, track, URL.createObjectURL(file));
+      this.setPlaybackSource(element, track, this.createPlaybackURL(file));
       element.currentTime = position;
       element.playbackRate = rate;
-      URL.revokeObjectURL(source.url);
       if (wasPlaying) {
         void element.play().catch(error => {
           if (error.name !== 'AbortError') console.warn('Could not resume edited track:', error);
@@ -1837,6 +1833,7 @@ class AudioEngine {
     const el = document.getElementById('crossfadeValue');
     if (el) el.textContent = value
     localStorage.setItem('youtifiy_crossfade', value);
+    PlayerController.scheduleCrossfade();
   }
 
   static toggleEffects() {
@@ -1847,23 +1844,6 @@ class AudioEngine {
     if (!isOpen && !audioContext) AudioEngine.init();
   }
 
-  static async generateWaveform(track) {
-    if (waveformData.has(track.uid) || !track.src || !audioContext) return;
-    try {
-      const buffer = await fetch(track.src).then(r => r.arrayBuffer());
-      const audioBuffer = await audioContext.decodeAudioData(buffer);
-      const rawData = audioBuffer.getChannelData(0);
-      const samples = 100;
-      const blockSize = Math.floor(rawData.length / samples);
-      const filtered = Array.from({ length: samples }, (_, i) => {
-        let sum = 0;
-        for (let j = 0; j < blockSize; j++) sum += Math.abs(rawData[i * blockSize + j]);
-        return sum / blockSize;
-      });
-      const max = Math.max(...filtered);
-      waveformData.set(track.uid, filtered.map(n => n / max));
-    } catch (e) { console.error('Waveform error:', e); }
-  }
 }
 
 // Legacy global wrappers for HTML inline handlers
@@ -2970,10 +2950,7 @@ isPlaying2 = false;
 
   static next(where = 0, isCrossfade = false, fromEnded = false) {
     if (!queue.length) { PlayerController.pause(); return; }
-    // Manual next must cancel any crossfade still in flight, or its setInterval keeps
-    // running against stale audio elements and clobbers currentTrackIndex a few seconds
-    // later. (Crossfade completion does not go through this function — it swaps
-    // audio/audio2 directly inside its own setInterval tick — so this is always safe here.)
+    // Cancel timers tied to the previous pair of tracks before navigating.
     PlayerController.cancelCrossfade();
     if (repeatMode === 'one' && fromEnded) { audio.currentTime = 0; void PlayerController.resume(); return; }
     const nextIndex = PlayerController.getNextIndex(true);
@@ -3211,6 +3188,35 @@ isPlaying2 = false;
     } catch (error) { apply(); cleanup(); }
   }
 
+  static crossfadeStartTimer = null;
+  static crossfadeStarting = false;
+
+  static scheduleCrossfade() {
+    clearTimeout(this.crossfadeStartTimer);
+    this.crossfadeStartTimer = null;
+    const player = audio;
+    const fade = Number(crossfadeDuration);
+    if (!(fade > 0) || player.paused || player.ended || player.seeking ||
+        player.readyState < 3 || !(player.playbackRate > 0) || isCrossfading || this.crossfadeStarting) return;
+    const track = queue[currentTrackIndex];
+    if (!track) return;
+    const duration = Number.isFinite(player.duration) && player.duration > 0
+      ? player.duration : Number(track.duration);
+    const remaining = duration - player.currentTime;
+    if (!Number.isFinite(remaining) || remaining <= 0) return;
+    if (remaining > fade) {
+      // Wake once near the fade boundary. Media events reschedule on seeks,
+      // rate changes and buffering, so idle and ordinary playback need no poll.
+      const delay = Math.min(2147483647, Math.max(25, 1000 * (remaining - fade) / player.playbackRate));
+      this.crossfadeStartTimer = setTimeout(() => this.scheduleCrossfade(), delay);
+      return;
+    }
+    this.crossfadeStarting = true;
+    void this.startCrossfade(player)
+      .catch(error => console.warn('Could not start crossfade:', error))
+      .finally(() => { this.crossfadeStarting = false; });
+  }
+
   static async startCrossfade(a) {
     if (isCrossfading || Number(crossfadeDuration) <= 0) return;
     try { const j = window.YoutifyChat && window.YoutifyChat.jam; if (j && j.id && !j.host) return; } catch (e) {}
@@ -3253,13 +3259,15 @@ isPlaying2 = false;
       outChain.fadeNode.gain.setValueAtTime(1, audioContext.currentTime);
 
       fadingIn.pause();
-      fadingIn.removeAttribute('src');
-      fadingIn.load();
+      streamingManager.resetPlaybackSource(fadingIn);
       await new Promise(r => setTimeout(r, 20));
       if (stale()) return;
 
       const audioSrc = await streamingManager.prepareTrackForPlayback(nextTrack);
-      if (stale()) return;
+      if (stale()) {
+        streamingManager.releasePlaybackURL(audioSrc);
+        return;
+      }
 
       streamingManager.setPlaybackSource(fadingIn, nextTrack, audioSrc);
       fadingIn.currentTime = 0;
@@ -3271,6 +3279,7 @@ isPlaying2 = false;
       if (stale()) return;
       console.error('Crossfade start failed:', err);
       try { fadingIn.pause(); } catch (e) {}
+      streamingManager.resetPlaybackSource(fadingIn);
       inChain.fadeNode.gain.cancelScheduledValues(audioContext.currentTime);
       inChain.fadeNode.gain.setValueAtTime(0, audioContext.currentTime);
       outChain.fadeNode.gain.cancelScheduledValues(audioContext.currentTime);
@@ -3334,10 +3343,12 @@ isPlaying2 = false;
       inChain.fadeNode.gain.setValueAtTime(1, t);
       session.completeVisualUpdate?.();
       fadingOut.pause();
+      streamingManager.resetPlaybackSource(fadingOut);
       session.transition?.skipTransition();
       session.visualCleanup?.();
       PlayerController.crossfadeSession = null;
       isCrossfading = false;
+      PlayerController.scheduleCrossfade();
     }, fadeDurationMs + 100);
   }
 
@@ -3348,6 +3359,8 @@ isPlaying2 = false;
   // audio2 and overwrite currentTrackIndex out from under whatever the user just navigated
   // to, several seconds after they moved on.
   static cancelCrossfade() {
+    clearTimeout(this.crossfadeStartTimer);
+    this.crossfadeStartTimer = null;
     const session = PlayerController.crossfadeSession;
     PlayerController.crossfadeSession = null;
     if (session) {
@@ -3373,6 +3386,7 @@ isPlaying2 = false;
         }
       } catch (e) {}
       try { audio2.pause(); } catch (e) {}
+      streamingManager.resetPlaybackSource(audio2);
       audio2.volume = currentVolume;
       audio.volume = currentVolume;
       isCrossfading = false;
@@ -3505,38 +3519,6 @@ function highlightCurrentTrack() { PlayerController.highlightCurrentTrack(); }
 function getNextTrackIndex()     { return PlayerController.getNextIndex(); }
 function startCrossfade(a)       { return PlayerController.startCrossfade(a); }
 
-// crossfade polling interval (runs every 50ms)
-try {
-  let crossfadeTriggered = false;
-
-  setInterval(async () => {
-    const songTitle = document.getElementById('playerTitle')?.textContent || '';
-    const mediaDuration = Number(audio.duration);
-    const trackDuration = Number.isFinite(mediaDuration) && mediaDuration > 0
-      ? mediaDuration
-      : Number(queue[currentTrackIndex]?.duration || 0);
-    const fadeSeconds = Number(crossfadeDuration) || 0;
-    const remaining = trackDuration - audio.currentTime;
-
-    if (!isCrossfading && !crossfadeTriggered && fadeSeconds > 0 &&
-        trackDuration > 0 && remaining > 0 && remaining <= fadeSeconds) {
-      crossfadeTriggered = true;
-      try {
-        await PlayerController.startCrossfade(audio);
-      } finally {
-        crossfadeTriggered = false;
-      }
-    }
-    if (songTitle != "No track playing") {
-      try {
-      if (queue[currentTrackIndex]?.title && queue[currentTrackIndex].title.slice(0, 3) != songTitle.slice(0, 3)) {
-        updatePlayerUIWithoutAAB(queue[currentTrackIndex]);
-      }
-      } catch (e) {}
-    }
-  }, 50);
-} catch (e) {}
-
 // ============================================================================
 // PLAYBACK & TRACK PLAY
 // ============================================================================
@@ -3560,7 +3542,7 @@ async function playTrackAtIndex(where, a, index) {
 
   try {
     if (!a.paused) a.pause();
-    a.src = ''; a.load();
+    streamingManager.resetPlaybackSource(a);
     await new Promise(r => setTimeout(r, 50));
     if (stale()) return;
 
@@ -3580,7 +3562,10 @@ async function playTrackAtIndex(where, a, index) {
     audio2.playbackRate = playbackSpeed;
 
     const audioSrc = await streamingManager.prepareTrackForPlayback(track);
-    if (stale()) return;
+    if (stale()) {
+      streamingManager.releasePlaybackURL(audioSrc);
+      return;
+    }
     streamingManager.setPlaybackSource(a, track, audioSrc);
     a.currentTime = where;
     lyricsManager?.finishTrackPlayback(track, request);
@@ -3602,7 +3587,6 @@ isPlaying2 = true;
     updatePlayerUI(track);
     PlayerController.updatePlayPauseBtn();
     PlayerController.highlightCurrentTrack();
-    if (!waveformData.has(track.uid)) AudioEngine.generateWaveform(track);
     if (lyricsManager?.isOpen) lyricsManager.onTrackChange();
 
     const theArtist = document.getElementById('playerArtist').innerText.split(',')[0];
@@ -3849,7 +3833,7 @@ class QueueManager {
       const dragAttrs = isFiltered ? '' : `draggable="true" ondragstart="queueDragStart(event,${index})" ondragover="queueDragOver(event)" ondragleave="queueDragLeave(event)" ondrop="queueDrop(event,${index})" ondragend="queueDragEnd(event)"`;
       return `<div class="queue-item ${index === currentTrackIndex ? 'playing' : ''}" data-queue-index="${index}" onclick="playTrackAtIndex(0,audio,${index})" oncontextmenu="openTrackContextMenu(event,${index})" id="${Utils.escapeHtml(track.title || 'track')}" ${dragAttrs}>
         <div class="queue-number">${index + 1}</div>
-        <img src="${track.albumArt || ''}" alt="" class="queue-img" onclick="event.stopPropagation();openTrackInfo('${track.uid}')" style="cursor:pointer;" title="Click for track info">
+        <img src="${track.albumArt || ''}" alt="" loading="lazy" decoding="async" class="queue-img" onclick="event.stopPropagation();openTrackInfo('${track.uid}')" style="cursor:pointer;" title="Click for track info">
         <div class="queue-info">
           <div class="queue-track-title">${Utils.escapeHtml(track.title || 'Unknown Track')}</div>
           <div class="queue-track-artist">${Utils.escapeHtml(track.artist || 'Unknown Artist')}</div>
@@ -3909,7 +3893,8 @@ class QueueManager {
   }
 
   static drainMissingDurations() {
-    while (this.durationWorkers < 3 && this.durationPending.size) {
+    const workerLimit = constrainedHardware ? 1 : 3;
+    while (this.durationWorkers < workerLimit && this.durationPending.size) {
       const track = this.durationPending.values().next().value;
       this.durationPending.delete(track);
       const duration = Number(track.duration);
@@ -3935,26 +3920,21 @@ class QueueManager {
 
   static getAudioDuration(track) {
     return new Promise((resolve, reject) => {
-      let probe = null, src = '', temporary = false, finished = false;
+      let probe = null, src = '', finished = false;
       const finish = (error, duration) => {
         if (finished) return;
         finished = true; clearTimeout(timeout);
         if (probe) { probe.onloadedmetadata = probe.onerror = null; probe.removeAttribute('src'); probe.load(); }
-        if (temporary && src) URL.revokeObjectURL(src);
+        streamingManager.releasePlaybackURL(src);
         if (error) reject(error); else resolve(duration);
       };
       const timeout = setTimeout(() => finish(new Error('Timeout loading duration')), 10000);
       (async () => {
-        if (track.type === 'import' && track.file) {
-          src = URL.createObjectURL(track.file); temporary = true;
-        } else if (track.type === 'folder' && track.fileHandle) {
-          const file = await track.fileHandle.getFile();
-          if (finished) return;
-          src = URL.createObjectURL(file); temporary = true;
-        } else if (track.type === 'local' && track.idbId) {
-          src = await streamingManager.prepareTrackForPlayback(track);
-        } else { src = track.src; }
-        if (finished) return;
+        src = await streamingManager.prepareTrackForPlayback(track);
+        if (finished) {
+          streamingManager.releasePlaybackURL(src);
+          return;
+        }
         if (!src) throw new Error('No source available');
         probe = new Audio();
         probe.preload = 'metadata';
@@ -4789,7 +4769,7 @@ class AlbumManager {
           const color = colors[(album.title || 'A').charCodeAt(0) % colors.length];
           const fallbackAvatar = (visible) => `<div style="display:${visible ? 'flex' : 'none'};width:100%;aspect-ratio:1;border-radius:8px;margin-bottom:12px;background:${color};align-items:center;justify-content:center;font-size:48px;color:white;font-weight:bold;">${letter}</div>`;
           const coverHtml = (album.cover && album.cover.trim())
-            ? `<img src="${album.cover}" alt="${Utils.escapeHtml(album.title)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">${fallbackAvatar(false)}`
+            ? `<img src="${album.cover}" alt="${Utils.escapeHtml(album.title)}" loading="lazy" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">${fallbackAvatar(false)}`
             : fallbackAvatar(true);
           return `<div class="album-card" onclick='showAlbumDetail(${JSON.stringify(Utils.escapeHtml(album.title)).replace(/'/g,"&apos;")},${JSON.stringify(Utils.escapeHtml(album.artist)).replace(/'/g,"&apos;")})'>${coverHtml}<h4>${Utils.escapeHtml(album.title)}</h4><p>${Utils.escapeHtml(display)} • ${album.tracks.length} songs</p></div>`;
         }).join('')}
@@ -5585,8 +5565,15 @@ const addCurrentTrackToPlaylist = () => PlaylistManager.addCurrent();
 function bindCoreAudioListeners(player) {
   // Crossfade swaps the two existing players. Only the live one drives the UI.
   player.addEventListener('timeupdate', () => {
-    if (player === audio) PlayerController.updateProgressBar();
+    if (player !== audio) return;
+    PlayerController.updateProgressBar();
+    if (Number(crossfadeDuration) > 0) PlayerController.scheduleCrossfade();
   });
+  for (const name of ['playing', 'pause', 'seeking', 'seeked', 'ratechange', 'waiting', 'durationchange', 'emptied']) {
+    player.addEventListener(name, () => {
+      if (player === audio) PlayerController.scheduleCrossfade();
+    });
+  }
   player.addEventListener('ended', () => {
     if (player === audio && !isCrossfading) PlayerController.next(0, false, true);
   });
@@ -6588,7 +6575,6 @@ class MemoryProfiler {
     try {
       const tracksSize = JSON.stringify(tracks).length;
       console.log(`tracks array: ~${(tracksSize/1024).toFixed(1)} KB (${tracks.length} tracks)`);
-      if (waveformData.size > 0) console.log(`waveformData: ${waveformData.size} entries`);
     } catch (e) {}
     console.groupEnd();
   }
@@ -8133,13 +8119,17 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
   startLyricsSync() {
       if (this.lyricsSyncRunning) return;
       this.lyricsSyncRunning = true;
-      const loop = () => {
+      let lastUpdate = -Infinity;
+      const loop = (now = performance.now()) => {
           if (!this.lyricsSyncRunning) return;
           if (audio.paused || document.hidden || !this.isOpen) {
               this.lyricsIdleTimer = setTimeout(loop, 250);
               return;
           }
-          this.handleTimeUpdate(false);
+          if (!constrainedHardware || now - lastUpdate >= 32) {
+              lastUpdate = now;
+              this.handleTimeUpdate(false);
+          }
           this.lyricsFrame = requestAnimationFrame(loop);
       };
       loop();
@@ -10785,7 +10775,7 @@ const fullLyricsScriptSource = document.currentScript?.src;
 
 function createLyricsBackground(canvas, isMotionEnabled) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let renderer, scriptLoad, artwork, frame, image, tap, analyser, samples;
+  let renderer, scriptLoad, artwork, frame, frameTimer, image, tap, analyser, samples;
   let hasImage = false;
   let needsPaint = true;
   let sizeDirty = true;
@@ -10851,9 +10841,9 @@ function createLyricsBackground(canvas, isMotionEnabled) {
       largeMiniBackdrop = largeMini;
       sizeDirty = true;
     }
-    const frameRate = performanceMode ? 15 : largeMini ? 20 : 30;
+    const frameRate = performanceMode || constrainedHardware ? 15 : largeMini ? 20 : 30;
     if (animate && !needsPaint && lastPaint !== null && now - lastPaint < 1000 / frameRate - .75) {
-      schedule();
+      schedule(1000 / frameRate - (now - lastPaint));
       return;
     }
 
@@ -10862,8 +10852,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
         const width = canvas.clientWidth, height = canvas.clientHeight;
         if (!width || !height) return;
         // The soft color field stays readable at a lower render resolution.
-        const maxWidth = performanceMode ? 320 : largeMini ? 512 : 1280;
-        const maxHeight = performanceMode ? 200 : largeMini ? 320 : 800;
+        const maxWidth = performanceMode ? 320 : constrainedHardware ? 480 : largeMini ? 512 : 1280;
+        const maxHeight = performanceMode ? 200 : constrainedHardware ? 300 : largeMini ? 320 : 800;
         const scale = Math.min(window.devicePixelRatio || 1, maxWidth / width, maxHeight / height);
         const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
         if (canvas.width !== w || canvas.height !== h) {
@@ -10908,17 +10898,31 @@ function createLyricsBackground(canvas, isMotionEnabled) {
       stop();
       return;
     }
-    if (hasMotion()) schedule();
+    if (hasMotion()) schedule(1000 / frameRate);
     else if (animate) lastPaint = null;
   }
 
-  function schedule() {
+  function schedule(delay = 0) {
     if (frame == null && canDraw() && renderer && (image || hasImage) && (hasMotion() || needsPaint || sizeDirty)) {
-      frame = requestAnimationFrame(render);
+      if (constrainedHardware && delay > 0 && !needsPaint && !sizeDirty) {
+        if (frameTimer == null) {
+          // Queue the next frame close to its deadline instead of waking at every refresh.
+          frameTimer = setTimeout(() => {
+            frameTimer = null;
+            schedule();
+          }, Math.max(0, delay - 8));
+        }
+      } else {
+        clearTimeout(frameTimer);
+        frameTimer = null;
+        frame = requestAnimationFrame(render);
+      }
     }
   }
 
   function stop() {
+    clearTimeout(frameTimer);
+    frameTimer = null;
     if (frame != null) cancelAnimationFrame(frame);
     frame = lastPaint = null;
     detachAudio();
