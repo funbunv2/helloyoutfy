@@ -1315,6 +1315,8 @@ let eqSettings = { bass: 0, mid: 0, treble: 0, gain: 1 };
 // preferences, but use smaller work budgets on devices such as 4 GB Chromebooks.
 const constrainedHardware = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) ||
   (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
+// Give the composer priority over decorative rendering during bursts of typing.
+let chatComposerBusyUntil = 0;
 let lyricsManager = null;
 let albumArtBackground = false; // Deprecated in the dev layout.
 let performanceModeEnabled = localStorage.getItem('youtify_performance_mode') === 'on';
@@ -10841,7 +10843,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
       largeMiniBackdrop = largeMini;
       sizeDirty = true;
     }
-    const frameRate = performanceMode || constrainedHardware ? 15 : largeMini ? 20 : 30;
+    const typing = now < chatComposerBusyUntil;
+    const frameRate = typing ? 12 : performanceMode || constrainedHardware ? 15 : largeMini ? 20 : 30;
     if (animate && !needsPaint && lastPaint !== null && now - lastPaint < 1000 / frameRate - .75) {
       schedule(1000 / frameRate - (now - lastPaint));
       return;
@@ -10904,13 +10907,13 @@ function createLyricsBackground(canvas, isMotionEnabled) {
 
   function schedule(delay = 0) {
     if (frame == null && canDraw() && renderer && (image || hasImage) && (hasMotion() || needsPaint || sizeDirty)) {
-      if (constrainedHardware && delay > 0 && !needsPaint && !sizeDirty) {
+      if (delay > 8 && !needsPaint && !sizeDirty) {
         if (frameTimer == null) {
-          // Queue the next frame close to its deadline instead of waking at every refresh.
+          // Wake near the next actual render deadline, even on fast/high-refresh displays.
           frameTimer = setTimeout(() => {
             frameTimer = null;
             schedule();
-          }, Math.max(0, delay - 8));
+          }, delay - 8);
         }
       } else {
         clearTimeout(frameTimer);
@@ -14203,7 +14206,9 @@ function readStamp(key) { return Number(localStorage.getItem(key) || 0); }
 /* Only ever move a read marker forwards, so an out-of-order update can't
    un-read something you already saw. */
 function bumpRead(key, ts) {
-  const next = Math.max(readStamp(key), Number(ts) || 0);
+  const previous = readStamp(key);
+  const next = Math.max(previous, Number(ts) || 0);
+  if (next === previous) return;
   try { localStorage.setItem(key, String(next)); } catch (e) {}
 }
 
@@ -16346,9 +16351,11 @@ function syncChatRows(box, want) {
   for (const child of Array.from(box.children)) {
     if (!wantedNodes.has(child)) { box.removeChild(child); changed = true; }
   }
-  for (let i = 0; i < want.length; i++) {
-    const cur = box.children[i];
-    if (cur !== want[i]) { box.insertBefore(want[i], cur || null); changed = true; }
+  // Walk sibling pointers rather than repeatedly indexing a live DOM collection.
+  let cur = box.firstElementChild;
+  for (const node of want) {
+    if (cur === node) cur = cur.nextElementSibling;
+    else { box.insertBefore(node, cur); changed = true; }
   }
 
   return changed;
@@ -19481,6 +19488,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initComposerGrow(inp);
     // One input handler, with at most one deferred size measurement on older browsers.
     inp.addEventListener("input", () => {
+      chatComposerBusyUntil = performance.now() + 250;
       const at = inp.selectionStart;
       const value = inp.value;
       // Preserve immediate :shortcode: replacement and the caret position.
@@ -19503,7 +19511,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (inp.value.trim()) announceTyping();
       else if (typingIdleTimer !== null) stopTyping();
     });
-    inp.addEventListener("blur", () => stopTyping());
+    inp.addEventListener("blur", () => {
+      chatComposerBusyUntil = 0;
+      stopTyping();
+    });
     inp.addEventListener("click", updateMentionPop);
     inp.addEventListener("blur", () => setTimeout(closeMentionPop, 120));
 
@@ -19639,6 +19650,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // Drag & drop a picture onto the panel.
   const panel = $("ycPanel");
   if (panel) {
+    // Isolate the existing scrollport layout from composer and player changes.
+    for (const scroll of panel.querySelectorAll(".yc-scroll")) scroll.style.contain = "layout";
     panel.addEventListener("click", (e) => {
       if (!e.target.closest || !e.target.closest(".yc-react-picker, .yc-msg-actions")) closeReactPicker();
       if (!e.target.closest || !e.target.closest(".yc-emoji-pop, #ycEmojiBtn")) closeEmoji();
