@@ -1315,8 +1315,6 @@ let eqSettings = { bass: 0, mid: 0, treble: 0, gain: 1 };
 // preferences, but use smaller work budgets on devices such as 4 GB Chromebooks.
 const constrainedHardware = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) ||
   (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
-// Give the composer priority over decorative rendering during bursts of typing.
-let chatComposerBusyUntil = 0;
 let lyricsManager = null;
 let albumArtBackground = false; // Deprecated in the dev layout.
 let performanceModeEnabled = localStorage.getItem('youtify_performance_mode') === 'on';
@@ -10759,7 +10757,7 @@ const fullLyricsScriptSource = document.currentScript?.src;
 
 function createLyricsBackground(canvas, isMotionEnabled) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let renderer, scriptLoad, artwork, frame, frameTimer, image, tap, analyser, samples;
+  let renderer, scriptLoad, artwork, frame, image, tap, analyser, samples;
   let hasImage = false;
   let needsPaint = true;
   let sizeDirty = true;
@@ -10825,10 +10823,9 @@ function createLyricsBackground(canvas, isMotionEnabled) {
       largeMiniBackdrop = largeMini;
       sizeDirty = true;
     }
-    const typing = now < chatComposerBusyUntil;
-    const frameRate = typing ? 12 : performanceMode || constrainedHardware ? 15 : largeMini ? 20 : 30;
+    const frameRate = performanceMode ? 15 : largeMini ? 20 : 30;
     if (animate && !needsPaint && lastPaint !== null && now - lastPaint < 1000 / frameRate - .75) {
-      schedule(1000 / frameRate - (now - lastPaint));
+      schedule();
       return;
     }
 
@@ -10837,8 +10834,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
         const width = canvas.clientWidth, height = canvas.clientHeight;
         if (!width || !height) return;
         // The soft color field stays readable at a lower render resolution.
-        const maxWidth = performanceMode ? 320 : constrainedHardware ? 480 : largeMini ? 512 : 1280;
-        const maxHeight = performanceMode ? 200 : constrainedHardware ? 300 : largeMini ? 320 : 800;
+        const maxWidth = performanceMode ? 320 : largeMini ? 512 : 1280;
+        const maxHeight = performanceMode ? 200 : largeMini ? 320 : 800;
         const scale = Math.min(window.devicePixelRatio || 1, maxWidth / width, maxHeight / height);
         const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
         if (canvas.width !== w || canvas.height !== h) {
@@ -10883,31 +10880,17 @@ function createLyricsBackground(canvas, isMotionEnabled) {
       stop();
       return;
     }
-    if (hasMotion()) schedule(1000 / frameRate);
+    if (hasMotion()) schedule();
     else if (animate) lastPaint = null;
   }
 
-  function schedule(delay = 0) {
+  function schedule() {
     if (frame == null && canDraw() && renderer && (image || hasImage) && (hasMotion() || needsPaint || sizeDirty)) {
-      if (delay > 8 && !needsPaint && !sizeDirty) {
-        if (frameTimer == null) {
-          // Wake near the next actual render deadline, even on fast/high-refresh displays.
-          frameTimer = setTimeout(() => {
-            frameTimer = null;
-            schedule();
-          }, delay - 8);
-        }
-      } else {
-        clearTimeout(frameTimer);
-        frameTimer = null;
-        frame = requestAnimationFrame(render);
-      }
+      frame = requestAnimationFrame(render);
     }
   }
 
   function stop() {
-    clearTimeout(frameTimer);
-    frameTimer = null;
     if (frame != null) cancelAnimationFrame(frame);
     frame = lastPaint = null;
     detachAudio();
@@ -19476,7 +19459,6 @@ document.addEventListener("DOMContentLoaded", () => {
     initComposerGrow(inp);
     // One input handler, with at most one deferred size measurement on older browsers.
     inp.addEventListener("input", () => {
-      chatComposerBusyUntil = performance.now() + 250;
       const at = inp.selectionStart;
       const value = inp.value;
       // Preserve immediate :shortcode: replacement and the caret position.
@@ -19499,10 +19481,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (inp.value.trim()) announceTyping();
       else if (typingIdleTimer !== null) stopTyping();
     });
-    inp.addEventListener("blur", () => {
-      chatComposerBusyUntil = 0;
-      stopTyping();
-    });
+    inp.addEventListener("blur", () => stopTyping());
     inp.addEventListener("click", updateMentionPop);
     inp.addEventListener("blur", () => setTimeout(closeMentionPop, 120));
 
