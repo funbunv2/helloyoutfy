@@ -14752,7 +14752,7 @@ function paintTyping() {
 
   const who = el.querySelector(".who");
   if (who.textContent !== label) who.textContent = label;
-  el.classList.toggle("on", !!label);
+  if (el.classList.contains("on") !== !!label) el.classList.toggle("on", !!label);
 }
 
 /* Entries expire by time, not by an event, so nudge the label periodically. */
@@ -17732,6 +17732,8 @@ function openReactPicker(m, anchor) {
 const mention = { open: false, mode: "user", start: -1, items: [], sel: 0 };
 
 function closeMentionPop() {
+  // Normal typing has no open suggestion popup. Avoid touching the DOM.
+  if (!mention.open) return;
   mention.open = false;
   mention.mode = "user";
   const pop = $("ycMentionPop");
@@ -17992,11 +17994,34 @@ async function send(override) {
   }
 }
 
+// Let supporting browsers size the textarea as part of their normal layout,
+// rather than forcing a synchronous layout of the app on every keystroke.
+let composerNativeGrow = false;
+let composerGrowFrame = 0;
+function initComposerGrow(inp) {
+  if (typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")) {
+    inp.style.removeProperty("height");
+    inp.style.setProperty("field-sizing", "content");
+    composerNativeGrow = true;
+  }
+}
 function autoGrow() {
+  if (composerNativeGrow) return;
+  if (composerGrowFrame) {
+    cancelAnimationFrame(composerGrowFrame);
+    composerGrowFrame = 0;
+  }
   const inp = $("ycInput");
   if (!inp) return;
   inp.style.height = "auto";
   inp.style.height = Math.min(inp.scrollHeight, 140) + "px";
+}
+function scheduleComposerGrow() {
+  if (composerNativeGrow || composerGrowFrame) return;
+  composerGrowFrame = requestAnimationFrame(() => {
+    composerGrowFrame = 0;
+    autoGrow();
+  });
 }
 
 /* ---------- announcements (persistent, set from the control panel) ---------- */
@@ -19453,29 +19478,30 @@ window.YoutifyChat = {
 document.addEventListener("DOMContentLoaded", () => {
   const inp = $("ycInput");
   if (inp) {
-    inp.addEventListener("input", autoGrow);
-    /* Swap a completed :shortcode: for the emoji as soon as the closing colon
-       is typed, so you can see it worked instead of finding out on send. */
+    initComposerGrow(inp);
+    // One input handler, with at most one deferred size measurement on older browsers.
     inp.addEventListener("input", () => {
       const at = inp.selectionStart;
-      if (at < 3 || inp.value[at - 1] !== ":") return;
-      const before = inp.value.slice(0, at);
-      const m = before.match(/:([A-Za-z0-9_+-]{2,}):$/);
-      if (!m) return;
-      const swapped = shortcodeToEmoji(m[0]);
-      if (swapped === m[0]) return;
-      const head = before.slice(0, before.length - m[0].length);
-      inp.value = head + swapped + inp.value.slice(at);
-      const caret = (head + swapped).length;
-      inp.setSelectionRange(caret, caret);
-      closeMentionPop();
-      autoGrow();
-    });
-
-    inp.addEventListener("input", updateMentionPop);
-    inp.addEventListener("input", () => {
+      const value = inp.value;
+      // Preserve immediate :shortcode: replacement and the caret position.
+      if (at >= 3 && value[at - 1] === ":") {
+        const before = value.slice(0, at);
+        const m = before.match(/:([A-Za-z0-9_+-]{2,}):$/);
+        if (m) {
+          const swapped = shortcodeToEmoji(m[0]);
+          if (swapped !== m[0]) {
+            const head = before.slice(0, before.length - m[0].length);
+            inp.value = head + swapped + value.slice(at);
+            const caret = (head + swapped).length;
+            inp.setSelectionRange(caret, caret);
+            closeMentionPop();
+          }
+        }
+      }
+      scheduleComposerGrow();
+      updateMentionPop();
       if (inp.value.trim()) announceTyping();
-      else stopTyping();
+      else if (typingIdleTimer !== null) stopTyping();
     });
     inp.addEventListener("blur", () => stopTyping());
     inp.addEventListener("click", updateMentionPop);
