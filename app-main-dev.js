@@ -6744,7 +6744,7 @@ class YoutifyKaraoke {
         this.el = el;
         this.root = el.shadowRoot;
         this.el.setAttribute('data-yk-mode', '');
-        this.rises = new Set();
+        this.rises = new Map();
         this.reducedMotion = el.ownerDocument.defaultView.matchMedia('(prefers-reduced-motion: reduce)');
         const timed = '.lyrics-container, .lyrics-line, .lyrics-syllable';
         const containsLyrics = node => node.nodeType === 1 && (node.matches(timed) || node.querySelector(timed));
@@ -6799,11 +6799,11 @@ class YoutifyKaraoke {
     }
 
     stopRises() {
-        for (const rise of this.rises) rise.cancel();
+        for (const rise of this.rises.keys()) rise.cancel();
         this.rises.clear();
     }
 
-    pop(part) {
+    pop(part, start) {
         if (this.reducedMotion.matches || this.el.isUserScrolling) return;
         const rise = part.animate([
             { translate: '0 0', scale: '1' },
@@ -6811,8 +6811,9 @@ class YoutifyKaraoke {
             { offset: .65, translate: '0 -.015em', scale: '1.008' },
             { translate: '0 0', scale: '1' }
         ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
-        this.rises.add(rise);
-        rise.onfinish = rise.oncancel = () => this.rises.delete(rise);
+        rise.pause();
+        this.rises.set(rise, start);
+        rise.oncancel = () => this.rises.delete(rise);
     }
 
     setState(entry, time) {
@@ -6820,9 +6821,9 @@ class YoutifyKaraoke {
         entry.el.dataset[entry.key] = state;
     }
 
-    update(time, play) {
-        if (!Number.isFinite(time) || time === this.lastTime) return;
-        if (!Number.isFinite(this.lastTime) || time < this.lastTime || time - this.lastTime >= 500 || !play) {
+    update(time, play, seeking = false) {
+        if (!Number.isFinite(time)) return;
+        if (seeking || !Number.isFinite(this.lastTime) || time < this.lastTime || time - this.lastTime >= 500 || (!play && time !== this.lastTime)) {
             this.cursor = 0;
             this.stopRises();
             for (const entry of this.entries) this.setState(entry, time);
@@ -6831,8 +6832,14 @@ class YoutifyKaraoke {
             while (this.cursor < this.events.length && this.events[this.cursor].at <= time) {
                 const { at, entry } = this.events[this.cursor++];
                 this.setState(entry, time);
-                if (entry.key === 'ykPart' && at === entry.start && time < entry.end) this.pop(entry.el);
+                if (play && entry.key === 'ykPart' && at === entry.start && time < entry.end) this.pop(entry.el, entry.start);
             }
+        }
+        // A karaoke pop is a timed lyric effect, not a free-running browser animation.
+        for (const [rise, start] of this.rises) {
+            const elapsed = time - start;
+            if (elapsed < 0 || elapsed >= 420) { rise.cancel(); this.rises.delete(rise); }
+            else if (rise.currentTime !== elapsed) rise.currentTime = elapsed;
         }
         this.lastTime = time;
     }
@@ -6933,6 +6940,28 @@ class UnifiedLyricsManager {
         // ready. Do not feed it the previous song's currentTime in that gap.
         if (anchor?.pending && track && anchor.key === this.getLyricsTrackId(track)) return anchor.seconds;
         return Math.max(0, Number(audio.currentTime) || 0);
+    }
+
+    getLyricsMediaTimeMs(offset = this.hasSyncedLyrics() ? this.amOffsetMs || 0 : 0) {
+        return Math.max(0, this.getLyricsPlaybackSeconds() * 1000 - offset);
+    }
+    getLyricsClockRate() {
+        const speed = Number(audio.playbackRate);
+        if (audio.paused || audio.ended || audio.seeking || audio.readyState < 3 || this.lyricsPlaybackAnchor?.pending) return 0;
+        return Number.isFinite(speed) && speed > 0 ? speed : 1;
+    }
+    applyAmAudioClock(el, time) {
+        // The renderer must not extrapolate host timestamps using performance.now().
+        el.interpolate = false;
+        const paused = this.getLyricsClockRate() === 0;
+        if (el.paused !== paused) el.paused = paused;
+        if (el.currentTime !== time) el.currentTime = time;
+        // Native rewind effects use a 260ms wall-clock tween. Explicit seeks
+        // should instead immediately show the actual lyric position.
+        if (el.rewindingLines?.size && typeof el.finishLineRewind === 'function') {
+            el.finishLineRewind();
+            el.applyPlaybackTime?.(time, true, true, false);
+        }
     }
 
     getLyricNeighbors() {
@@ -7163,7 +7192,7 @@ class UnifiedLyricsManager {
             el.fetchAbortController?.abort();
             el.noAutoAlternates = true;
             el.isLoading = false;
-            el.currentTime = Math.max(0, Math.round(this.getLyricsPlaybackSeconds() * 1000 - (snapshot.unsynced ? 0 : this.amOffsetMs || 0)));
+            this.applyAmAudioClock(el, this.getLyricsMediaTimeMs(snapshot.unsynced ? 0 : this.amOffsetMs || 0));
             el.lyrics = JSON.parse(JSON.stringify(snapshot.lines));
             el.lyricsSource = snapshot.source || 'Saved';
             el.songwriters = snapshot.songwriters || '';
@@ -7337,6 +7366,7 @@ class UnifiedLyricsManager {
             }
             if (!FullLyricsPlayer.isOpen()) FullLyricsPlayer.updatePastLyrics();
         }, 400);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) this.handleTimeUpdate(); });
         // the sync loop idles while paused, so seeks (and the first frame after one) need their own nudge
         [audio, audio2].forEach(player => {
             player.addEventListener('seeked', () => { if (player === audio) this.handleTimeUpdate(); });
@@ -7344,6 +7374,7 @@ class UnifiedLyricsManager {
             player.addEventListener('playing', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('seeking', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('waiting', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('ended', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('pause', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('ratechange', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('loadedmetadata', () => {
@@ -8136,7 +8167,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const el = document.createElement('am-lyrics');
         el.id = 'amLyricsEl';
         el.autoScroll = true;
-        el.interpolate = true;
+        el.interpolate = false;
         el.noBlur = true;
         el.fontFamily = getComputedStyle(document.body).fontFamily || 'inherit';
         const accent = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim();
@@ -9754,13 +9785,16 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const container = el?.lyricsContainer ?? el?.shadowRoot?.querySelector('.lyrics-container');
         if (!container?.getAnimations || el.cachedIsUnsynced || el.rewindingLines?.size) return;
         const timing = el.constructor;
-        const speed = Number(audio.playbackRate);
-        const rate = audio.paused || audio.ended || audio.seeking || audio.readyState < 3 ? 0 : Number.isFinite(speed) && speed > 0 ? speed : 1;
+        const rate = this.getLyricsClockRate();
         const states = clock.amWordTimingStates ||= new WeakMap();
-        const fullscreen = el.parentElement?.id === 'fullLyricsContent';
         const mini = el.hasAttribute('data-yl-mini-big');
         const indexed = Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
-        const scoped = mini || (fullscreen && indexed);
+        const scoped = mini || indexed;
+        const gapEpochs = new Map();
+        for (const [gap, motion] of el.gapAnimations ?? []) {
+            const start = Number(gap.dataset.startTime);
+            if (Number.isFinite(start)) for (const animation of motion.animations ?? []) gapEpochs.set(animation, start);
+        }
         // Keep the active-animation scope, but never throttle its media-clock updates.
         let scope = clock.amWordTimingScope;
         let animations;
@@ -9773,6 +9807,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             for (const line of el.preActiveLineElements ?? []) active.add(line);
             // Backing vocals can continue after their lead line loses focus.
             for (const line of el.backgroundExpandedLines ?? []) active.add(line);
+            for (const carry of el.backgroundCarries?.values() ?? []) active.add(carry.clone);
+            for (const gap of el.activeGapLineElements ?? []) active.add(gap);
             for (const index of el.backgroundTailIndices ?? []) {
                 const backing = el.lyrics?.[index]?.backgroundText;
                 if (backing?.some(note => Number(note.timestamp) <= mediaTimeMs && mediaTimeMs < Number(note.endtime))) {
@@ -9788,16 +9824,17 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             clock.amWordTimingScope = null;
             animations = container.getAnimations({ subtree: true });
         }
+        animations = new Set([...animations, ...gapEpochs.keys()]);
         for (const animation of animations) {
             if (animation.playState === 'idle') continue;
             const target = animation.effect?.target;
             if (scoped && (target?.nodeType !== 1 || !container.contains(target))) continue;
-            let epoch = timing.wipeClocks?.get(animation) ?? timing.normalRiseClocks?.get(animation);
+            let epoch = gapEpochs.get(animation) ?? timing.wipeClocks?.get(animation) ?? timing.normalRiseClocks?.get(animation);
             if (epoch === undefined) {
                 const char = target?.classList?.contains('char-motion') ? target.querySelector('.char') : target;
                 const motion = char && timing.characterAnimations?.get(char);
                 if (motion?.animation === animation) epoch = motion.start;
-                else if (motion && animation.animationName === 'char-glow') epoch = motion.start + motion.glowEpoch;
+                else if (motion && (motion.glowAnimation === animation || animation.animationName === 'char-glow')) epoch = motion.start + (motion.glowEpoch || 0);
             }
             if (typeof animation.updatePlaybackRate !== 'function') continue;
             const effect = animation.effect;
@@ -9809,20 +9846,28 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 // Preserve that geometry, including negative pre-start time.
                 position = Math.min(mediaTimeMs - epoch, end);
             } else {
-                // Some backing-vocal wipes are CSS animations rather than registered
-                // WAAPI word wipes. Their CSS duration/negative delay can finish early.
-                // Drive only the actual lyric fill, never the background expansion or scroll.
-                const part = target?.closest?.('.background-vocal-container .lyrics-syllable:not(.line-synced)');
+                // CSS fallback fills in either vocal lane (including romanization)
+                // must cover the full timestamp interval, not a shortened CSS duration.
+                // Leave decorative UI transitions and scroll springs alone.
+                const part = target?.closest?.('.lyrics-syllable:not(.line-synced)');
                 const name = animation.animationName || '';
-                if (!part || !/^(?:char-word-wipe|(?:start-)?wipe(?:-from-pre)?(?:-rtl)?)$/.test(name)) continue;
+                if (!part || !/^(?:char-word-wipe|(?:start-)?wipe(?:-from-pre)?(?:-rtl)?|fade-gap)$/.test(name)) continue;
                 const start = Number(part.dataset.startTime), finish = Number(part.dataset.endTime);
                 const { duration, delay } = effect.getTiming();
                 if (!Number.isFinite(start) || !Number.isFinite(finish) || finish <= start ||
                     !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(delay)) continue;
                 epoch = start;
-                const scale = duration / (finish - start);
-                animationRate = rate * scale;
-                position = Math.min(delay + (mediaTimeMs - start) * scale, end);
+                // Strip CSS's negative catch-up delay; the audio timestamp already
+                // supplies elapsed time. Preserve keyframes/easing, not the old speed.
+                if (typeof effect.updateTiming === 'function') {
+                    const length = finish - start;
+                    if (duration !== length || delay !== 0) effect.updateTiming({ duration: length, delay: 0 });
+                    position = Math.max(0, Math.min(mediaTimeMs - start, length));
+                } else {
+                    const scale = duration / (finish - start);
+                    animationRate = rate * scale;
+                    position = Math.min(delay + (mediaTimeMs - start) * scale, end);
+                }
             }
             const previous = states.get(animation);
             const changed = !previous || previous.rate !== animationRate || previous.epoch !== epoch;
@@ -9832,7 +9877,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             if (force || changed || animation.currentTime !== position) animation.currentTime = position;
             if (changed) states.set(animation, { rate: animationRate, epoch });
             // A word's rise can finish after its line loses focus.
-            if (scoped && position < end) scope.running.add(animation);
+            if (scoped && position < Number(effect.getComputedTiming().endTime)) scope.running.add(animation);
         }
     }
 
@@ -9852,12 +9897,12 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const lyricsHidden = (el?.parentElement?.id === 'fullLyricsContent' && el.parentElement.hidden) ||
             (mini && (stage?.classList.contains('flipped') || stage?.classList.contains('show-queue') || stage?.closest('[data-dev-removed]')));
         if (this.amActive && el?.isConnected && !lyricsHidden) {
-            const t = Math.max(0, Math.round(seconds * 1000 - off));
-            if (t !== this._lastAmT) {
+            const t = this.getLyricsMediaTimeMs(off);
+            if (t !== this._lastAmT || el.currentTime !== t || el.paused !== (this.getLyricsClockRate() === 0)) {
                 const wasOnFullscreenFooter = el.parentElement?.id === 'fullLyricsContent' &&
                     el.footerElement?.classList.contains('active');
                 this._lastAmT = t;
-                el.currentTime = t;
+                this.applyAmAudioClock(el, t);
                 // The renderer checks its footer before clearing it on a backwards seek.
                 if (wasOnFullscreenFooter && !el.footerElement?.classList.contains('active')) this.jumpAmToCurrentLine();
             }
@@ -9866,7 +9911,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                     this.clearKaraoke();
                     this.karaoke = new YoutifyKaraoke(el);
                 }
-                this.karaoke.update(t, !force && !audio.paused && !audio.seeking);
+                this.karaoke.update(t, this.getLyricsClockRate() > 0, audio.seeking);
             }
             this.syncAmWordTiming(t, force);
         }
@@ -12758,13 +12803,13 @@ function createSecondaryLyricsView(win,list,resume) {
     const el = pipAm;
     const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
     if (!el || !manager || !pipSynced) return;
-    const t = Math.max(0,Math.round(manager.getLyricsPlaybackSeconds()*1000-(Number(manager.amOffsetMs)||0)));
+    const t = manager.getLyricsMediaTimeMs();
     if (!Number.isFinite(t)) return;
-    if (t !== pipLastTime) {
+    if (t !== pipLastTime || el.currentTime !== t || el.paused !== (manager.getLyricsClockRate() === 0)) {
       pipLastTime = t;
-      el.currentTime = t;
-      pipKaraoke?.update(t,!audio.paused && !audio.seeking);
+      manager.applyAmAudioClock(el, t);
     }
+    pipKaraoke?.update(t, manager.getLyricsClockRate() > 0, audio.seeking);
     manager.syncAmWordTiming(t, false, el, pipWordClock);
   }
 
@@ -12785,7 +12830,7 @@ function createSecondaryLyricsView(win,list,resume) {
       el.fetchLyrics = () => Promise.resolve();
       el.noAutoAlternates = true;
       el.autoScroll = true;
-      el.interpolate = true;
+      el.interpolate = false;
       el.noBlur = true;
       el.fontFamily = 'inherit';
       el.highlightColor = '#ffffff';
