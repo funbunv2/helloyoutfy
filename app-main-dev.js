@@ -9771,6 +9771,14 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const active = new Set(indexed ? el.activeLineIndices.map(index => el._getLineElement(index)) : container.querySelectorAll('.lyrics-line.active'));
             if (mini && el.currentPrimaryActiveLine) active.add(el.currentPrimaryActiveLine);
             for (const line of el.preActiveLineElements ?? []) active.add(line);
+            // Backing vocals can continue after their lead line loses focus.
+            for (const line of el.backgroundExpandedLines ?? []) active.add(line);
+            for (const index of el.backgroundTailIndices ?? []) {
+                const backing = el.lyrics?.[index]?.backgroundText;
+                if (backing?.some(note => Number(note.timestamp) <= mediaTimeMs && mediaTimeMs < Number(note.endtime))) {
+                    active.add(el._getLineElement?.(index));
+                }
+            }
             animations = new Set(scope.running);
             for (const line of active) {
                 for (const animation of line?.getAnimations({ subtree: true }) ?? []) animations.add(animation);
@@ -9791,20 +9799,38 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 if (motion?.animation === animation) epoch = motion.start;
                 else if (motion && animation.animationName === 'char-glow') epoch = motion.start + motion.glowEpoch;
             }
-            if (!Number.isFinite(epoch) || typeof animation.updatePlaybackRate !== 'function') continue;
-            const end = Number(animation.effect?.getComputedTiming().endTime);
+            if (typeof animation.updatePlaybackRate !== 'function') continue;
+            const effect = animation.effect;
+            const end = Number(effect?.getComputedTiming().endTime);
             if (!Number.isFinite(end) || end <= 0) continue;
-            // Prepared words use negative time to wait before their fill.
-            // Clamping to zero starts them early and makes drift correction
-            // repeatedly rewind the fill until the word actually starts.
-            const position = Math.min(mediaTimeMs - epoch, end);
+            let position, animationRate = rate;
+            if (Number.isFinite(epoch)) {
+                // Registered wipes can include a lead-in or a shared word epoch.
+                // Preserve that geometry, including negative pre-start time.
+                position = Math.min(mediaTimeMs - epoch, end);
+            } else {
+                // Some backing-vocal wipes are CSS animations rather than registered
+                // WAAPI word wipes. Their CSS duration/negative delay can finish early.
+                // Drive only the actual lyric fill, never the background expansion or scroll.
+                const part = target?.closest?.('.background-vocal-container .lyrics-syllable:not(.line-synced)');
+                const name = animation.animationName || '';
+                if (!part || !/^(?:char-word-wipe|(?:start-)?wipe(?:-from-pre)?(?:-rtl)?)$/.test(name)) continue;
+                const start = Number(part.dataset.startTime), finish = Number(part.dataset.endTime);
+                const { duration, delay } = effect.getTiming();
+                if (!Number.isFinite(start) || !Number.isFinite(finish) || finish <= start ||
+                    !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(delay)) continue;
+                epoch = start;
+                const scale = duration / (finish - start);
+                animationRate = rate * scale;
+                position = Math.min(delay + (mediaTimeMs - start) * scale, end);
+            }
             const previous = states.get(animation);
-            const changed = !previous || previous.rate !== rate || previous.epoch !== epoch;
-            if (animation.playbackRate !== rate) animation.updatePlaybackRate(rate);
+            const changed = !previous || previous.rate !== animationRate || previous.epoch !== epoch;
+            if (animation.playbackRate !== animationRate) animation.updatePlaybackRate(animationRate);
             // Use the actual media clock on every rendered frame, with no drift deadband.
             // Seeking an existing animation changes its time without recreating it.
             if (force || changed || animation.currentTime !== position) animation.currentTime = position;
-            if (changed) states.set(animation, { rate, epoch });
+            if (changed) states.set(animation, { rate: animationRate, epoch });
             // A word's rise can finish after its line loses focus.
             if (scoped && position < end) scope.running.add(animation);
         }
