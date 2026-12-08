@@ -6950,7 +6950,63 @@ class UnifiedLyricsManager {
         if (audio.paused || audio.ended || audio.seeking || audio.readyState < 3 || this.lyricsPlaybackAnchor?.pending) return 0;
         return Number.isFinite(speed) && speed > 0 ? speed : 1;
     }
+    installAmBackgroundTiming(el) {
+        if (el.__youtifyBackgroundTiming) return;
+        el.__youtifyBackgroundTiming = true;
+        let source, tails = new Map();
+        const getTails = () => {
+            if (source === el.lyrics) return tails;
+            source = el.lyrics;
+            tails = new Map();
+            for (const [index, line] of (source || []).entries()) {
+                let start = Infinity, end = -Infinity;
+                for (const word of line.backgroundText || []) {
+                    const from = Number(word.timestamp), to = Number(word.endtime);
+                    if (word.timestamp == null || word.endtime == null || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
+                    start = Math.min(start, from);
+                    end = Math.max(end, to);
+                }
+                if (end > start) tails.set(index, { start, end });
+            }
+            return tails;
+        };
+        // Keep the originating row active through its final backing syllable,
+        // even when the next lead line has already started.
+        const highlightEnd = el.getLineHighlightEndTime?.bind(el);
+        if (highlightEnd) el.getLineHighlightEndTime = index =>
+            Math.max(highlightEnd(index), getTails().get(index)?.end ?? -Infinity);
+        // Predictive scrolling may move early, but must not collapse a backing
+        // lane using that future timestamp. Include real-time tails even when
+        // the overlap is too short for the native carry animation.
+        const expand = el.setBackgroundExpandedLine?.bind(el);
+        if (expand) el.setBackgroundExpandedLine = (line, defer = false, indices = [], visibilityTime = el.currentTime) => {
+            const time = Number(el.currentTime);
+            const visible = new Set(indices || []);
+            for (const [index, tail] of getTails()) {
+                if (tail.start <= time && time < tail.end && !el.backgroundCarries?.has(index)) visible.add(index);
+            }
+            return expand(line, defer, [...visible], Math.min(visibilityTime, time));
+        };
+        // Native carries otherwise expire with the receiving lead line.
+        // Preserve the native handoff/layout for longer overlaps but use the
+        // original backing phrase's own end time as its lifetime.
+        const carry = el.syncBackgroundCarries?.bind(el);
+        if (carry) el.syncBackgroundCarries = (...args) => {
+            const updateEnds = () => {
+                for (const [index, entry] of el.backgroundCarries ?? []) {
+                    const tail = getTails().get(index);
+                    if (tail) entry.until = tail.end;
+                }
+            };
+            updateEnds();
+            const changed = carry(...args);
+            updateEnds();
+            return changed;
+        };
+    }
+
     applyAmAudioClock(el, time) {
+        this.installAmBackgroundTiming(el);
         // The renderer must not extrapolate host timestamps using performance.now().
         el.interpolate = false;
         const paused = this.getLyricsClockRate() === 0;
@@ -8166,6 +8222,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         if (this.amEl) return this.amEl;
         const el = document.createElement('am-lyrics');
         el.id = 'amLyricsEl';
+        this.installAmBackgroundTiming(el);
         el.autoScroll = true;
         el.interpolate = false;
         el.noBlur = true;
@@ -11450,6 +11507,11 @@ const FullLyricsPlayer = (() => {
             if (Number.isFinite(next) && next > start) { endMs = next; break; }
           }
         }
+        // Hide-past must also wait for the final background vocal timestamp.
+        for (const note of lyric?.backgroundText || []) {
+          const end = Number(note.endtime);
+          if (note.endtime != null && Number.isFinite(end) && end > start) endMs = Math.max(Number.isFinite(endMs) ? endMs : start, end);
+        }
         if (Number.isFinite(endMs)) lastEndMs = Math.max(lastEndMs, endMs);
         let at = Infinity;
         if (Number.isFinite(start) && start >= 0) {
@@ -12826,6 +12888,7 @@ function createSecondaryLyricsView(win,list,resume) {
       });
       if (!data.lines.length) { setPipMessage('No lyrics available'); return; }
       const el = win.document.createElement('am-lyrics');
+      manager.installAmBackgroundTiming(el);
       // Override before connection: the popout never requests lyrics or alternatives.
       el.fetchLyrics = () => Promise.resolve();
       el.noAutoAlternates = true;
