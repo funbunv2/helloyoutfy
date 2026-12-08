@@ -3103,7 +3103,8 @@ isPlaying2 = false;
     }
     if (current && current.textContent !== currentLabel) current.textContent = currentLabel;
     if (duration && duration.textContent !== durationLabel) duration.textContent = durationLabel;
-    if (lyricsManager?.isOpen && !lyricsManager.amEl?.hasAttribute('data-yl-mini-big')) lyricsManager.handleTimeUpdate(false);
+    // The lyric RAF owns playback timing; progress events are only a fallback while it is idle.
+    if (lyricsManager?.isOpen && (!lyricsManager.lyricsSyncRunning || document.hidden || audio.paused)) lyricsManager.handleTimeUpdate(false);
   }
 
   static highlightCurrentTrack() {
@@ -5551,7 +5552,7 @@ function rebindAudioListeners() {
   if (lyricsManager && !audio.dataset.lyricsListenersBound) {
     const player = audio;
     player.addEventListener('timeupdate', () => {
-      if (player === audio) lyricsManager?.handleTimeUpdate();
+      if (player === audio && (!lyricsManager?.lyricsSyncRunning || document.hidden || audio.paused)) lyricsManager?.handleTimeUpdate(false);
     });
     player.addEventListener('loadedmetadata', () => {
       if (player === audio && lyricsManager) lyricsManager.songDuration = audio.duration || 0;
@@ -7340,6 +7341,9 @@ class UnifiedLyricsManager {
         [audio, audio2].forEach(player => {
             player.addEventListener('seeked', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('play', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('playing', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('seeking', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('waiting', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('pause', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('ratechange', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('loadedmetadata', () => {
@@ -8106,6 +8110,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
       if (this.lyricsSyncRunning) return;
       this.lyricsSyncRunning = true;
       const loop = () => {
+          this.lyricsIdleTimer = null;
           if (!this.lyricsSyncRunning) return;
           if (audio.paused || document.hidden || !this.isOpen) {
               this.lyricsIdleTimer = setTimeout(loop, 250);
@@ -8114,11 +8119,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           this.handleTimeUpdate(false);
           this.lyricsFrame = requestAnimationFrame(loop);
       };
+      this.lyricsSyncLoop = loop;
       loop();
   }
   stopLyricsSync() {
       this.lyricsSyncRunning = false;
       clearTimeout(this.lyricsIdleTimer);
+      this.lyricsIdleTimer = null;
       cancelAnimationFrame(this.lyricsFrame);
   }
 
@@ -9719,8 +9726,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this.amWordTimingStates = new WeakMap();
         this.amWordTimingScope = null;
         this._miniNativeTarget = null;
-        this._miniClock = null;
-        this._miniWordClock = null;
         clearTimeout(this.amBarTimer);
         this.amScrollUntil = 0;
         this.amLoop = null;
@@ -9750,19 +9755,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         if (!container?.getAnimations || el.cachedIsUnsynced || el.rewindingLines?.size) return;
         const timing = el.constructor;
         const speed = Number(audio.playbackRate);
-        const rate = audio.paused || audio.ended ? 0 : Number.isFinite(speed) && speed > 0 ? speed : 1;
+        const rate = audio.paused || audio.ended || audio.seeking || audio.readyState < 3 ? 0 : Number.isFinite(speed) && speed > 0 ? speed : 1;
         const states = clock.amWordTimingStates ||= new WeakMap();
         const fullscreen = el.parentElement?.id === 'fullLyricsContent';
         const mini = el.hasAttribute('data-yl-mini-big');
         const indexed = Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
         const scoped = mini || (fullscreen && indexed);
-        // Word animations run on the browser clock between timing corrections.
-        if (mini) {
-            const now = performance.now(), last = clock._miniWordClock;
-            if (!force && last?.el === el && last.rate === rate && now - last.at < 80 &&
-                Math.abs(mediaTimeMs - last.media - (now - last.at) * rate) < 180) return;
-            clock._miniWordClock = {el,rate,at:now,media:mediaTimeMs};
-        }
+        // Keep the active-animation scope, but never throttle its media-clock updates.
         let scope = clock.amWordTimingScope;
         let animations;
         if (scoped) {
@@ -9802,10 +9801,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const previous = states.get(animation);
             const changed = !previous || previous.rate !== rate || previous.epoch !== epoch;
             if (animation.playbackRate !== rate) animation.updatePlaybackRate(rate);
-            // Set the clock on creation, speed changes and seeks. Let the
-            // browser run smoothly between updates instead of restarting it
-            // every frame; only correct genuine drift (e.g. buffering).
-            if (changed || Math.abs(Number(animation.currentTime) - position) > 80) animation.currentTime = position;
+            // Use the actual media clock on every rendered frame, with no drift deadband.
+            // Seeking an existing animation changes its time without recreating it.
+            if (force || changed || animation.currentTime !== position) animation.currentTime = position;
             if (changed) states.set(animation, { rate, epoch });
             // A word's rise can finish after its line loses focus.
             if (scoped && position < end) scope.running.add(animation);
@@ -9813,6 +9811,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
 
     handleTimeUpdate(force = true) {
+        // Resume immediately on playback/seek events instead of waiting for the idle poll.
+        if (force && this.lyricsSyncRunning && this.lyricsIdleTimer !== null && this.lyricsIdleTimer !== undefined &&
+            !audio.paused && !document.hidden && this.isOpen) {
+            clearTimeout(this.lyricsIdleTimer);
+            this.lyricsIdleTimer = null;
+            this.lyricsFrame = requestAnimationFrame(this.lyricsSyncLoop);
+        }
         const seconds = this.getLyricsPlaybackSeconds();
         const off = this.hasSyncedLyrics() ? (this.amOffsetMs || 0) : 0;
         const el = this.amEl;
@@ -9822,12 +9827,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             (mini && (stage?.classList.contains('flipped') || stage?.classList.contains('show-queue') || stage?.closest('[data-dev-removed]')));
         if (this.amActive && el?.isConnected && !lyricsHidden) {
             const t = Math.max(0, Math.round(seconds * 1000 - off));
-            // Coalesce the player progress loop and lyric RAF into one mini clock.
-            if (mini && !force) {
-                const now = performance.now(), last = this._miniClock;
-                if (last?.el === el && now - last.at < 30) return;
-                this._miniClock = {el,at:now};
-            }
             if (t !== this._lastAmT) {
                 const wasOnFullscreenFooter = el.parentElement?.id === 'fullLyricsContent' &&
                     el.footerElement?.classList.contains('active');
@@ -12475,7 +12474,7 @@ function tickLayoutLyrics(time) {
     if (time - state.checked >= 150) {
       state.view.syncLyrics();
       state.checked = time;
-    } else if (!audio.paused) {
+    } else {
       state.view.syncWordTiming();
     }
   }
