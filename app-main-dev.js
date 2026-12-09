@@ -222,9 +222,15 @@ try { backgroundImages = localStorage.getItem('youtifiy_bgimage') || ''; } catch
 const AppNotifications = (() => {
   const LIMIT = 80, MAX_VISIBLE = 4, GROUP_MS = 8000;
   const history = [], visible = new Map(), native = new Map();
-  let serial = 0, timer = null, ui = null;
+  let serial = 0, timer = null, ui = null, filter = 'all';
   const icon = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>';
+  const chatIcons = {
+    dm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1.5-5A8 8 0 1 1 21 11Z"/></svg>',
+    mention:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
+    news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
+  };
   const css = [
+    '#ynFilters{display:flex;gap:5px;padding:7px 10px;border-bottom:1px solid var(--border)}#ynFilters button[aria-pressed=true]{background:var(--bg-hover);color:var(--accent);font-weight:600}#ynChatNav{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer}#ynChatNav:hover{background:var(--bg-hover)}#ynChatNav svg{width:19px;height:19px}#ynChatNav:focus-visible{outline:2px solid var(--accent)}.yn-category{font-size:10px;letter-spacing:.04em;color:var(--text-secondary);margin-bottom:2px}.yn-preview{font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
     '#ynStack,#ynCenter{position:fixed;z-index:24000;right:max(16px,env(safe-area-inset-right));width:min(370px,calc(100vw - 32px));color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.45}',
     '#ynStack{bottom:max(94px,calc(env(safe-area-inset-bottom) + 84px));display:flex;flex-direction:column;gap:8px;pointer-events:none}',
     '.yn-card,#ynCenter{background:var(--bg-elevated);background:color-mix(in srgb,var(--bg-elevated) 94%,transparent);border:1px solid var(--border-hover);border-radius:var(--radius-lg,16px);box-shadow:0 8px 24px #0003}',
@@ -268,11 +274,17 @@ const AppNotifications = (() => {
     const center = el('section'); center.id = 'ynCenter'; center.hidden = true;
     center.setAttribute('role','region'); center.setAttribute('aria-label','Notification center');
     const head = el('div','yn-head'), title = el('strong','','Notifications');
-    const clear = button('Clear all','',() => { history.length = 0; renderHistory(); badge(); });
+    const clear = button('Clear all','',() => clearEntries(entry => filter === 'all' || entry.scope === filter));
     const close = button('×','',() => setOpen(false,true),'Close notifications');
     head.append(title,clear,close);
-    const list = el('div'); list.id = 'ynList'; center.append(head,list);
-    const nav = button('','nav-item-click',() => setOpen(center.hidden),'Notifications');
+    const filters = el('div'); filters.id = 'ynFilters';
+    const filterButtons = ['all','app','chat'].map(key => {
+      const b = button(key === 'all' ? 'All' : key === 'app' ? 'App' : 'Chat','',() => setOpen(true,false,key,false));
+      b.setAttribute('aria-pressed',String(key === filter));
+      filters.append(b); return b;
+    });
+    const list = el('div'); list.id = 'ynList'; center.append(head,filters,list);
+    const nav = button('','nav-item-click',() => setOpen(center.hidden || filter !== 'all',false,'all'),'Notifications');
     nav.id = 'ynNav'; nav.title = 'Notifications'; nav.setAttribute('aria-controls','ynCenter'); nav.setAttribute('aria-expanded','false');
     const sym = el('span','nav-icon'); sym.innerHTML = icon;
     const count = el('span','yn-badge'); count.hidden = true;
@@ -280,16 +292,25 @@ const AppNotifications = (() => {
     const anchor = document.getElementById('ycAdmBtn') || document.getElementById('ycNavButton');
     if (anchor) anchor.after(nav); else sidebar.append(nav);
     const mobile = document.getElementById('layoutMobileTools');
-    const mobileNav = button('Notifications','',() => { mobile?.hidePopover?.(); setOpen(center.hidden); });
+    const mobileNav = button('Notifications','',() => { mobile?.hidePopover?.(); setOpen(center.hidden || filter !== 'all',false,'all'); });
     mobileNav.setAttribute('aria-controls','ynCenter'); mobileNav.setAttribute('aria-expanded','false');
     if (mobile) mobile.append(mobileNav);
+    const chatNav = button('','',() => setOpen(center.hidden || filter !== 'chat',false,'chat'),'Chat notifications');
+    chatNav.id = 'ynChatNav'; chatNav.title = 'Chat notifications';
+    chatNav.setAttribute('aria-controls','ynCenter'); chatNav.setAttribute('aria-expanded','false');
+    const chatIcon = el('span'); chatIcon.innerHTML = icon;
+    const chatCount = el('span','yn-badge'); chatCount.hidden = true;
+    chatNav.append(chatIcon,chatCount);
+    const chatHead = document.querySelector('#ycPanel .yc-head');
+    const profile = document.getElementById('ycMeBtn');
+    if (profile && chatHead?.contains(profile)) profile.before(chatNav); else chatHead?.append(chatNav);
     document.body.append(stack,center,live);
-    ui = {stack,live,center,list,nav,count,mobileNav,clear,close};
+    ui = {stack,live,center,list,nav,count,mobileNav,clear,close,chatNav,chatCount,title,filterButtons};
     document.addEventListener('keydown',e => {
       if (e.key === 'Escape' && !center.hidden) { e.preventDefault(); e.stopPropagation(); setOpen(false,true); }
     },true);
     document.addEventListener('pointerdown',e => {
-      if (!center.hidden && !center.contains(e.target) && !nav.contains(e.target) && !mobileNav.contains(e.target)) setOpen(false);
+      if (!center.hidden && !center.contains(e.target) && !nav.contains(e.target) && !mobileNav.contains(e.target) && !chatNav.contains(e.target)) setOpen(false);
     });
     badge();
     return true;
@@ -301,17 +322,25 @@ const AppNotifications = (() => {
     ui.count.textContent = n > 99 ? '99+' : String(n);
     ui.nav.setAttribute('aria-label',n ? 'Notifications, '+n+' unread' : 'Notifications');
     ui.mobileNav.textContent = n ? 'Notifications ('+n+')' : 'Notifications';
+    const chats = history.filter(x => x.scope === 'chat' && x.unread).length;
+    ui.chatCount.hidden = chats === 0;
+    ui.chatCount.textContent = String(chats);
+    ui.chatNav.setAttribute('aria-label',chats ? 'Chat notifications, '+chats+' unread' : 'Chat notifications');
   }
-  function setOpen(open,focusBack = false) {
+  function setOpen(open,focusBack = false,nextFilter = filter,focusClose = true) {
     if (!init()) return;
+    filter = nextFilter;
     ui.center.hidden = !open;
-    ui.nav.setAttribute('aria-expanded',String(open));
-    ui.mobileNav.setAttribute('aria-expanded',String(open));
+    ui.title.textContent = filter === 'chat' ? 'Chat notifications' : 'Notifications';
+    ui.filterButtons.forEach((b,i) => b.setAttribute('aria-pressed',String(['all','app','chat'][i] === filter)));
+    ui.nav.setAttribute('aria-expanded',String(open && filter !== 'chat'));
+    ui.mobileNav.setAttribute('aria-expanded',String(open && filter !== 'chat'));
+    ui.chatNav.setAttribute('aria-expanded',String(open && filter === 'chat'));
     if (open) {
-      history.forEach(x => x.unread = false);
-      badge(); renderHistory(); ui.close.focus({preventScroll:true});
+      history.forEach(x => { if (filter === 'all' || x.scope === filter) x.unread = false; });
+      badge(); renderHistory(); if (focusClose) ui.close.focus({preventScroll:true});
     } else if (focusBack) {
-      const trigger = ui.nav.getClientRects().length ? ui.nav : document.getElementById('layoutMobileToolsToggle');
+      const trigger = filter === 'chat' && ui.chatNav.getClientRects().length && !ui.chatNav.closest('[inert]') ? ui.chatNav : ui.nav.getClientRects().length ? ui.nav : document.getElementById('layoutMobileToolsToggle');
       trigger?.focus({preventScroll:true});
     }
   }
@@ -320,39 +349,42 @@ const AppNotifications = (() => {
   }
   function makeContent(entry, isHistory) {
     const content = el('div','yn-content');
+    if (entry.category) content.append(el('div','yn-category',entry.category));
     content.append(el('div','yn-message',entry.message));
+    if (entry.preview && !isHistory) content.append(el('div','yn-preview',entry.preview));
     const meta = el('div','yn-meta');
     if (isHistory) meta.textContent = stamp.format(entry.at);
-    if (entry.count > 1) meta.textContent += (meta.textContent ? ' · ' : '') + 'Repeated '+entry.count+' times';
+    if (entry.count > 1) meta.textContent += (meta.textContent ? ' · ' : '') + (entry.scope === 'chat' ? entry.count+' alerts' : 'Repeated '+entry.count+' times');
     if (meta.textContent) content.append(meta);
     if (actionValid(entry)) content.append(button(entry.actionLabel,'yn-action',() => {
       if (!actionValid(entry)) return;
       const action = entry.action; entry.action = null;
       dismiss(entry.id,true);
-      if (ui && !ui.center.hidden) renderHistory();
+      if (ui && !ui.center.hidden) { if (entry.scope === 'chat') setOpen(false); else renderHistory(); }
       try { action(); } catch (err) { console.warn('[Notifications] action failed',err); }
     }));
     return content;
   }
-  function makeIcon() {
-    const node = el('span','yn-icon'); node.innerHTML = icon; return node;
+  function makeIcon(entry) {
+    const node = el('span','yn-icon'); node.innerHTML = chatIcons[entry?.icon] || icon; return node;
   }
   function renderHistory() {
     if (!ui || ui.center.hidden) return;
     const fragment = document.createDocumentFragment();
-    if (!history.length) fragment.append(el('div','yn-empty','No notifications yet'));
-    for (const entry of history) {
+    const entries = history.filter(x => filter === 'all' || x.scope === filter);
+    if (!entries.length) fragment.append(el('div','yn-empty',filter === 'chat' ? 'No chat notifications yet' : 'No notifications yet'));
+    for (const entry of entries) {
       const row = el('div','yn-row');
-      row.append(makeIcon(),makeContent(entry,true));
+      row.append(makeIcon(entry),makeContent(entry,true));
       fragment.append(row);
     }
     ui.list.replaceChildren(fragment);
-    ui.clear.disabled = !history.length;
+    ui.clear.disabled = !entries.length;
   }
   function paintToast(entry) {
     const item = visible.get(entry.id);
     if (item) {
-      item.node.replaceChildren(makeIcon(),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+      item.node.replaceChildren(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
       item.until = Date.now() + entry.duration;
       return;
     }
@@ -361,7 +393,7 @@ const AppNotifications = (() => {
       dismiss(victim.entry.id,true,false);
     }
     const node = el('article','yn-card');
-    node.append(makeIcon(),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+    node.append(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
     ui.stack.append(node);
     visible.set(entry.id,{entry,node,until:Date.now()+entry.duration});
   }
@@ -384,6 +416,23 @@ const AppNotifications = (() => {
     native.delete(tag);
     item.notification.onclick = item.notification.onclose = null;
     try { item.notification.close(); } catch {}
+  }
+  function clearEntries(test) {
+    for (let i = history.length-1; i >= 0; i--) {
+      const entry = history[i];
+      if (!test(entry)) continue;
+      history.splice(i,1);
+      entry.action = null; entry.preview = '';
+      dismiss(entry.id,true,false);
+      if (entry.nativeTag) closeNative(entry.nativeTag);
+    }
+    badge(); renderHistory(); schedule();
+  }
+  function clearChat() {
+    clearEntries(entry => entry.scope === 'chat');
+    for (const tag of native.keys()) if (tag.startsWith('yc:')) closeNative(tag);
+    if (ui) ui.live.textContent = '';
+    schedule();
   }
   function expire() {
     const now = Date.now();
@@ -413,7 +462,8 @@ const AppNotifications = (() => {
       history.splice(history.indexOf(entry),1);
       entry.count++;
     } else entry = {id:++serial,key,count:1};
-    Object.assign(entry,{message,at:now,duration,unread:ui.center.hidden,action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:now+duration});
+    const scope = options.scope === 'chat' ? 'chat' : 'app';
+    Object.assign(entry,{message,at:now,duration,scope,category:options.category || '',icon:options.icon || '',preview:options.preview || '',nativeTag:options.nativeTag || '',unread:ui.center.hidden || (filter !== 'all' && filter !== scope),action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:options.keepAction ? Infinity : now+duration});
     history.unshift(entry);
     while (history.length > LIMIT) {
       const old = history.pop();
@@ -440,7 +490,7 @@ const AppNotifications = (() => {
       schedule();
     } catch (err) { console.debug('[Notifications] desktop alert unavailable',err); }
   }
-  return {init,show,desktop};
+  return {init,show,desktop,clearChat};
 })();
 
 class Utils {
@@ -14104,6 +14154,8 @@ function ensureSession() {
 function endSessionLocal() {
   if (!sessionStarted) return;
   sessionStarted = false;
+  AppNotifications.clearChat();
+  notified.clear();
   try { if (jam.id && jam.host) endJam(); else if (jam.id) leaveJam(); } catch (e) {}
   try { stopTyping(); } catch (e) {}
   listenTyping(null);
@@ -14879,50 +14931,53 @@ function notifsOn() {
 function notifSupported() { return typeof Notification !== "undefined"; }
 
 async function toggleNotifs() {
-  if (!notifSupported()) { say("This browser doesn't support notifications."); return; }
   if (notifsOn()) {
     try { localStorage.setItem(NOTIF_KEY, "0"); } catch (e) {}
+    AppNotifications.clearChat();
     paintNotifSwitch();
-    say("Notifications off.");
-    return;
-  }
-  let perm = Notification.permission;
-  if (perm === "default") {
-    try { perm = await Notification.requestPermission(); } catch (e) { perm = "denied"; }
-  }
-  if (perm !== "granted") {
-    say("Your browser is blocking notifications for this page.");
-    paintNotifSwitch();
+    say("Chat notifications off.");
     return;
   }
   try { localStorage.setItem(NOTIF_KEY, "1"); } catch (e) {}
   paintNotifSwitch();
-  say("Notifications on.");
+  if (notifSupported() && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch (e) {}
+  }
+  paintNotifSwitch();
+  if (notifsOn()) say(notifSupported() && Notification.permission === "granted" ? "Chat notifications on." : "In-app chat notifications on. Browser alerts are unavailable.");
 }
 function paintNotifSwitch() {
   const sw = $("ycNotifSwitch");
   if (!sw) return;
-  const on = notifsOn() && notifSupported() && Notification.permission === "granted";
+  const on = notifsOn();
   sw.classList.toggle("on", on);
+  const row = $("ycNotifRow");
+  row?.setAttribute("aria-pressed", String(on));
   const note = $("ycNotifNote");
   if (note) {
-    note.textContent = !notifSupported() ? "Not supported in this browser."
-      : Notification.permission === "denied" ? "Blocked in your browser settings."
-      : "";
+    const label = note.closest('.yc-toggle-s');
+    if (label && !label.dataset.ynUpdated) {
+      label.dataset.ynUpdated = "1";
+      label.replaceChildren(document.createTextNode("DMs, group messages, mentions and announcements when you're not viewing them. "), note);
+    }
+    note.textContent = !on ? "" : !notifSupported() || Notification.permission !== "granted" ? "In-app alerts only." : "Browser alerts on when you're away.";
   }
 }
 
 /* keyed so the same message can't notify twice across re-renders */
 const notified = new Set();
-function notify(title, body, tag, onClick) {
-  if (!notifsOn() || !notifSupported() || Notification.permission !== "granted") return;
+function notify(title, body, tag, onClick, category, icon) {
+  if (!notifsOn()) return;
   const recipient = state.uid;
   const activate = () => { if (state.uid === recipient && !state.kicked && sessionStarted) { open(); onClick?.(); } };
-  // Keep chat previews out of notification history; use the existing chat views for content.
-  AppNotifications.show("New chat notification", 12000, {
-    key: "chat:" + tag, quiet: document.hidden, actionLabel: "Open chat", action: activate
+  const nativeTag = "yc:" + recipient + ":" + tag;
+  // Preview text stays out of the notification history and is not persisted.
+  AppNotifications.show(title, 7000, {
+    scope: "chat", category, icon, key: nativeTag, nativeTag,
+    preview: document.hidden ? "" : String(body || "").slice(0,140),
+    quiet: document.hidden, actionLabel: "Open chat", action: activate, keepAction: true
   });
-  if (document.hidden) AppNotifications.desktop(title, body, tag, activate);
+  if (document.hidden) AppNotifications.desktop(title, body, nativeTag, activate);
 }
 
 /* Decides whether a message deserves an alert. Deliberately quiet: nothing if
@@ -14947,42 +15002,26 @@ function maybeNotify(m, kind, threadUid) {
   if (kind === "announce" && canSee("announce")) return;
   if (kind === "room" && canSee("room")) return;
   if (kind !== "room" && kind !== "announce" && canSee("thread") && state.openThread?.uid === threadUid) return;
-  /* Only prompt when a message actually qualifies for an alert. */
-  if (!notifsOn() && notifSupported() && Notification.permission !== "denied") {
+  /* Prompt only for messages that qualify, including browsers without native alerts. */
+  if (!notifsOn()) {
     try {
       if (!localStorage.getItem("yc_notif_nudged")) {
         localStorage.setItem("yc_notif_nudged", "1");
-        say("Want alerts when you're on another tab? Turn on Notifications in your profile.");
+        say("Turn on chat notifications in your profile to get alerts.");
       }
     } catch (e) {}
+    return;
   }
 
+  const body = imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text));
   if (kind === "announce") {
-    if (canSee("announce")) return;
-    notify(
-      "📢 Announcement",
-      plainFmt(previewText(m.text)),
-      "announce:" + m.key,
-      () => showView("announce")
-    );
+    notify("New announcement", body, "announce", () => showView("announce"), "Announcement", "news");
   } else if (kind === "room") {
-    if (!mentionsMe(m)) return;                         // room only alerts on @you
-    if (canSee("room")) return;
-    notify(
-      (m.name || nameFor(m.uid)) + " mentioned you",
-      imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text)),
-      "room:" + m.key,
-      () => showView("room")
-    );
+    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.uid, () => showView("room"), "Mention", "mention");
   } else {
-    const looking = canSee("thread") && state.openThread && state.openThread.uid === threadUid;
-    if (looking) return;
-    notify(
-      m.name || nameFor(m.uid),
-      imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text)),
-      "dm:" + m.key,
-      () => openThread(threadUid, nameFor(threadUid))
-    );
+    const group = isGroupId(threadUid);
+    const title = group ? (state.groups[threadUid]?.name || "Group chat") : (m.name || nameFor(m.uid));
+    notify(title, body, "thread:" + threadUid, () => openThread(threadUid, nameFor(threadUid)), group ? "Group message" : "Direct message", "dm");
   }
 }
 
