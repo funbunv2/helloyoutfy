@@ -245,6 +245,7 @@ const AppNotifications = (() => {
     news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
   };
   const css = [
+    '#ynCenter .yn-row[data-yn-open]{cursor:pointer;border-radius:10px;transition:background .12s ease}#ynCenter .yn-row[data-yn-open]:hover{background:var(--layout-hover,var(--bg-hover))}#ynCenter .yn-row[data-yn-open]:focus-visible{outline:2px solid var(--layout-focus,var(--accent));outline-offset:-2px}#ynCenter .yn-row[data-yn-open] .yn-open-hint{color:var(--layout-muted,var(--text-secondary));font-size:11px;margin-top:4px}',
     /* Use the same glass surface as the app in normal mode; solid backing in performance mode. */
     '#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:var(--layout-surface,color-mix(in srgb,var(--bg-primary,#171820) 74%,transparent))!important;color:var(--layout-ink,var(--text-primary,#fff));backdrop-filter:blur(32px) saturate(125%)!important;-webkit-backdrop-filter:blur(32px) saturate(125%)!important;border:1px solid var(--layout-edge,var(--glass-border-color,var(--border)));box-shadow:inset 0 1px 0 var(--layout-stroke,#ffffff12),0 12px 30px #0004}#ynCenter .yn-meta,#ynCenter .yn-category,#ynStack .yn-preview,#ynStack .yn-meta{color:var(--layout-muted,var(--text-secondary,#bfc0cb))}#ynCenter button:hover,#ynStack button:hover{background:var(--layout-hover,var(--bg-hover))}#ynFilters button[aria-pressed=true]{background:var(--layout-active,var(--bg-hover))}',
     'body.performance-mode #ynCenter,body.performance-mode #ynStack .yn-card,body.performance-mode #devLayoutCanvas .yn-center-preview,body.performance-mode #devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),linear-gradient(var(--bg-primary,#171820),var(--bg-primary,#171820)),#171820!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none}@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),linear-gradient(var(--bg-primary,#171820),var(--bg-primary,#171820)),#171820!important}}',
@@ -510,6 +511,20 @@ const AppNotifications = (() => {
   function actionValid(entry) {
     return typeof entry.action === 'function' && entry.actionUntil > Date.now();
   }
+  function activateEntry(entry) {
+    if (!actionValid(entry)) return;
+    const action = entry.action;
+    // Conversation links remain useful throughout notification history.
+    if (entry.scope !== 'chat') entry.action = null;
+    entry.unread = false;
+    dismiss(entry.id,true);
+    badge();
+    if (ui && !ui.center.hidden) {
+      if (entry.scope === 'chat') setOpen(false);
+      else renderHistory();
+    }
+    try { action(); } catch (err) { console.warn('[Notifications] action failed',err); }
+  }
   function makeContent(entry, isHistory) {
     const content = el('div','yn-content');
     if (entry.category) content.append(el('div','yn-category',entry.category));
@@ -519,13 +534,10 @@ const AppNotifications = (() => {
     if (isHistory) meta.textContent = stamp.format(entry.at);
     if (entry.count > 1) meta.textContent += (meta.textContent ? ' · ' : '') + (entry.scope === 'chat' ? entry.count+' alerts' : 'Repeated '+entry.count+' times');
     if (meta.textContent) content.append(meta);
-    if (actionValid(entry)) content.append(button(entry.actionLabel,'yn-action',() => {
-      if (!actionValid(entry)) return;
-      const action = entry.action; entry.action = null;
-      dismiss(entry.id,true);
-      if (ui && !ui.center.hidden) { if (entry.scope === 'chat') setOpen(false); else renderHistory(); }
-      try { action(); } catch (err) { console.warn('[Notifications] action failed',err); }
-    }));
+    if (actionValid(entry)) {
+      if (isHistory && entry.scope === 'chat') content.append(el('div','yn-open-hint',entry.actionLabel));
+      else content.append(button(entry.actionLabel,'yn-action',() => activateEntry(entry)));
+    }
     return content;
   }
   function makeIcon(entry) {
@@ -538,6 +550,16 @@ const AppNotifications = (() => {
     if (!entries.length) fragment.append(el('div','yn-empty',filter === 'chat' ? 'No chat notifications yet' : 'No notifications yet'));
     for (const entry of entries) {
       const row = el('div','yn-row');
+      if (entry.scope === 'chat' && actionValid(entry)) {
+        row.dataset.ynOpen = '';
+        row.tabIndex = 0;
+        row.setAttribute('role','button');
+        row.setAttribute('aria-label',entry.actionLabel + ': ' + entry.message);
+        row.addEventListener('click',() => activateEntry(entry));
+        row.addEventListener('keydown',e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateEntry(entry); }
+        });
+      }
       row.append(makeIcon(entry),makeContent(entry,true));
       fragment.append(row);
     }
@@ -15152,13 +15174,29 @@ function notify(title, body, tag, onClick, category, icon) {
   AppNotifications.show(title, 7000, {
     scope: "chat", category, icon, key: nativeTag, nativeTag,
     preview: document.hidden ? "" : String(body || "").slice(0,140),
-    quiet: document.hidden, actionLabel: "Open chat", action: activate, keepAction: true
+    quiet: document.hidden, actionLabel: icon === "mention" ? "Go to mention" : icon === "news" ? "Open announcement" : "Open conversation", action: activate, keepAction: true
   });
   if (document.hidden) AppNotifications.desktop(title, body, nativeTag, activate);
 }
 
 /* Decides whether a message deserves an alert. Deliberately quiet: nothing if
    you can already see it, nothing for your own messages, nothing for old ones. */
+function openNotifiedChannel(view,key) {
+  showView(view);
+  if (!key) return;
+  // Run after showView's deferred scroll-to-bottom. Only move the scroll
+  // if the user is still in the same channel and the target is still loaded.
+  const owner = state.uid;
+  requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!sessionStarted || state.uid !== owner || !canSee(view)) return;
+    const box = $(view === "announce" ? "ycNewsScroll" : "ycRoomScroll");
+    const target = box?.querySelector(`[data-key="${CSS.escape(String(key))}"]`);
+    if (!target) return;
+    target.scrollIntoView({behavior:"auto",block:"center"});
+    target.classList.remove("flash");
+    requestAnimationFrame(() => { if (target.isConnected && canSee(view)) target.classList.add("flash"); });
+  })));
+}
 function maybeNotify(m, kind, threadUid) {
   if (!m || (m.system && kind !== "announce") || m.uid === state.uid) return;
   if (!sessionStarted || state.kicked) return;
@@ -15192,9 +15230,9 @@ function maybeNotify(m, kind, threadUid) {
 
   const body = imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text));
   if (kind === "announce") {
-    notify("New announcement", body, "announce", () => showView("announce"), "Announcement", "news");
+    notify("New announcement", body, "announce", () => openNotifiedChannel("announce",m.key), "Announcement", "news");
   } else if (kind === "room") {
-    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.uid, () => showView("room"), "Mention", "mention");
+    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.uid, () => openNotifiedChannel("room",m.key), "Mention", "mention");
   } else {
     const group = isGroupId(threadUid);
     const title = group ? (state.groups[threadUid]?.name || "Group chat") : (m.name || nameFor(m.uid));
