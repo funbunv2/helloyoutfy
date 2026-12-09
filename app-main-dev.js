@@ -223,6 +223,21 @@ const AppNotifications = (() => {
   const LIMIT = 80, MAX_VISIBLE = 4, GROUP_MS = 8000;
   const history = [], visible = new Map(), native = new Map();
   let serial = 0, timer = null, ui = null, filter = 'all';
+  const POSITION_KEY = 'youtify_dev_notification_positions_v1';
+  const MARGIN = 16;
+  const positions = {stack:null,center:null};
+  let drag = null, preview = null;
+  const clamp01 = n => Math.max(0,Math.min(1,n));
+  try {
+    const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || '{}') || {};
+    for (const kind of ['stack','center']) {
+      const p = saved[kind];
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) positions[kind] = {x:clamp01(p.x),y:clamp01(p.y)};
+    }
+  } catch {}
+  function savePositions() {
+    try { localStorage.setItem(POSITION_KEY,JSON.stringify(positions)); } catch {}
+  }
   const icon = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>';
   const chatIcons = {
     dm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1.5-5A8 8 0 1 1 21 11Z"/></svg>',
@@ -230,6 +245,7 @@ const AppNotifications = (() => {
     news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
   };
   const css = [
+    '#ynStack[data-positioned],#ynCenter[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty);max-height:calc(100dvh - 32px)}#ynStack{max-height:calc(100dvh - 140px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}#ynStack .yn-card{flex-shrink:0}#ynStack .yn-message{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}#ynStack .yn-icon,[data-yn-move]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}#ynStack[data-dragging],#ynCenter[data-dragging],#ynStack[data-dragging] .yn-icon,#ynCenter[data-dragging] [data-yn-move]{cursor:grabbing;animation:none!important}#ynStack .yn-icon:focus-visible,[data-yn-move]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.yn-position-controls{display:flex;gap:4px;padding:5px 10px;border-bottom:1px solid var(--border)}.yn-position-controls button{font-size:12px!important;color:var(--text-secondary)!important}.yn-position-controls button:hover{color:var(--text-primary)!important}#ynStack .yn-preview-card{border-style:dashed}.yn-drag-note{font-size:11px;color:var(--text-secondary);margin-top:4px}@media(max-width:860px){body.big-lyrics-layout #app > #sidebar > #ynNav{display:flex!important;flex:0 0 36px;width:36px;min-width:36px;height:40px;min-height:40px;padding:0!important;margin:0!important;border-radius:12px}#ynStack:not([data-positioned]){max-height:calc(100dvh - 150px)}}',
     '#ynFilters{display:flex;gap:5px;padding:7px 10px;border-bottom:1px solid var(--border)}#ynFilters button[aria-pressed=true]{background:var(--bg-hover);color:var(--accent);font-weight:600}#ynChatNav{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer}#ynChatNav:hover{background:var(--bg-hover)}#ynChatNav svg{width:19px;height:19px}#ynChatNav:focus-visible{outline:2px solid var(--accent)}.yn-category{font-size:10px;letter-spacing:.04em;color:var(--text-secondary);margin-bottom:2px}.yn-preview{font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
     '#ynStack,#ynCenter{position:fixed;z-index:24000;right:max(16px,env(safe-area-inset-right));width:min(370px,calc(100vw - 32px));color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.45}',
     '#ynStack{bottom:max(94px,calc(env(safe-area-inset-bottom) + 84px));display:flex;flex-direction:column;gap:8px;pointer-events:none}',
@@ -276,6 +292,10 @@ const AppNotifications = (() => {
     const head = el('div','yn-head'), title = el('strong','','Notifications');
     const clear = button('Clear all','',() => clearEntries(entry => filter === 'all' || entry.scope === filter));
     const close = button('×','',() => setOpen(false,true),'Close notifications');
+    title.dataset.ynMove = 'center';
+    title.tabIndex = 0;
+    title.title = 'Drag to move notification center, or use arrow keys';
+    title.setAttribute('aria-label','Move notification center with arrow keys');
     head.append(title,clear,close);
     const filters = el('div'); filters.id = 'ynFilters';
     const filterButtons = ['all','app','chat'].map(key => {
@@ -283,34 +303,29 @@ const AppNotifications = (() => {
       b.setAttribute('aria-pressed',String(key === filter));
       filters.append(b); return b;
     });
-    const list = el('div'); list.id = 'ynList'; center.append(head,filters,list);
-    const nav = button('','nav-item-click',() => setOpen(center.hidden || filter !== 'all',false,'all'),'Notifications');
+    const positionControls = el('div','yn-position-controls');
+    positionControls.append(
+      button('Move alerts','',() => { setOpen(false); showMovePreview(); }),
+      button('Reset positions','',() => { positions.stack = positions.center = null; applyPosition('stack'); applyPosition('center'); savePositions(); })
+    );
+    const list = el('div'); list.id = 'ynList'; center.append(head,filters,positionControls,list);
+    const nav = button('','nav-item-click',() => setOpen(center.hidden,false,'all'),'Notifications');
     nav.id = 'ynNav'; nav.title = 'Notifications'; nav.setAttribute('aria-controls','ynCenter'); nav.setAttribute('aria-expanded','false');
     const sym = el('span','nav-icon'); sym.innerHTML = icon;
     const count = el('span','yn-badge'); count.hidden = true;
     nav.append(sym,el('span','btn-text','Notifications'),count);
-    const anchor = document.getElementById('ycAdmBtn') || document.getElementById('ycNavButton');
-    if (anchor) anchor.after(nav); else sidebar.append(nav);
-    const mobile = document.getElementById('layoutMobileTools');
-    const mobileNav = button('Notifications','',() => { mobile?.hidePopover?.(); setOpen(center.hidden || filter !== 'all',false,'all'); });
-    mobileNav.setAttribute('aria-controls','ynCenter'); mobileNav.setAttribute('aria-expanded','false');
-    if (mobile) mobile.append(mobileNav);
-    const chatNav = button('','',() => setOpen(center.hidden || filter !== 'chat',false,'chat'),'Chat notifications');
-    chatNav.id = 'ynChatNav'; chatNav.title = 'Chat notifications';
-    chatNav.setAttribute('aria-controls','ynCenter'); chatNav.setAttribute('aria-expanded','false');
-    const chatIcon = el('span'); chatIcon.innerHTML = icon;
-    const chatCount = el('span','yn-badge'); chatCount.hidden = true;
-    chatNav.append(chatIcon,chatCount);
-    const chatHead = document.querySelector('#ycPanel .yc-head');
-    const profile = document.getElementById('ycMeBtn');
-    if (profile && chatHead?.contains(profile)) profile.before(chatNav); else chatHead?.append(chatNav);
+    // One bell on the main navigation bar, outside the chat and its mobile tools menu.
+    const barAnchor = document.getElementById('layoutMobileToolsToggle') || sidebar.querySelector('[onclick^="openSettings"]');
+    if (barAnchor?.parentElement === sidebar) barAnchor.before(nav); else sidebar.append(nav);
     document.body.append(stack,center,live);
-    ui = {stack,live,center,list,nav,count,mobileNav,clear,close,chatNav,chatCount,title,filterButtons};
+    ui = {stack,live,center,list,nav,count,clear,close,title,filterButtons};
+    applyPosition('stack'); applyPosition('center');
+    bindMove(stack,'stack'); bindMove(center,'center');
     document.addEventListener('keydown',e => {
       if (e.key === 'Escape' && !center.hidden) { e.preventDefault(); e.stopPropagation(); setOpen(false,true); }
     },true);
     document.addEventListener('pointerdown',e => {
-      if (!center.hidden && !center.contains(e.target) && !nav.contains(e.target) && !mobileNav.contains(e.target) && !chatNav.contains(e.target)) setOpen(false);
+      if (!center.hidden && !center.contains(e.target) && !nav.contains(e.target)) setOpen(false);
     });
     badge();
     return true;
@@ -321,11 +336,7 @@ const AppNotifications = (() => {
     ui.count.hidden = n === 0;
     ui.count.textContent = n > 99 ? '99+' : String(n);
     ui.nav.setAttribute('aria-label',n ? 'Notifications, '+n+' unread' : 'Notifications');
-    ui.mobileNav.textContent = n ? 'Notifications ('+n+')' : 'Notifications';
-    const chats = history.filter(x => x.scope === 'chat' && x.unread).length;
-    ui.chatCount.hidden = chats === 0;
-    ui.chatCount.textContent = String(chats);
-    ui.chatNav.setAttribute('aria-label',chats ? 'Chat notifications, '+chats+' unread' : 'Chat notifications');
+
   }
   function setOpen(open,focusBack = false,nextFilter = filter,focusClose = true) {
     if (!init()) return;
@@ -333,16 +344,92 @@ const AppNotifications = (() => {
     ui.center.hidden = !open;
     ui.title.textContent = filter === 'chat' ? 'Chat notifications' : 'Notifications';
     ui.filterButtons.forEach((b,i) => b.setAttribute('aria-pressed',String(['all','app','chat'][i] === filter)));
-    ui.nav.setAttribute('aria-expanded',String(open && filter !== 'chat'));
-    ui.mobileNav.setAttribute('aria-expanded',String(open && filter !== 'chat'));
-    ui.chatNav.setAttribute('aria-expanded',String(open && filter === 'chat'));
+    ui.nav.setAttribute('aria-expanded',String(open));
     if (open) {
       history.forEach(x => { if (filter === 'all' || x.scope === filter) x.unread = false; });
       badge(); renderHistory(); if (focusClose) ui.close.focus({preventScroll:true});
     } else if (focusBack) {
-      const trigger = filter === 'chat' && ui.chatNav.getClientRects().length && !ui.chatNav.closest('[inert]') ? ui.chatNav : ui.nav.getClientRects().length ? ui.nav : document.getElementById('layoutMobileToolsToggle');
+      const trigger = ui.nav.getClientRects().length ? ui.nav : document.getElementById('layoutMobileToolsToggle');
       trigger?.focus({preventScroll:true});
     }
+  }
+  function applyPosition(kind) {
+    if (!ui) return;
+    const node = ui[kind], p = positions[kind];
+    if (!p) {
+      delete node.dataset.positioned;
+      for (const key of ['--yn-left','--yn-top','--yn-tx','--yn-ty']) node.style.removeProperty(key);
+      return;
+    }
+    node.dataset.positioned = '1';
+    // Relative anchors keep all edges on screen as notifications or viewport size change.
+    const inset = n => 'calc('+n*100+'% + '+(MARGIN-2*MARGIN*n)+'px)';
+    node.style.setProperty('--yn-left',inset(p.x));
+    node.style.setProperty('--yn-top',inset(p.y));
+    node.style.setProperty('--yn-tx',(-p.x*100)+'%');
+    node.style.setProperty('--yn-ty',(-p.y*100)+'%');
+  }
+  function geometry(node) {
+    const rect = node.getBoundingClientRect();
+    return {left:rect.left,top:rect.top,w:Math.max(0,document.documentElement.clientWidth-rect.width-2*MARGIN),h:Math.max(0,document.documentElement.clientHeight-rect.height-2*MARGIN)};
+  }
+  function setPosition(kind,g,left,top) {
+    positions[kind] = {x:g.w ? clamp01((left-MARGIN)/g.w) : .5,y:g.h ? clamp01((top-MARGIN)/g.h) : .5};
+    applyPosition(kind);
+  }
+  function bindMove(node,kind) {
+    const handle = kind === 'stack' ? '.yn-icon' : '[data-yn-move]';
+    node.addEventListener('pointerdown',e => {
+      if (drag || e.button !== 0 || !e.target.closest(handle)) return;
+      e.preventDefault();
+      const g = geometry(node);
+      drag = {kind,id:e.pointerId,g,x:e.clientX,y:e.clientY,start:Date.now(),moved:false,untils:new Map([...visible].map(([id,item])=>[id,item.until]))};
+      node.dataset.dragging = '1';
+      try { node.setPointerCapture(e.pointerId); } catch {}
+      schedule();
+    });
+    node.addEventListener('pointermove',e => {
+      if (!drag || drag.kind !== kind || drag.id !== e.pointerId) return;
+      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+      if (!drag.moved && Math.abs(dx)+Math.abs(dy)<4) return;
+      drag.moved=true;
+      setPosition(kind,drag.g,drag.g.left+dx,drag.g.top+dy);
+    });
+    const finish = e => {
+      if (!drag || drag.kind !== kind || drag.id !== e.pointerId) return;
+      const previous=drag; drag=null;
+      delete node.dataset.dragging;
+      if (previous.moved) savePositions();
+      if (kind === 'stack') {
+        const now=Date.now();
+        for (const [id,item] of visible) {
+          const before=previous.untils.get(id);
+          item.until = Math.max(now+1200,item.until+(before===item.until ? now-previous.start : 0));
+        }
+      }
+      schedule();
+    };
+    node.addEventListener('pointerup',finish);
+    node.addEventListener('pointercancel',finish);
+    node.addEventListener('lostpointercapture',finish);
+    node.addEventListener('keydown',e => {
+      if (!e.target.closest(handle) || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      const g=geometry(node), step=e.shiftKey ? 40 : 12;
+      setPosition(kind,g,g.left+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0),g.top+(e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0));
+      savePositions();
+    });
+  }
+  function showMovePreview() {
+    if (preview?.isConnected) return;
+    const card=el('article','yn-card yn-preview-card');
+    const content=el('div','yn-content');
+    content.append(el('div','yn-message','Move notifications'),el('div','yn-drag-note','Drag the bell icon anywhere on the screen. Arrow keys also work when the icon is focused.'));
+    const handle=makeIcon(null,true);
+    card.append(handle,content,button('Done','yn-action',()=>{card.remove();preview=null;ui.nav.focus({preventScroll:true});}));
+    preview=card;
+    ui.stack.append(card);
+    handle.focus({preventScroll:true});
   }
   function actionValid(entry) {
     return typeof entry.action === 'function' && entry.actionUntil > Date.now();
@@ -365,8 +452,15 @@ const AppNotifications = (() => {
     }));
     return content;
   }
-  function makeIcon(entry) {
-    const node = el('span','yn-icon'); node.innerHTML = chatIcons[entry?.icon] || icon; return node;
+  function makeIcon(entry,draggable=false) {
+    const node = el('span','yn-icon'); node.innerHTML = chatIcons[entry?.icon] || icon;
+    if (draggable) {
+      node.tabIndex = 0;
+      node.setAttribute('role','button');
+      node.setAttribute('aria-label','Move notifications with arrow keys');
+      node.title = 'Drag to move notifications, or use arrow keys';
+    }
+    return node;
   }
   function renderHistory() {
     if (!ui || ui.center.hidden) return;
@@ -384,7 +478,7 @@ const AppNotifications = (() => {
   function paintToast(entry) {
     const item = visible.get(entry.id);
     if (item) {
-      item.node.replaceChildren(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+      item.node.replaceChildren(makeIcon(entry,true),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
       item.until = Date.now() + entry.duration;
       return;
     }
@@ -393,7 +487,7 @@ const AppNotifications = (() => {
       dismiss(victim.entry.id,true,false);
     }
     const node = el('article','yn-card');
-    node.append(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+    node.append(makeIcon(entry,true),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
     ui.stack.append(node);
     visible.set(entry.id,{entry,node,until:Date.now()+entry.duration});
   }
@@ -436,7 +530,7 @@ const AppNotifications = (() => {
   }
   function expire() {
     const now = Date.now();
-    for (const [id,item] of visible) if (item.until <= now) dismiss(id,false,false);
+    if (drag?.kind !== 'stack') for (const [id,item] of visible) if (item.until <= now) dismiss(id,false,false);
     for (const [tag,item] of native) if (item.until <= now) closeNative(tag);
     let changed = false;
     for (const entry of history) if (entry.action && entry.actionUntil <= now) { entry.action = null; changed = true; }
@@ -446,7 +540,7 @@ const AppNotifications = (() => {
   function schedule() {
     clearTimeout(timer); timer = null;
     let next = Infinity;
-    for (const item of visible.values()) next = Math.min(next,item.until);
+    if (drag?.kind !== 'stack') for (const item of visible.values()) next = Math.min(next,item.until);
     for (const item of native.values()) next = Math.min(next,item.until);
     for (const entry of history) if (entry.action) next = Math.min(next,entry.actionUntil);
     if (Number.isFinite(next)) timer = setTimeout(expire,Math.max(0,next-Date.now()));
