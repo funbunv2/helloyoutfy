@@ -16716,13 +16716,6 @@ function buildMessageRow(m, ctx) {
       const when = document.createElement("span");
       when.textContent = shortTime(m.ts);
       meta.append(who, when);
-      if (m.edited) {
-        const ed = document.createElement("span");
-        ed.className = "yc-edited";
-        ed.textContent = "(edited)";
-        ed.title = "edited " + shortTime(m.edited);
-        meta.append(ed);
-      }
       col.appendChild(meta);
     }
 
@@ -16815,6 +16808,14 @@ function buildMessageRow(m, ctx) {
 
     if (bub.__quote) { col.appendChild(bub.__quote); bub.__quote = null; }
     col.appendChild(bub);
+    if (!isSystem && m.edited) {
+      const ed = document.createElement("span");
+      ed.className = "yc-edited";
+      ed.textContent = "(edited)";
+      ed.title = "edited " + shortTime(m.edited);
+      ed.style.cssText = "font-size:10.5px;line-height:1.2;margin:0 6px;color:var(--layout-muted,var(--text-secondary));opacity:.8";
+      col.appendChild(ed);
+    }
 
     if (!isSystem && m.reactions) {
       const rr = document.createElement("div");
