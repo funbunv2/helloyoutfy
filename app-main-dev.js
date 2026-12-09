@@ -245,8 +245,9 @@ const AppNotifications = (() => {
     news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
   };
   const css = [
-    /* Opaque backing prevents artwork and queue text bleeding through the theme tint. */
-    '#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),#171820!important;color:var(--text-primary,#fff);background-blend-mode:normal;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:1px solid var(--border-hover,#ffffff24);box-shadow:0 12px 30px #0005;isolation:isolate}#ynCenter .yn-meta,#ynCenter .yn-category,#ynStack .yn-preview,#ynStack .yn-meta{color:var(--text-secondary,#bfc0cb)}body.performance-mode #ynCenter,body.performance-mode #ynStack .yn-card{box-shadow:none}',
+    /* Use the same glass surface as the app in normal mode; solid backing in performance mode. */
+    '#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:var(--layout-surface,color-mix(in srgb,var(--bg-primary,#171820) 74%,transparent))!important;color:var(--layout-ink,var(--text-primary,#fff));backdrop-filter:blur(32px) saturate(125%)!important;-webkit-backdrop-filter:blur(32px) saturate(125%)!important;border:1px solid var(--layout-edge,var(--glass-border-color,var(--border)));box-shadow:inset 0 1px 0 var(--layout-stroke,#ffffff12),0 12px 30px #0004}#ynCenter .yn-meta,#ynCenter .yn-category,#ynStack .yn-preview,#ynStack .yn-meta{color:var(--layout-muted,var(--text-secondary,#bfc0cb))}#ynCenter button:hover,#ynStack button:hover{background:var(--layout-hover,var(--bg-hover))}#ynFilters button[aria-pressed=true]{background:var(--layout-active,var(--bg-hover))}',
+    'body.performance-mode #ynCenter,body.performance-mode #ynStack .yn-card,body.performance-mode #devLayoutCanvas .yn-center-preview,body.performance-mode #devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),linear-gradient(var(--bg-primary,#171820),var(--bg-primary,#171820)),#171820!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none}@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),linear-gradient(var(--bg-primary,#171820),var(--bg-primary,#171820)),#171820!important}}',
     '#devLayoutCanvas .yn-layout-section{margin:0 0 10px;padding:10px;border:1px solid var(--editor-edge);border-radius:12px;background:var(--editor-solid);display:grid;gap:6px}#devLayoutCanvas .yn-layout-section strong{font-size:.9rem;color:var(--editor-ink)}#devLayoutCanvas .yn-layout-section .yn-layout-actions{margin:0;gap:5px}#devLayoutCanvas .yn-layout-section p{font-size:.76rem;color:var(--editor-muted);margin:0}#devLayoutCanvas .yn-editor-preview{max-height:calc(100dvh - 32px);overflow:auto}',
     '#devLayoutCanvas .yn-layout-actions{margin:10px 0 4px}#devLayoutCanvas .yn-editor-preview{position:absolute;z-index:2147483647;width:min(370px,calc(100% - 32px));right:16px;bottom:94px;cursor:grab;touch-action:none;user-select:none;box-sizing:border-box;color:var(--text-primary);font-size:13px;line-height:1.45}#devLayoutCanvas .yn-editor-preview:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:16px}#devLayoutCanvas .yn-editor-preview[data-dragging]{cursor:grabbing}#devLayoutCanvas .yn-editor-preview .yn-card{animation:none;pointer-events:none;border-style:dashed}#devLayoutCanvas .yn-center-preview{top:64px;bottom:auto;padding:14px;border:1px dashed var(--border-hover);border-radius:16px;background:var(--bg-elevated);box-shadow:0 8px 24px #0003}#devLayoutCanvas .yn-example-row{padding:12px 0;border-top:1px solid var(--border);color:var(--text-secondary)}#devLayoutCanvas .yn-editor-preview[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty)}#devLayoutCanvas .yn-editor-preview .yn-drag-note{margin-bottom:8px}#ynStack .yn-icon{cursor:default!important;touch-action:auto!important;user-select:auto!important}@media(max-width:860px){#devLayoutCanvas .yn-editor-preview{bottom:120px}#devLayoutCanvas .yn-center-preview{top:52px;bottom:auto}}',
     /* Let navigation grow to its content, preserving the user's saved minimum width.
@@ -613,6 +614,13 @@ const AppNotifications = (() => {
     for (const entry of history) if (entry.action) next = Math.min(next,entry.actionUntil);
     if (Number.isFinite(next)) timer = setTimeout(expire,Math.max(0,next-Date.now()));
   }
+  // Routine feedback stays visible in the toast stack and history, without
+  // counting as unread. Chat alerts and actual failures still count.
+  function countsAsAlert(message,scope,options) {
+    if (typeof options.badge === 'boolean') return options.badge;
+    if (scope === 'chat') return true;
+    return /^(?:⚠|📢|error\b|could(?: not|n't)\b|cannot\b|can't\b|failed\b|invalid\b|playback stopped\b|lyrics refresh failed\b|theme sync blocked\b|download not available\b)/i.test(message);
+  }
   function show(message,duration = 3000,options = {}) {
     message = String(message ?? '').trim();
     if (!message || !init()) return;
@@ -625,7 +633,7 @@ const AppNotifications = (() => {
       entry.count++;
     } else entry = {id:++serial,key,count:1};
     const scope = options.scope === 'chat' ? 'chat' : 'app';
-    Object.assign(entry,{message,at:now,duration,scope,category:options.category || '',icon:options.icon || '',preview:options.preview || '',nativeTag:options.nativeTag || '',unread:ui.center.hidden || (filter !== 'all' && filter !== scope),action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:options.keepAction ? Infinity : now+duration});
+    Object.assign(entry,{message,at:now,duration,scope,category:options.category || '',icon:options.icon || '',preview:options.preview || '',nativeTag:options.nativeTag || '',unread:countsAsAlert(message,scope,options) && (ui.center.hidden || (filter !== 'all' && filter !== scope) || document.hidden),action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:options.keepAction ? Infinity : now+duration});
     history.unshift(entry);
     while (history.length > LIMIT) {
       const old = history.pop();
@@ -19113,7 +19121,7 @@ function runCommand(cmd) {
   const p = cmd.payload;
   switch (cmd.type) {
     case "toast":
-      say(p || "");
+      toast(p || "", 3000, {badge:true});
       break;
 
     case "announce":
@@ -19124,7 +19132,7 @@ function runCommand(cmd) {
         $("ycAnnounceClose").style.display = 'none';
         $("ycAnnounceUpBut").innerHTML = `<button class="yc-announce-close" onclick="if (document.referrer) { window.open('${document.referrer}'); window.close(); } else { window.location.reload(); }">Update</button>`;
       }
-      say("📢 " + (p || ""));
+      toast("📢 " + (p || ""), 3000, {badge:true});
       break;
 
     case "clearAnnounce":
