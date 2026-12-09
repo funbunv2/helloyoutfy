@@ -14331,6 +14331,7 @@ function endSessionLocal() {
   sessionStarted = false;
   AppNotifications.clearChat();
   notified.clear();
+  clearTitleUnread();
   try { if (jam.id && jam.host) endJam(); else if (jam.id) leaveJam(); } catch (e) {}
   try { stopTyping(); } catch (e) {}
   listenTyping(null);
@@ -14353,6 +14354,7 @@ function endSessionLocal() {
   state.stats = {}; state.lastSeen = {}; state.typing = {};
   state.people = {}; state.threads = {}; state.groups = {};
   lastRoomMsgs = null; lastThreadMsgs = null; lastNewsMsgs = null;
+  recountUnread();
 }
 
 function startSession() {
@@ -15391,9 +15393,110 @@ function markVisibleRead() {
   else recountUnread();
 }
 
+/* Browser title counts individual incoming messages; the chat UI still uses
+   its existing conversation badges. Fetch only unread pages, at most two
+   threads at once, and keep a live listener on each unread suffix. */
+const titleUnreadThreads = new Map();
+let titleUnreadLoading = 0;
+let titleUnreadRoomNews = 0;
+function paintUnreadTitle() {
+  let total = titleUnreadRoomNews;
+  for (const entry of titleUnreadThreads.values()) total += entry.count;
+  let base;
+  try { base = localStorage.getItem("youtifiy_title") || BASE_TITLE; }
+  catch { base = BASE_TITLE; }
+  const title = total ? "(" + total + ") " + base : base;
+  if (document.title !== title) document.title = title;
+}
+function clearTitleUnread() {
+  for (const entry of titleUnreadThreads.values()) {
+    entry.active = false;
+    try { entry.off?.(); } catch {}
+  }
+  titleUnreadThreads.clear();
+  titleUnreadRoomNews = 0;
+  paintUnreadTitle();
+}
+function countUnreadSnapshot(snap, uid, read) {
+  let count = 0;
+  snap.forEach(child => {
+    const m = child.val();
+    if (m && m.uid !== uid && (Number(m.ts) || 0) > read) count++;
+  });
+  return count;
+}
+async function loadTitleUnreadThread(entry) {
+  const {ref,query,orderByKey,limitToLast,endBefore,startAt,get,onValue} = dbfns;
+  const source = ref(db,msgsPath(threadId(entry.owner,entry.other)));
+  let before = null, boundary = null, count = 0;
+  // A push-key page is already indexed by Firebase. Do not add an unindexed
+  // timestamp query that downloads the entire chat, including old images.
+  while (entry.active) {
+    const q = before == null
+      ? query(source,orderByKey(),limitToLast(30))
+      : query(source,orderByKey(),endBefore(before),limitToLast(30));
+    const snap = await get(q);
+    if (!entry.active) return;
+    let first = null, reachesRead = false;
+    snap.forEach(child => {
+      if (first == null) first = child.key;
+      const m = child.val();
+      if ((Number(m?.ts) || 0) <= entry.read) reachesRead = true;
+    });
+    count += countUnreadSnapshot(snap,entry.owner,entry.read);
+    if (!first) break;
+    boundary = first;
+    if (reachesRead || snap.size < 30 || first === before) break;
+    before = first;
+  }
+  if (!entry.active) return;
+  entry.count = count;
+  paintUnreadTitle();
+  // Keep the newest unread pages live. This also corrects edits/deletions,
+  // without reading older messages or adding a listener to read threads.
+  const live = boundary == null ? query(source,orderByKey()) : query(source,orderByKey(),startAt(boundary));
+  entry.off = onValue(live,snap => {
+    if (!entry.active) return;
+    entry.count = countUnreadSnapshot(snap,entry.owner,entry.read);
+    paintUnreadTitle();
+  },err => { if (entry.active) console.debug("[chat] unread title listener unavailable",err?.code); });
+}
+function pumpTitleUnread() {
+  if (!sessionStarted || !db || !dbfns) return;
+  while (titleUnreadLoading < 2) {
+    const entry = [...titleUnreadThreads.values()].find(x => x.active && !x.started);
+    if (!entry) break;
+    entry.started = true;
+    titleUnreadLoading++;
+    loadTitleUnreadThread(entry).catch(err => {
+      if (entry.active) console.debug("[chat] unread title count unavailable",err?.code);
+    }).finally(() => { titleUnreadLoading--; pumpTitleUnread(); });
+  }
+}
+function updateTitleUnread(threads, roomNews) {
+  titleUnreadRoomNews = roomNews;
+  if (!sessionStarted || !state.uid || !db || !dbfns) { clearTitleUnread(); return; }
+  const wanted = new Map();
+  for (const [other,t] of Object.entries(threads)) {
+    const read = readStamp(readKey(other));
+    if ((Number(t.lastTs) || 0) > read) wanted.set(other,read);
+  }
+  for (const [other,entry] of titleUnreadThreads) {
+    if (wanted.get(other) === entry.read && entry.owner === state.uid) continue;
+    entry.active = false;
+    try { entry.off?.(); } catch {}
+    titleUnreadThreads.delete(other);
+  }
+  for (const [other,read] of wanted) {
+    if (!titleUnreadThreads.has(other)) titleUnreadThreads.set(other,{other,read,owner:state.uid,count:0,active:true,started:false,off:null});
+  }
+  paintUnreadTitle();
+  pumpTitleUnread();
+}
 function recountUnread() {
+  const threads = allThreads();
   let dms = 0;
-  Object.entries(allThreads()).forEach(([other, t]) => {
+  Object.entries(threads).forEach(([other, t]) => {
     const read = readStamp(readKey(other));
     if (t.lastFrom !== state.uid && (t.lastTs || 0) > read) dms++;
   });
@@ -15424,11 +15527,7 @@ function recountUnread() {
   const nw = $("ycNewsBadge"); if (nw) nw.textContent = news ? (news > 99 ? "99+" : String(news)) : "";
   const pip = $("ycNavPip");   if (pip) pip.textContent = state.unread ? String(state.unread) : "";
 
-  const base = (function () {
-    try { return localStorage.getItem("youtifiy_title") || BASE_TITLE; }
-    catch (e) { return BASE_TITLE; }
-  })();
-  document.title = state.unread ? `(${state.unread}) ${base}` : base;
+  updateTitleUnread(threads, room + news);
 }
 
 function refreshThreadHead() {
