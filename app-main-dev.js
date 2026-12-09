@@ -245,6 +245,9 @@ const AppNotifications = (() => {
     news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
   };
   const css = [
+    /* Opaque backing prevents artwork and queue text bleeding through the theme tint. */
+    '#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),#171820!important;color:var(--text-primary,#fff);background-blend-mode:normal;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:1px solid var(--border-hover,#ffffff24);box-shadow:0 12px 30px #0005;isolation:isolate}#ynCenter .yn-meta,#ynCenter .yn-category,#ynStack .yn-preview,#ynStack .yn-meta{color:var(--text-secondary,#bfc0cb)}body.performance-mode #ynCenter,body.performance-mode #ynStack .yn-card{box-shadow:none}',
+    '#devLayoutCanvas .yn-layout-section{margin:0 0 10px;padding:10px;border:1px solid var(--editor-edge);border-radius:12px;background:var(--editor-solid);display:grid;gap:6px}#devLayoutCanvas .yn-layout-section strong{font-size:.9rem;color:var(--editor-ink)}#devLayoutCanvas .yn-layout-section .yn-layout-actions{margin:0;gap:5px}#devLayoutCanvas .yn-layout-section p{font-size:.76rem;color:var(--editor-muted);margin:0}#devLayoutCanvas .yn-editor-preview{max-height:calc(100dvh - 32px);overflow:auto}',
     '#devLayoutCanvas .yn-layout-actions{margin:10px 0 4px}#devLayoutCanvas .yn-editor-preview{position:absolute;z-index:2147483647;width:min(370px,calc(100% - 32px));right:16px;bottom:94px;cursor:grab;touch-action:none;user-select:none;box-sizing:border-box;color:var(--text-primary);font-size:13px;line-height:1.45}#devLayoutCanvas .yn-editor-preview:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:16px}#devLayoutCanvas .yn-editor-preview[data-dragging]{cursor:grabbing}#devLayoutCanvas .yn-editor-preview .yn-card{animation:none;pointer-events:none;border-style:dashed}#devLayoutCanvas .yn-center-preview{top:64px;bottom:auto;padding:14px;border:1px dashed var(--border-hover);border-radius:16px;background:var(--bg-elevated);box-shadow:0 8px 24px #0003}#devLayoutCanvas .yn-example-row{padding:12px 0;border-top:1px solid var(--border);color:var(--text-secondary)}#devLayoutCanvas .yn-editor-preview[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty)}#devLayoutCanvas .yn-editor-preview .yn-drag-note{margin-bottom:8px}#ynStack .yn-icon{cursor:default!important;touch-action:auto!important;user-select:auto!important}@media(max-width:860px){#devLayoutCanvas .yn-editor-preview{bottom:120px}#devLayoutCanvas .yn-center-preview{top:52px;bottom:auto}}',
     /* Let navigation grow to its content, preserving the user's saved minimum width.
        Safe alignment leaves the first and last buttons reachable on tiny screens. */
@@ -340,6 +343,7 @@ const AppNotifications = (() => {
     document.body.append(stack,center,live);
     ui = {stack,live,center,list,nav,count,clear,close,title,filterButtons};
     applyPosition('stack'); applyPosition('center');
+    installLayoutControls();
 
     document.addEventListener('keydown',e => {
       if (e.key === 'Escape' && !center.hidden) { e.preventDefault(); e.stopPropagation(); setOpen(false,true); }
@@ -448,23 +452,44 @@ const AppNotifications = (() => {
       card.append(label,detail,el('div','yn-example-row','Example notification'),el('div','yn-example-row','Example chat alert'));
     }
     layoutDialog.append(card); preview=card;
+    card.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();removePreview();layoutDialog?.querySelector('[data-yn-layout-controls] button')?.focus();}});
     applyPosition(kind,card); bindMove(card,kind);
     card.focus({preventScroll:true});
   }
+  function installLayoutControls() {
+    const dialog=document.getElementById('devLayoutCanvas');
+    if (!dialog || dialog.querySelector('[data-yn-layout-controls]')) return;
+    const section=el('section','yn-layout-section');
+    section.dataset.ynLayoutControls='';
+    section.append(el('strong','','Notification positions'));
+    const group=el('div','dev-editor-actions yn-layout-actions');
+    group.append(button('Move alerts','btn secondary',()=>{beginLayout(dialog);showMovePreview('stack');}),
+      button('Move notification center','btn secondary',()=>{beginLayout(dialog);showMovePreview('center');}),
+      button('Reset positions','btn secondary',()=>{beginLayout(dialog);resetLayoutPositions();}),
+      button('Hide preview','btn secondary',removePreview));
+    section.append(group,el('p','','Drag the preview, then press Save layout.'));
+    const tabs=dialog.querySelector('.dev-editor-tabs');
+    if (tabs) tabs.before(section); else dialog.querySelector('.dev-editor-body')?.prepend(section);
+    // Works even when an older dev gate is cached.
+    let saving=false;
+    dialog.addEventListener('click',e=>{
+      if (!dialog.open || !e.target.closest('[data-save]')) return;
+      saving=true;
+      queueMicrotask(()=>{if(dialog.open)saving=false;});
+    },true);
+    const observer=new MutationObserver(()=>{
+      if (dialog.open) { saving=false;beginLayout(dialog); }
+      else { finishLayout(saving);saving=false; }
+    });
+    observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+    dialog.addEventListener('close',()=>{finishLayout(saving);saving=false;});
+  }
   function beginLayout(dialog) {
-    if (!init() || !dialog || layoutBackup) return;
+    if (!init() || !dialog || !dialog.open || layoutBackup) return;
     layoutDialog=dialog;
     layoutBackup={stack:positions.stack,center:positions.center};
     setOpen(false);
-    if (!dialog.querySelector('[data-yn-layout-controls]')) {
-      const group=el('div','dev-editor-actions yn-layout-actions');
-      group.dataset.ynLayoutControls='';
-      group.append(button('Move alerts','btn secondary',()=>showMovePreview('stack')),
-        button('Move notification center','btn secondary',()=>showMovePreview('center')),
-        button('Reset positions','btn secondary',resetLayoutPositions),
-        button('Hide preview','btn secondary',removePreview));
-      dialog.querySelector('.dev-elements')?.append(group);
-    }
+    installLayoutControls();
   }
   function resetLayoutPositions() {
     if (!layoutBackup) return;
