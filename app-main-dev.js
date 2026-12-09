@@ -217,6 +217,232 @@ try { backgroundImages = localStorage.getItem('youtifiy_bgimage') || ''; } catch
 // UTILS — static helpers used everywhere
 // ============================================================================
 
+/* Dev notification manager: bounded session history, stacked toasts and native alerts.
+   Uses one expiry timer, no polling or synchronous layout reads. */
+const AppNotifications = (() => {
+  const LIMIT = 80, MAX_VISIBLE = 4, GROUP_MS = 8000;
+  const history = [], visible = new Map(), native = new Map();
+  let serial = 0, timer = null, ui = null;
+  const icon = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>';
+  const css = [
+    '#ynStack,#ynCenter{position:fixed;z-index:24000;right:max(16px,env(safe-area-inset-right));width:min(370px,calc(100vw - 32px));color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.45}',
+    '#ynStack{bottom:max(94px,calc(env(safe-area-inset-bottom) + 84px));display:flex;flex-direction:column;gap:8px;pointer-events:none}',
+    '.yn-card,#ynCenter{background:var(--bg-elevated);background:color-mix(in srgb,var(--bg-elevated) 94%,transparent);border:1px solid var(--border-hover);border-radius:var(--radius-lg,16px);box-shadow:0 8px 24px #0003}',
+    '.yn-card{display:flex;align-items:flex-start;gap:10px;padding:12px;pointer-events:auto;animation:ynIn .2s cubic-bezier(.2,.75,.2,1) both;min-width:0}',
+    '.yn-icon{width:29px;height:29px;display:grid;place-items:center;flex:none;border-radius:10px;color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}',
+    '.yn-icon svg{width:17px;height:17px}.yn-content{flex:1;min-width:0;overflow-wrap:anywhere}.yn-message{font-weight:600;white-space:pre-wrap}.yn-meta{color:var(--text-secondary);font-size:11px;margin-top:3px}',
+    '#ynCenter button,#ynStack button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;border-radius:8px;padding:5px 8px;flex:none}',
+    '#ynCenter button:hover,#ynStack button:hover{background:var(--bg-hover)}#ynCenter button:focus-visible,#ynStack button:focus-visible,#ynNav:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
+    '#ynStack .yn-close{font-size:19px;line-height:1;color:var(--text-secondary);padding:3px 6px}.yn-action{color:var(--accent)!important;font-weight:600!important;margin-top:4px}',
+    '#ynCenter{top:max(64px,calc(env(safe-area-inset-top) + 12px));overflow:hidden;max-height:calc(100dvh - 160px);display:flex;flex-direction:column;animation:ynIn .18s ease-out}',
+    '#ynCenter[hidden]{display:none!important}.yn-head{padding:12px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border)}.yn-head strong{font-size:15px;flex:1}.yn-head button{color:var(--text-secondary)!important;font-size:12px!important}',
+    '#ynList{overflow:auto;overscroll-behavior:contain;min-height:0;max-height:440px;padding:5px}.yn-row{display:flex;gap:10px;align-items:flex-start;padding:11px 9px;border-bottom:1px solid var(--border)}.yn-row:last-child{border-bottom:0}.yn-empty{text-align:center;padding:28px 10px;color:var(--text-secondary)}',
+    '#app #sidebar #ynNav{position:relative;font-family:inherit;background:transparent;color:var(--text-primary);border:0}#app #sidebar #ynNav:hover{background:var(--bg-hover)}.yn-badge{position:absolute;top:0;right:0;min-width:15px;height:15px;border-radius:99px;background:var(--accent);color:var(--accent-ink,#fff);font-size:9px;display:grid;place-items:center;padding:0 3px}.yn-badge[hidden]{display:none!important}',
+    '@keyframes ynIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}',
+    '@media(max-width:860px){#ynStack{bottom:max(120px,calc(env(safe-area-inset-bottom) + 100px))}#ynCenter{top:max(52px,env(safe-area-inset-top));max-height:calc(100dvh - 175px)}}',
+    '@media(prefers-reduced-motion:reduce){.yn-card,#ynCenter{animation:none!important}}body.performance-mode .yn-card,body.performance-mode #ynCenter{animation:none!important;box-shadow:none;background:var(--bg-elevated)}'
+  ].join('\n');
+  const stamp = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+  function el(tag, cls, value) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (value != null) node.textContent = value;
+    return node;
+  }
+  function button(label, cls, fn, aria) {
+    const node = el('button', cls, label);
+    node.type = 'button';
+    if (aria) node.setAttribute('aria-label', aria);
+    node.addEventListener('click', fn);
+    return node;
+  }
+  function init() {
+    if (ui?.stack.isConnected) return true;
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar || !document.body) return false;
+    const style = el('style'); style.id = 'ynStyles'; style.textContent = css;
+    document.head.append(style);
+    const stack = el('section'); stack.id = 'ynStack'; stack.setAttribute('aria-label','Notifications');
+    const live = el('div'); live.setAttribute('role','status'); live.setAttribute('aria-live','polite');
+    live.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
+    const center = el('section'); center.id = 'ynCenter'; center.hidden = true;
+    center.setAttribute('role','region'); center.setAttribute('aria-label','Notification center');
+    const head = el('div','yn-head'), title = el('strong','','Notifications');
+    const clear = button('Clear all','',() => { history.length = 0; renderHistory(); badge(); });
+    const close = button('×','',() => setOpen(false,true),'Close notifications');
+    head.append(title,clear,close);
+    const list = el('div'); list.id = 'ynList'; center.append(head,list);
+    const nav = button('','nav-item-click',() => setOpen(center.hidden),'Notifications');
+    nav.id = 'ynNav'; nav.title = 'Notifications'; nav.setAttribute('aria-controls','ynCenter'); nav.setAttribute('aria-expanded','false');
+    const sym = el('span','nav-icon'); sym.innerHTML = icon;
+    const count = el('span','yn-badge'); count.hidden = true;
+    nav.append(sym,el('span','btn-text','Notifications'),count);
+    const anchor = document.getElementById('ycAdmBtn') || document.getElementById('ycNavButton');
+    if (anchor) anchor.after(nav); else sidebar.append(nav);
+    const mobile = document.getElementById('layoutMobileTools');
+    const mobileNav = button('Notifications','',() => { mobile?.hidePopover?.(); setOpen(center.hidden); });
+    mobileNav.setAttribute('aria-controls','ynCenter'); mobileNav.setAttribute('aria-expanded','false');
+    if (mobile) mobile.append(mobileNav);
+    document.body.append(stack,center,live);
+    ui = {stack,live,center,list,nav,count,mobileNav,clear,close};
+    document.addEventListener('keydown',e => {
+      if (e.key === 'Escape' && !center.hidden) { e.preventDefault(); e.stopPropagation(); setOpen(false,true); }
+    },true);
+    document.addEventListener('pointerdown',e => {
+      if (!center.hidden && !center.contains(e.target) && !nav.contains(e.target) && !mobileNav.contains(e.target)) setOpen(false);
+    });
+    badge();
+    return true;
+  }
+  function badge() {
+    if (!ui) return;
+    const n = history.filter(x => x.unread).length;
+    ui.count.hidden = n === 0;
+    ui.count.textContent = n > 99 ? '99+' : String(n);
+    ui.nav.setAttribute('aria-label',n ? 'Notifications, '+n+' unread' : 'Notifications');
+    ui.mobileNav.textContent = n ? 'Notifications ('+n+')' : 'Notifications';
+  }
+  function setOpen(open,focusBack = false) {
+    if (!init()) return;
+    ui.center.hidden = !open;
+    ui.nav.setAttribute('aria-expanded',String(open));
+    ui.mobileNav.setAttribute('aria-expanded',String(open));
+    if (open) {
+      history.forEach(x => x.unread = false);
+      badge(); renderHistory(); ui.close.focus({preventScroll:true});
+    } else if (focusBack) {
+      const trigger = ui.nav.getClientRects().length ? ui.nav : document.getElementById('layoutMobileToolsToggle');
+      trigger?.focus({preventScroll:true});
+    }
+  }
+  function actionValid(entry) {
+    return typeof entry.action === 'function' && entry.actionUntil > Date.now();
+  }
+  function makeContent(entry, isHistory) {
+    const content = el('div','yn-content');
+    content.append(el('div','yn-message',entry.message));
+    const meta = el('div','yn-meta');
+    if (isHistory) meta.textContent = stamp.format(entry.at);
+    if (entry.count > 1) meta.textContent += (meta.textContent ? ' · ' : '') + 'Repeated '+entry.count+' times';
+    if (meta.textContent) content.append(meta);
+    if (actionValid(entry)) content.append(button(entry.actionLabel,'yn-action',() => {
+      if (!actionValid(entry)) return;
+      const action = entry.action; entry.action = null;
+      dismiss(entry.id,true);
+      if (ui && !ui.center.hidden) renderHistory();
+      try { action(); } catch (err) { console.warn('[Notifications] action failed',err); }
+    }));
+    return content;
+  }
+  function makeIcon() {
+    const node = el('span','yn-icon'); node.innerHTML = icon; return node;
+  }
+  function renderHistory() {
+    if (!ui || ui.center.hidden) return;
+    const fragment = document.createDocumentFragment();
+    if (!history.length) fragment.append(el('div','yn-empty','No notifications yet'));
+    for (const entry of history) {
+      const row = el('div','yn-row');
+      row.append(makeIcon(),makeContent(entry,true));
+      fragment.append(row);
+    }
+    ui.list.replaceChildren(fragment);
+    ui.clear.disabled = !history.length;
+  }
+  function paintToast(entry) {
+    const item = visible.get(entry.id);
+    if (item) {
+      item.node.replaceChildren(makeIcon(),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+      item.until = Date.now() + entry.duration;
+      return;
+    }
+    if (visible.size >= MAX_VISIBLE) {
+      const victim = [...visible.values()].find(x => !actionValid(x.entry)) || visible.values().next().value;
+      dismiss(victim.entry.id,true,false);
+    }
+    const node = el('article','yn-card');
+    node.append(makeIcon(),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+    ui.stack.append(node);
+    visible.set(entry.id,{entry,node,until:Date.now()+entry.duration});
+  }
+  function dismiss(id, immediate = false, reschedule = true) {
+    const item = visible.get(id);
+    if (!item) return;
+    visible.delete(id);
+    const node = item.node;
+    // No separate cleanup timer: Web Animations owns the short exit, or remove immediately.
+    if (!immediate && node.animate && !document.body.classList.contains('performance-mode') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.style.pointerEvents = 'none'; node.inert = true;
+      const anim = node.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(6px)'}],{duration:130,fill:'forwards'});
+      anim.finished.then(() => node.remove(),() => node.remove());
+    } else node.remove();
+    if (reschedule) schedule();
+  }
+  function closeNative(tag) {
+    const item = native.get(tag);
+    if (!item) return;
+    native.delete(tag);
+    item.notification.onclick = item.notification.onclose = null;
+    try { item.notification.close(); } catch {}
+  }
+  function expire() {
+    const now = Date.now();
+    for (const [id,item] of visible) if (item.until <= now) dismiss(id,false,false);
+    for (const [tag,item] of native) if (item.until <= now) closeNative(tag);
+    let changed = false;
+    for (const entry of history) if (entry.action && entry.actionUntil <= now) { entry.action = null; changed = true; }
+    if (changed) renderHistory();
+    schedule();
+  }
+  function schedule() {
+    clearTimeout(timer); timer = null;
+    let next = Infinity;
+    for (const item of visible.values()) next = Math.min(next,item.until);
+    for (const item of native.values()) next = Math.min(next,item.until);
+    for (const entry of history) if (entry.action) next = Math.min(next,entry.actionUntil);
+    if (Number.isFinite(next)) timer = setTimeout(expire,Math.max(0,next-Date.now()));
+  }
+  function show(message,duration = 3000,options = {}) {
+    message = String(message ?? '').trim();
+    if (!message || !init()) return;
+    const now = Date.now();
+    duration = Number.isFinite(duration) ? Math.max(1000,Math.min(60000,duration)) : 3000;
+    const key = options.key || message;
+    let entry = history.find(x => x.key === key && (now-x.at <= GROUP_MS || (options.key && visible.has(x.id))));
+    if (entry) {
+      history.splice(history.indexOf(entry),1);
+      entry.count++;
+    } else entry = {id:++serial,key,count:1};
+    Object.assign(entry,{message,at:now,duration,unread:ui.center.hidden,action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:now+duration});
+    history.unshift(entry);
+    while (history.length > LIMIT) {
+      const old = history.pop();
+      old.action = null;
+      dismiss(old.id,true,false);
+    }
+    badge(); renderHistory();
+    if (!options.quiet && !document.hidden) {
+      paintToast(entry);
+      ui.live.textContent = message + (entry.count > 1 ? ' (repeated '+entry.count+' times)' : '');
+    }
+    schedule();
+    return entry.id;
+  }
+  function desktop(title,body,tag,onClick) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+      closeNative(tag);
+      while (native.size >= MAX_VISIBLE) closeNative(native.keys().next().value);
+      const notification = new Notification(title,{body:String(body || '').slice(0,140),tag,silent:false});
+      native.set(tag,{notification,until:Date.now()+12000});
+      notification.onclick = () => { try { window.focus(); onClick?.(); } finally { closeNative(tag); schedule(); } };
+      notification.onclose = () => { if (native.get(tag)?.notification === notification) { native.delete(tag); schedule(); } };
+      schedule();
+    } catch (err) { console.debug('[Notifications] desktop alert unavailable',err); }
+  }
+  return {init,show,desktop};
+})();
+
 class Utils {
   static escapeHtml(text) {
     if (!text) return '';
@@ -342,29 +568,8 @@ class Utils {
     return `${Math.floor(hours / 24)}d ago`;
   }
 
-  static toast(message, duration = 3000) {
-    const toastEl = document.getElementById('toast');
-    const messageEl = document.getElementById('toastMessage');
-    if (!toastEl || !messageEl) return;
-
-    // Cancel any pending hide from a previous toast. Without this, an earlier
-    // toast's timer fires partway through the new one and cuts it off, so
-    // back-to-back messages would flash and vanish.
-    clearTimeout(Utils._toastHideTimer);
-    clearTimeout(Utils._toastVisTimer);
-
-    messageEl.textContent = message;
-    toastEl.style.visibility = "visible";
-    toastEl.setAttribute('role', 'status');
-    toastEl.setAttribute('aria-live', 'polite');
-
-    // Restart the slide-in even if a toast is already on screen.
-    toastEl.classList.remove('show');
-    void toastEl.offsetWidth;
-    toastEl.classList.add('show');
-
-    Utils._toastHideTimer = setTimeout(() => toastEl.classList.remove('show'), duration);
-    Utils._toastVisTimer  = setTimeout(() => { toastEl.style.visibility = "hidden"; }, duration + 400);
+  static toast(message, duration = 3000, options) {
+    return AppNotifications.show(message, duration, options);
   }
 
   static createModal(title, wide = false, onClose) {
@@ -458,6 +663,8 @@ class Utils {
 // Expose globally for legacy HTML inline calls
 const escapeHtml    = (...args) => Utils.escapeHtml(...args);
 const toast         = (...args) => Utils.toast(...args);
+window.toast = toast;
+if (!AppNotifications.init()) document.addEventListener('DOMContentLoaded', () => AppNotifications.init(), {once:true});
 const formatTime    = (...args) => Utils.formatTime(...args);
 const formatFileSize = (...args) => Utils.formatFileSize(...args);
 const formatDuration = (...args) => Utils.formatDuration(...args);
@@ -3929,13 +4136,11 @@ class QueueManager {
 
   static rememberRemoval(entries) {
     this.lastRemoval = { entries, expires: Date.now() + 30000 };
-    toast('Removed from queue', 30000);
-    const host = document.getElementById('toastMessage');
-    if (!host) return;
-    const undo = document.createElement('button');
-    undo.type = 'button'; undo.className = 'btn secondary queue-undo'; undo.textContent = 'Undo';
-    undo.addEventListener('click', () => QueueManager.undoRemoval());
-    host.appendChild(undo);
+    const removal = this.lastRemoval;
+    toast('Removed from queue', 30000, {
+      key: 'queue-removal', actionLabel: 'Undo',
+      action: () => { if (QueueManager.lastRemoval === removal) QueueManager.undoRemoval(); }
+    });
   }
 
   static undoRemoval() {
@@ -13501,8 +13706,7 @@ function initials(name) {
   return (name || "?").trim().slice(0, 1).toUpperCase() || "?";
 }
 function say(msg) {
-  if (typeof window.toast === "function") { try { try { toast(msg); return; } catch (s) { } window.toast(msg); return; } catch (e) {} }
-  console.log("[chat]", msg);
+  try { toast(msg); } catch (e) { console.log("[chat]", msg); }
 }
 function status(left, right, cls) {
   const l = $("ycStatusLeft"), r = $("ycStatusRight");
@@ -14712,15 +14916,13 @@ function paintNotifSwitch() {
 const notified = new Set();
 function notify(title, body, tag, onClick) {
   if (!notifsOn() || !notifSupported() || Notification.permission !== "granted") return;
-  try {
-    const n = new Notification(title, { body: String(body || "").slice(0, 140), tag, silent: false });
-    n.onclick = () => {
-      try { window.focus(); } catch (e) {}
-      try { open(); if (onClick) onClick(); } catch (e) {}
-      n.close();
-    };
-    setTimeout(() => { try { n.close(); } catch (e) {} }, 12000);
-  } catch (e) {}
+  const recipient = state.uid;
+  const activate = () => { if (state.uid === recipient && !state.kicked && sessionStarted) { open(); onClick?.(); } };
+  // Keep chat previews out of notification history; use the existing chat views for content.
+  AppNotifications.show("New chat notification", 12000, {
+    key: "chat:" + tag, quiet: document.hidden, actionLabel: "Open chat", action: activate
+  });
+  if (document.hidden) AppNotifications.desktop(title, body, tag, activate);
 }
 
 /* Decides whether a message deserves an alert. Deliberately quiet: nothing if
@@ -14736,13 +14938,16 @@ function maybeNotify(m, kind, threadUid) {
   const seenKey = kind + ":" + (m.key || (threadUid + ":" + m.ts));
   if (notified.has(seenKey)) return;
   notified.add(seenKey);
-  if (notified.size > 400) notified.clear();
+  if (notified.size > 400) notified.delete(notified.values().next().value);
 
   if ((m.ts || 0) < BOOT) return;                       // don't replay history on load
   if (Date.now() - (m.ts || 0) > 60000) return;         // nor anything stale
 
-  /* Nudge once, the first time something would have alerted them, so the
-     feature isn't buried in a settings panel nobody opens. */
+  if (kind === "room" && !mentionsMe(m)) return;
+  if (kind === "announce" && canSee("announce")) return;
+  if (kind === "room" && canSee("room")) return;
+  if (kind !== "room" && kind !== "announce" && canSee("thread") && state.openThread?.uid === threadUid) return;
+  /* Only prompt when a message actually qualifies for an alert. */
   if (!notifsOn() && notifSupported() && Notification.permission !== "denied") {
     try {
       if (!localStorage.getItem("yc_notif_nudged")) {
