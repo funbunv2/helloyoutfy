@@ -311,6 +311,8 @@ const AppNotifications = (() => {
       b.setAttribute('aria-pressed',String(key === filter));
       filters.append(b); return b;
     });
+    const mark = button('Mark chat read','',() => window.YoutifyChat?.markAllRead?.());
+    filters.append(mark);
     const list = el('div'); list.id = 'ynList'; center.append(head,filters,list);
     const nav = button('','nav-item-click',() => setOpen(center.hidden,false,'all'),'Notifications');
     nav.id = 'ynNav'; nav.title = 'Notifications'; nav.setAttribute('aria-controls','ynCenter'); nav.setAttribute('aria-expanded','false');
@@ -613,6 +615,13 @@ const AppNotifications = (() => {
     }
     badge(); renderHistory(); schedule();
   }
+  function markChatRead(prefix) {
+    for (const entry of history) if (entry.scope === 'chat' && entry.nativeTag?.startsWith(prefix)) {
+      entry.unread = false; dismiss(entry.id,true,false);
+      closeNative(entry.nativeTag);
+    }
+    badge(); schedule();
+  }
   function clearChat() {
     clearEntries(entry => entry.scope === 'chat');
     for (const tag of native.keys()) if (tag.startsWith('yc:')) closeNative(tag);
@@ -682,7 +691,7 @@ const AppNotifications = (() => {
       schedule();
     } catch (err) { console.debug('[Notifications] desktop alert unavailable',err); }
   }
-  return {init,show,desktop,clearChat,beginLayout,finishLayout,resetLayoutPositions};
+  return {init,show,desktop,clearChat,markChatRead,beginLayout,finishLayout,resetLayoutPositions};
 })();
 window.YoutifyNotificationLayout = {
   begin: AppNotifications.beginLayout,
@@ -14748,7 +14757,7 @@ function listenThreads() {
       if (before && (before.lastTs || 0) >= (t.lastTs || 0)) return;
       maybeNotify(
         { uid, key: uid + ":" + t.lastTs, name: t.name || nameFor(uid), text: t.lastText, ts: t.lastTs },
-        "dm", uid
+        "dm", uid, !!before
       );
     });
     recountUnread();
@@ -14761,13 +14770,25 @@ function readKey(other) { return `yc_read_${threadId(state.uid, other)}`; }
 const ROOM_READ_KEY = "yc_read_room";
 const NEWS_READ_KEY = "yc_read_news";
 
-function readStamp(key) { return Number(localStorage.getItem(key) || 0); }
+const readMemory = new Map();
+function readStamp(key) {
+  let saved;
+  try { saved = localStorage.getItem(key); } catch {}
+  if (saved != null && Number.isFinite(Number(saved))) return Math.max(Number(saved),readMemory.get(key)||0);
+  if (!readMemory.has(key)) {
+    // First use on a device: do not turn every historical message into an alert.
+    readMemory.set(key,BOOT);
+    try { localStorage.setItem(key,String(BOOT)); } catch {}
+  }
+  return readMemory.get(key);
+}
 /* Only ever move a read marker forwards, so an out-of-order update can't
    un-read something you already saw. */
 function bumpRead(key, ts) {
   const previous = readStamp(key);
   const next = Math.max(previous, Number(ts) || 0);
   if (next === previous) return;
+  readMemory.set(key,next);
   try { localStorage.setItem(key, String(next)); } catch (e) {}
 }
 
@@ -15125,7 +15146,7 @@ function startJamLoop() {
    looking at the conversation it came from. */
 const NOTIF_KEY = "yc_notifications";
 function notifsOn() {
-  try { return localStorage.getItem(NOTIF_KEY) === "1"; } catch (e) { return false; }
+  try { return localStorage.getItem(NOTIF_KEY) !== "0"; } catch (e) { return true; }
 }
 function notifSupported() { return typeof Notification !== "undefined"; }
 
@@ -15197,7 +15218,7 @@ function openNotifiedChannel(view,key) {
     requestAnimationFrame(() => { if (target.isConnected && canSee(view)) target.classList.add("flash"); });
   })));
 }
-function maybeNotify(m, kind, threadUid) {
+function maybeNotify(m, kind, threadUid, liveUpdate = false) {
   if (!m || (m.system && kind !== "announce") || m.uid === state.uid) return;
   if (!sessionStarted || state.kicked) return;
 
@@ -15210,8 +15231,9 @@ function maybeNotify(m, kind, threadUid) {
   notified.add(seenKey);
   if (notified.size > 400) notified.delete(notified.values().next().value);
 
-  if ((m.ts || 0) < BOOT) return;                       // don't replay history on load
-  if (Date.now() - (m.ts || 0) > 60000) return;         // nor anything stale
+  const ts=Number(m.ts)||0;
+  const read=readStamp(kind==="room"?ROOM_READ_KEY:kind==="announce"?NEWS_READ_KEY:readKey(threadUid));
+  if (ts <= read || (!liveUpdate && ts < BOOT)) return;
 
   if (kind === "room" && !mentionsMe(m)) return;
   if (kind === "announce" && canSee("announce")) return;
@@ -15401,11 +15423,13 @@ function paintReceiptSwitch() {
 function markRoomRead() {
   if (!lastRoomMsgs || !lastRoomMsgs.length) return;
   bumpRead(ROOM_READ_KEY, lastRoomMsgs[lastRoomMsgs.length - 1].ts || 0);
+  AppNotifications.markChatRead("yc:"+state.uid+":mention:");
   recountUnread();
 }
 function markNewsRead() {
   if (!lastNewsMsgs || !lastNewsMsgs.length) return;
   bumpRead(NEWS_READ_KEY, lastNewsMsgs[lastNewsMsgs.length - 1].ts || 0);
+  AppNotifications.markChatRead("yc:"+state.uid+":announce");
   recountUnread();
 }
 function markThreadRead(uid, ts) {
@@ -15419,10 +15443,21 @@ function markThreadRead(uid, ts) {
   const stamp = ts != null ? ts : Math.max(onScreen, (t && t.lastTs) || 0);
   bumpRead(readKey(uid), stamp);
   publishRead(uid, readStamp(readKey(uid)));
+  AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid);
   recountUnread();
 }
 /* Called whenever visibility changes — catches "panel was open on a thread but
    the tab was in the background". */
+function markAllRead() {
+  if (!sessionStarted) return;
+  for (const [uid,t] of Object.entries(allThreads())) {
+    bumpRead(readKey(uid),Number(t.lastTs)||0);
+    publishRead(uid,readStamp(readKey(uid)));
+  }
+  markRoomRead(); markNewsRead();
+  AppNotifications.markChatRead("yc:"+state.uid+":");
+  recountUnread(); renderThreads();
+}
 function markVisibleRead() {
   renderVisibleChat();
   if (canSee("room")) markRoomRead();
@@ -15465,7 +15500,18 @@ function countUnreadSnapshot(snap, uid, read) {
 }
 async function loadTitleUnreadThread(entry) {
   const {ref,query,orderByKey,limitToLast,endBefore,startAt,get,onValue} = dbfns;
-  const source = ref(db,msgsPath(threadId(entry.owner,entry.other)));
+  const tid=threadId(entry.owner,entry.other);
+  const source = ref(db,msgsPath(tid));
+  // Honour a read receipt published from another device when available.
+  try {
+    const receipt=Number((await get(ref(db,readsPath(tid)+"/"+entry.owner))).val())||0;
+    if (!entry.active) return;
+    if (receipt>entry.read) {
+      bumpRead(readKey(entry.other),receipt);
+      recountUnread();
+      return;
+    }
+  } catch {}
   let before = null, boundary = null, count = 0;
   // A push-key page is already indexed by Firebase. Do not add an unindexed
   // timestamp query that downloads the entire chat, including old images.
@@ -17362,7 +17408,7 @@ function listenGroups() {
     if (l && l.from && l.from !== state.uid && (!prev || !prev.last || (prev.last.ts || 0) < (l.ts || 0))) {
       maybeNotify(
         { uid: l.from, key: gid + ":" + l.ts, name: (l.name || "Someone") + " · " + info.name, text: l.text || "", ts: l.ts },
-        "dm", gid
+        "dm", gid, !!prev
       );
     }
     recountUnread();
@@ -20135,7 +20181,7 @@ window.YoutifyChat = {
   dmFromProfile,
   toggleShareStats,
   toggleReceipts,
-  toggleNotifs,
+  toggleNotifs, markAllRead,
   startJam, endJam, joinJam, leaveJam,
   get jam() { return jam; },
   publishStats,
