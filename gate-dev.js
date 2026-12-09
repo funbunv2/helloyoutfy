@@ -547,6 +547,7 @@ function setupLayoutEditor() {
     presetName.value = "";
     renderPresets();
     dialog.showModal();
+    window.YoutifyNotificationLayout?.begin(dialog);
     select(selected);
   };
   launch.onclick = openEditor;
@@ -605,16 +606,17 @@ function setupLayoutEditor() {
     collapse.title = editorBody.hidden ? "Expand controls" : "Collapse controls";
     collapse.setAttribute("aria-label", collapse.title);
   };
-  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); renderPresets("default"); presetName.value=""; reset=true; paint(); };
+  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); renderPresets("default"); presetName.value=""; reset=true; window.YoutifyNotificationLayout?.reset(); paint(); };
   dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
   dialog.querySelector("[data-save]").onclick = () => {
     try {
       if (reset) { for (const mode of ["wide","compact"]) { localStorage.removeItem("youtify.dev.panels.v1."+mode); localStorage.removeItem("youtify.dev.pieces.v1."+mode); } localStorage.removeItem(storageKey); }
       else localStorage.setItem(storageKey,JSON.stringify(draft));
     } catch { dialog.querySelector("output").textContent="Couldn’t save on this device."; return; }
+    window.YoutifyNotificationLayout?.finish(true);
     restore(); dialog.close();
   };
-  dialog.onclose = () => { drag=null; draft=null; delete dialog.dataset.dragging; status.textContent=""; paint(); };
+  dialog.onclose = () => { window.YoutifyNotificationLayout?.finish(false); drag=null; draft=null; delete dialog.dataset.dragging; status.textContent=""; paint(); };
   // The same normalized layout survives zoom and breakpoint changes.
   window.addEventListener("resize",paint);
   compact.addEventListener("change",paint);
