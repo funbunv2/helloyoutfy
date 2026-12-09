@@ -245,6 +245,12 @@ const AppNotifications = (() => {
     news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
   };
   const css = [
+    /* Let navigation grow to its content, preserving the user's saved minimum width.
+       Safe alignment leaves the first and last buttons reachable on tiny screens. */
+    '#app #sidebar #sidecarNavButton{display:flex!important;flex-shrink:0}#app #sidebar #ynNav{flex-shrink:0}#app #sidebar>.nav-item-click[onclick^="openSettings"]{flex-shrink:0}body.big-lyrics-layout #app > #sidebar{justify-content:safe center!important;width:max-content;max-width:calc(100vw - 20px)}body.big-lyrics-layout #app > #sidebar > :is(#ynNav,.nav-item-click[onclick^="openSettings"]){position:relative;right:auto;z-index:auto}body.big-lyrics-layout #app > #sidebar > .nav,body.big-lyrics-layout #app > #sidebar > .sidebar-section{flex-shrink:0}',
+    'body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] > #sidebar:not([data-dev-removed]){width:max-content!important;min-width:min(var(--piece-w,0px),calc(100vw - 20px))!important;max-width:calc(100vw - 20px)!important;max-inline-size:calc(100vw - 20px)!important;left:clamp(0px,var(--piece-x,0px),max(0px,calc(100% - var(--yn-bar-width,0px))))!important;justify-content:safe center!important;overflow-x:auto!important;overflow-y:hidden!important}body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] > #sidebar > :is(.nav,.sidebar-section,.nav-item-click,#layoutMobileToolsToggle){flex-shrink:0!important}',
+    '@media(min-width:861px){body:not(.big-lyrics-layout):not(.sidebar-bottom) #app:not([data-free-layout]){grid-template-rows:minmax(68px,auto) minmax(0,1fr)}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar{height:auto;min-height:68px;flex-wrap:wrap;overflow:visible;align-content:center}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar > :is(.nav,.sidebar-section){flex-wrap:wrap;max-width:100%}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar .sb-search-slot{min-width:100px;flex:1 1 152px}}',
+    '@media(max-width:860px){#app #sidebar #sidecarNavButton,#app #sidebar #ynNav{flex:0 0 36px!important;width:36px!important;min-width:36px!important;height:40px!important;min-height:40px!important;padding:0!important;margin:0!important;border-radius:12px}#app #sidebar #sidecarNavButton .btn-text{display:none!important}body:not(.big-lyrics-layout) #app > #sidebar{overflow-x:auto;justify-content:safe center}body:not(.big-lyrics-layout) #app > #sidebar .nav{flex:0 0 auto;justify-content:flex-start}body:not(.big-lyrics-layout) #app > #sidebar .nav-item{flex:0 0 34px;min-width:34px;padding-inline:4px}}',
     '#ynStack[data-positioned],#ynCenter[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty);max-height:calc(100dvh - 32px)}#ynStack{max-height:calc(100dvh - 140px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}#ynStack .yn-card{flex-shrink:0}#ynStack .yn-message{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}#ynStack .yn-icon,[data-yn-move]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}#ynStack[data-dragging],#ynCenter[data-dragging],#ynStack[data-dragging] .yn-icon,#ynCenter[data-dragging] [data-yn-move]{cursor:grabbing;animation:none!important}#ynStack .yn-icon:focus-visible,[data-yn-move]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.yn-position-controls{display:flex;gap:4px;padding:5px 10px;border-bottom:1px solid var(--border)}.yn-position-controls button{font-size:12px!important;color:var(--text-secondary)!important}.yn-position-controls button:hover{color:var(--text-primary)!important}#ynStack .yn-preview-card{border-style:dashed}.yn-drag-note{font-size:11px;color:var(--text-secondary);margin-top:4px}@media(max-width:860px){body.big-lyrics-layout #app > #sidebar > #ynNav{display:flex!important;flex:0 0 36px;width:36px;min-width:36px;height:40px;min-height:40px;padding:0!important;margin:0!important;border-radius:12px}#ynStack:not([data-positioned]){max-height:calc(100dvh - 150px)}}',
     '#ynFilters{display:flex;gap:5px;padding:7px 10px;border-bottom:1px solid var(--border)}#ynFilters button[aria-pressed=true]{background:var(--bg-hover);color:var(--accent);font-weight:600}#ynChatNav{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer}#ynChatNav:hover{background:var(--bg-hover)}#ynChatNav svg{width:19px;height:19px}#ynChatNav:focus-visible{outline:2px solid var(--accent)}.yn-category{font-size:10px;letter-spacing:.04em;color:var(--text-secondary);margin-bottom:2px}.yn-preview{font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
     '#ynStack,#ynCenter{position:fixed;z-index:24000;right:max(16px,env(safe-area-inset-right));width:min(370px,calc(100vw - 32px));color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.45}',
@@ -314,9 +320,31 @@ const AppNotifications = (() => {
     const sym = el('span','nav-icon'); sym.innerHTML = icon;
     const count = el('span','yn-badge'); count.hidden = true;
     nav.append(sym,el('span','btn-text','Notifications'),count);
-    // One bell on the main navigation bar, outside the chat and its mobile tools menu.
-    const barAnchor = document.getElementById('layoutMobileToolsToggle') || sidebar.querySelector('[onclick^="openSettings"]');
-    if (barAnchor?.parentElement === sidebar) barAnchor.before(nav); else sidebar.append(nav);
+    // Sidecar belongs with Home, Search, Downloads, Stats, Albums and Playlists.
+    const primaryNav = sidebar.querySelector(':scope > .nav');
+    const sidecar = document.getElementById('sidecarNavButton');
+    if (primaryNav && sidecar) {
+      primaryNav.append(sidecar);
+      // The primary control is now available at every viewport size.
+      document.querySelector('#layoutMobileTools [data-open-sidecar]')?.remove();
+    }
+    // Keep the notification bell immediately before Settings, on every layout.
+    const barAnchor = sidebar.querySelector(':scope > [onclick^="openSettings"]');
+    if (barAnchor) barAnchor.before(nav); else sidebar.append(nav);
+    // Only observe the bar itself; CSS handles intrinsic sizing and viewport limits.
+    // This measurement is used to move an expanded custom bar inward near an edge.
+    if (typeof ResizeObserver === 'function') {
+      let lastWidth = -1;
+      const syncBar = () => {
+        const width = sidebar.offsetWidth;
+        if (width && width !== lastWidth) {
+          lastWidth = width;
+          sidebar.style.setProperty('--yn-bar-width',width+'px');
+        }
+      };
+      syncBar();
+      new ResizeObserver(syncBar).observe(sidebar);
+    }
     document.body.append(stack,center,live);
     ui = {stack,live,center,list,nav,count,clear,close,title,filterButtons};
     applyPosition('stack'); applyPosition('center');
