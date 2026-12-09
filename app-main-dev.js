@@ -226,7 +226,7 @@ const AppNotifications = (() => {
   const POSITION_KEY = 'youtify_dev_notification_positions_v1';
   const MARGIN = 16;
   const positions = {stack:null,center:null};
-  let drag = null, preview = null;
+  let drag = null, preview = null, layoutBackup = null, layoutDialog = null;
   const clamp01 = n => Math.max(0,Math.min(1,n));
   try {
     const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || '{}') || {};
@@ -245,6 +245,7 @@ const AppNotifications = (() => {
     news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
   };
   const css = [
+    '#devLayoutCanvas .yn-layout-actions{margin:10px 0 4px}#devLayoutCanvas .yn-editor-preview{position:absolute;z-index:2147483647;width:min(370px,calc(100% - 32px));right:16px;bottom:94px;cursor:grab;touch-action:none;user-select:none;box-sizing:border-box;color:var(--text-primary);font-size:13px;line-height:1.45}#devLayoutCanvas .yn-editor-preview:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:16px}#devLayoutCanvas .yn-editor-preview[data-dragging]{cursor:grabbing}#devLayoutCanvas .yn-editor-preview .yn-card{animation:none;pointer-events:none;border-style:dashed}#devLayoutCanvas .yn-center-preview{top:64px;bottom:auto;padding:14px;border:1px dashed var(--border-hover);border-radius:16px;background:var(--bg-elevated);box-shadow:0 8px 24px #0003}#devLayoutCanvas .yn-example-row{padding:12px 0;border-top:1px solid var(--border);color:var(--text-secondary)}#devLayoutCanvas .yn-editor-preview[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty)}#devLayoutCanvas .yn-editor-preview .yn-drag-note{margin-bottom:8px}#ynStack .yn-icon{cursor:default!important;touch-action:auto!important;user-select:auto!important}@media(max-width:860px){#devLayoutCanvas .yn-editor-preview{bottom:120px}#devLayoutCanvas .yn-center-preview{top:52px;bottom:auto}}',
     /* Let navigation grow to its content, preserving the user's saved minimum width.
        Safe alignment leaves the first and last buttons reachable on tiny screens. */
     '#app #sidebar #sidecarNavButton{display:flex!important;flex-shrink:0}#app #sidebar #ynNav{flex-shrink:0}#app #sidebar>.nav-item-click[onclick^="openSettings"]{flex-shrink:0}body.big-lyrics-layout #app > #sidebar{justify-content:safe center!important;width:max-content;max-width:calc(100vw - 20px)}body.big-lyrics-layout #app > #sidebar > :is(#ynNav,.nav-item-click[onclick^="openSettings"]){position:relative;right:auto;z-index:auto}body.big-lyrics-layout #app > #sidebar > .nav,body.big-lyrics-layout #app > #sidebar > .sidebar-section{flex-shrink:0}',
@@ -298,10 +299,6 @@ const AppNotifications = (() => {
     const head = el('div','yn-head'), title = el('strong','','Notifications');
     const clear = button('Clear all','',() => clearEntries(entry => filter === 'all' || entry.scope === filter));
     const close = button('×','',() => setOpen(false,true),'Close notifications');
-    title.dataset.ynMove = 'center';
-    title.tabIndex = 0;
-    title.title = 'Drag to move notification center, or use arrow keys';
-    title.setAttribute('aria-label','Move notification center with arrow keys');
     head.append(title,clear,close);
     const filters = el('div'); filters.id = 'ynFilters';
     const filterButtons = ['all','app','chat'].map(key => {
@@ -309,12 +306,7 @@ const AppNotifications = (() => {
       b.setAttribute('aria-pressed',String(key === filter));
       filters.append(b); return b;
     });
-    const positionControls = el('div','yn-position-controls');
-    positionControls.append(
-      button('Move alerts','',() => { setOpen(false); showMovePreview(); }),
-      button('Reset positions','',() => { positions.stack = positions.center = null; applyPosition('stack'); applyPosition('center'); savePositions(); })
-    );
-    const list = el('div'); list.id = 'ynList'; center.append(head,filters,positionControls,list);
+    const list = el('div'); list.id = 'ynList'; center.append(head,filters,list);
     const nav = button('','nav-item-click',() => setOpen(center.hidden,false,'all'),'Notifications');
     nav.id = 'ynNav'; nav.title = 'Notifications'; nav.setAttribute('aria-controls','ynCenter'); nav.setAttribute('aria-expanded','false');
     const sym = el('span','nav-icon'); sym.innerHTML = icon;
@@ -348,7 +340,7 @@ const AppNotifications = (() => {
     document.body.append(stack,center,live);
     ui = {stack,live,center,list,nav,count,clear,close,title,filterButtons};
     applyPosition('stack'); applyPosition('center');
-    bindMove(stack,'stack'); bindMove(center,'center');
+
     document.addEventListener('keydown',e => {
       if (e.key === 'Escape' && !center.hidden) { e.preventDefault(); e.stopPropagation(); setOpen(false,true); }
     },true);
@@ -381,9 +373,9 @@ const AppNotifications = (() => {
       trigger?.focus({preventScroll:true});
     }
   }
-  function applyPosition(kind) {
-    if (!ui) return;
-    const node = ui[kind], p = positions[kind];
+  function applyPosition(kind,node = ui?.[kind]) {
+    if (!node) return;
+    const p = positions[kind];
     if (!p) {
       delete node.dataset.positioned;
       for (const key of ['--yn-left','--yn-top','--yn-tx','--yn-ty']) node.style.removeProperty(key);
@@ -404,60 +396,90 @@ const AppNotifications = (() => {
   function setPosition(kind,g,left,top) {
     positions[kind] = {x:g.w ? clamp01((left-MARGIN)/g.w) : .5,y:g.h ? clamp01((top-MARGIN)/g.h) : .5};
     applyPosition(kind);
+    if (preview?.dataset.kind === kind) applyPosition(kind,preview);
   }
   function bindMove(node,kind) {
-    const handle = kind === 'stack' ? '.yn-icon' : '[data-yn-move]';
     node.addEventListener('pointerdown',e => {
-      if (drag || e.button !== 0 || !e.target.closest(handle)) return;
+      if (!layoutDialog?.open || drag || e.button !== 0) return;
       e.preventDefault();
-      const g = geometry(node);
-      drag = {kind,id:e.pointerId,g,x:e.clientX,y:e.clientY,start:Date.now(),moved:false,untils:new Map([...visible].map(([id,item])=>[id,item.until]))};
-      node.dataset.dragging = '1';
+      node.focus({preventScroll:true});
+      const g=geometry(node);
+      drag={kind,id:e.pointerId,g,x:e.clientX,y:e.clientY};
+      node.dataset.dragging='1'; layoutDialog.dataset.dragging='';
       try { node.setPointerCapture(e.pointerId); } catch {}
-      schedule();
     });
     node.addEventListener('pointermove',e => {
       if (!drag || drag.kind !== kind || drag.id !== e.pointerId) return;
-      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-      if (!drag.moved && Math.abs(dx)+Math.abs(dy)<4) return;
-      drag.moved=true;
-      setPosition(kind,drag.g,drag.g.left+dx,drag.g.top+dy);
+      setPosition(kind,drag.g,drag.g.left+e.clientX-drag.x,drag.g.top+e.clientY-drag.y);
     });
-    const finish = e => {
+    const finish=e => {
       if (!drag || drag.kind !== kind || drag.id !== e.pointerId) return;
-      const previous=drag; drag=null;
-      delete node.dataset.dragging;
-      if (previous.moved) savePositions();
-      if (kind === 'stack') {
-        const now=Date.now();
-        for (const [id,item] of visible) {
-          const before=previous.untils.get(id);
-          item.until = Math.max(now+1200,item.until+(before===item.until ? now-previous.start : 0));
-        }
-      }
-      schedule();
+      drag=null; delete node.dataset.dragging;
+      if (layoutDialog) delete layoutDialog.dataset.dragging;
     };
-    node.addEventListener('pointerup',finish);
-    node.addEventListener('pointercancel',finish);
-    node.addEventListener('lostpointercapture',finish);
+    for (const event of ['pointerup','pointercancel','lostpointercapture']) node.addEventListener(event,finish);
     node.addEventListener('keydown',e => {
-      if (!e.target.closest(handle) || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
+      if (!layoutDialog?.open || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
       e.preventDefault(); e.stopPropagation();
-      const g=geometry(node), step=e.shiftKey ? 40 : 12;
+      const g=geometry(node),step=e.shiftKey?40:12;
       setPosition(kind,g,g.left+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0),g.top+(e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0));
-      savePositions();
     });
   }
-  function showMovePreview() {
-    if (preview?.isConnected) return;
-    const card=el('article','yn-card yn-preview-card');
-    const content=el('div','yn-content');
-    content.append(el('div','yn-message','Move notifications'),el('div','yn-drag-note','Drag the bell icon anywhere on the screen. Arrow keys also work when the icon is focused.'));
-    const handle=makeIcon(null,true);
-    card.append(handle,content,button('Done','yn-action',()=>{card.remove();preview=null;ui.nav.focus({preventScroll:true});}));
-    preview=card;
-    ui.stack.append(card);
-    handle.focus({preventScroll:true});
+  function removePreview() {
+    preview?.remove(); preview=null; drag=null;
+    if (layoutDialog) delete layoutDialog.dataset.dragging;
+  }
+  function showMovePreview(kind) {
+    if (!layoutDialog?.open) return;
+    removePreview();
+    const card=el('div','yn-editor-preview');
+    card.dataset.kind=kind; card.tabIndex=0;
+    card.setAttribute('role','group');
+    card.setAttribute('aria-label',kind==='stack'?'Move notifications':'Move notification center');
+    const label=el('strong','',kind==='stack'?'Notification alerts':'Notification center');
+    const detail=el('div','yn-drag-note','Drag anywhere on this preview. Arrow keys also work.');
+    if (kind==='stack') {
+      const row=el('div','yn-card'),content=el('div','yn-content');
+      content.append(label,detail);
+      row.append(makeIcon(null),content);
+      card.append(row);
+    } else {
+      card.classList.add('yn-center-preview');
+      card.append(label,detail,el('div','yn-example-row','Example notification'),el('div','yn-example-row','Example chat alert'));
+    }
+    layoutDialog.append(card); preview=card;
+    applyPosition(kind,card); bindMove(card,kind);
+    card.focus({preventScroll:true});
+  }
+  function beginLayout(dialog) {
+    if (!init() || !dialog || layoutBackup) return;
+    layoutDialog=dialog;
+    layoutBackup={stack:positions.stack,center:positions.center};
+    setOpen(false);
+    if (!dialog.querySelector('[data-yn-layout-controls]')) {
+      const group=el('div','dev-editor-actions yn-layout-actions');
+      group.dataset.ynLayoutControls='';
+      group.append(button('Move alerts','btn secondary',()=>showMovePreview('stack')),
+        button('Move notification center','btn secondary',()=>showMovePreview('center')),
+        button('Reset positions','btn secondary',resetLayoutPositions),
+        button('Hide preview','btn secondary',removePreview));
+      dialog.querySelector('.dev-elements')?.append(group);
+    }
+  }
+  function resetLayoutPositions() {
+    if (!layoutBackup) return;
+    positions.stack=positions.center=null;
+    for (const kind of ['stack','center']) applyPosition(kind);
+    if (preview) applyPosition(preview.dataset.kind,preview);
+  }
+  function finishLayout(commit=false) {
+    if (!layoutBackup) return;
+    if (commit) savePositions();
+    else {
+      positions.stack=layoutBackup.stack; positions.center=layoutBackup.center;
+      applyPosition('stack'); applyPosition('center');
+    }
+    removePreview(); layoutBackup=null; layoutDialog=null;
   }
   function actionValid(entry) {
     return typeof entry.action === 'function' && entry.actionUntil > Date.now();
@@ -480,15 +502,8 @@ const AppNotifications = (() => {
     }));
     return content;
   }
-  function makeIcon(entry,draggable=false) {
-    const node = el('span','yn-icon'); node.innerHTML = chatIcons[entry?.icon] || icon;
-    if (draggable) {
-      node.tabIndex = 0;
-      node.setAttribute('role','button');
-      node.setAttribute('aria-label','Move notifications with arrow keys');
-      node.title = 'Drag to move notifications, or use arrow keys';
-    }
-    return node;
+  function makeIcon(entry) {
+    const node = el('span','yn-icon'); node.innerHTML = chatIcons[entry?.icon] || icon; return node;
   }
   function renderHistory() {
     if (!ui || ui.center.hidden) return;
@@ -506,7 +521,7 @@ const AppNotifications = (() => {
   function paintToast(entry) {
     const item = visible.get(entry.id);
     if (item) {
-      item.node.replaceChildren(makeIcon(entry,true),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+      item.node.replaceChildren(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
       item.until = Date.now() + entry.duration;
       return;
     }
@@ -515,7 +530,7 @@ const AppNotifications = (() => {
       dismiss(victim.entry.id,true,false);
     }
     const node = el('article','yn-card');
-    node.append(makeIcon(entry,true),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+    node.append(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
     ui.stack.append(node);
     visible.set(entry.id,{entry,node,until:Date.now()+entry.duration});
   }
@@ -558,7 +573,7 @@ const AppNotifications = (() => {
   }
   function expire() {
     const now = Date.now();
-    if (drag?.kind !== 'stack') for (const [id,item] of visible) if (item.until <= now) dismiss(id,false,false);
+    for (const [id,item] of visible) if (item.until <= now) dismiss(id,false,false);
     for (const [tag,item] of native) if (item.until <= now) closeNative(tag);
     let changed = false;
     for (const entry of history) if (entry.action && entry.actionUntil <= now) { entry.action = null; changed = true; }
@@ -568,7 +583,7 @@ const AppNotifications = (() => {
   function schedule() {
     clearTimeout(timer); timer = null;
     let next = Infinity;
-    if (drag?.kind !== 'stack') for (const item of visible.values()) next = Math.min(next,item.until);
+    for (const item of visible.values()) next = Math.min(next,item.until);
     for (const item of native.values()) next = Math.min(next,item.until);
     for (const entry of history) if (entry.action) next = Math.min(next,entry.actionUntil);
     if (Number.isFinite(next)) timer = setTimeout(expire,Math.max(0,next-Date.now()));
@@ -612,8 +627,13 @@ const AppNotifications = (() => {
       schedule();
     } catch (err) { console.debug('[Notifications] desktop alert unavailable',err); }
   }
-  return {init,show,desktop,clearChat};
+  return {init,show,desktop,clearChat,beginLayout,finishLayout,resetLayoutPositions};
 })();
+window.YoutifyNotificationLayout = {
+  begin: AppNotifications.beginLayout,
+  finish: AppNotifications.finishLayout,
+  reset: AppNotifications.resetLayoutPositions
+};
 
 class Utils {
   static escapeHtml(text) {
