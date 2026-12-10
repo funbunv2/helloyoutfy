@@ -245,6 +245,8 @@ const AppNotifications = (() => {
     news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
   };
   const css = [
+    '#ynCenter .yn-row[data-yn-unread]{background:color-mix(in srgb,var(--accent) 8%,transparent)}#ynCenter .yn-row[data-yn-unread] .yn-icon{outline:1px solid var(--accent)}#ynCenter .yn-preview{color:var(--layout-ink,var(--text-primary));font-size:13px;white-space:pre-wrap;-webkit-line-clamp:6;opacity:.9}#ynCenter .yn-dismiss{font-size:17px;line-height:1;padding:4px 7px;color:var(--layout-muted,var(--text-secondary))}#ynCenter .yn-row{border-radius:12px;margin:3px 0;border-bottom:1px solid var(--layout-stroke,var(--border))}',
+    '#ycPanel .yc-msg:not(.system){gap:7px;margin-top:12px;position:relative}#ycPanel .yc-msg.grouped:not(.system){margin-top:2px}#ycPanel .yc-msg .yc-msg-col{gap:2px;min-width:0}#ycPanel .yc-msg .yc-group-avatar{flex:0 0 28px;align-self:flex-end;margin-bottom:2px}#ycPanel .yc-msg:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 17px 6px;padding:7px 12px;box-shadow:none}#ycPanel .yc-msg.mine:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 6px 17px}#ycPanel .yc-msg.continues:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-left-radius:5px}#ycPanel .yc-msg.grouped:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-left-radius:5px}#ycPanel .yc-msg.continues.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-right-radius:5px}#ycPanel .yc-msg.grouped.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-right-radius:5px}#ycPanel .yc-msg .yc-msg-actions{gap:3px;align-self:center}#ycPanel .yc-msg:focus-within .yc-msg-actions{opacity:1}#ycPanel .yc-msg .yc-msg-meta{padding:0 5px 2px}#ycPanel .yc-msg .yc-msg-bubble{max-width:100%;box-sizing:border-box}#ycPanel .yc-msg .yc-edited{align-self:flex-start}#ycPanel .yc-msg.mine .yc-edited{align-self:flex-end}',
     '#ynCenter .yn-row[data-yn-open]{cursor:pointer;border-radius:10px;transition:background .12s ease}#ynCenter .yn-row[data-yn-open]:hover{background:var(--layout-hover,var(--bg-hover))}#ynCenter .yn-row[data-yn-open]:focus-visible{outline:2px solid var(--layout-focus,var(--accent));outline-offset:-2px}#ynCenter .yn-row[data-yn-open] .yn-open-hint{color:var(--layout-muted,var(--text-secondary));font-size:11px;margin-top:4px}',
     /* Use the same glass surface as the app in normal mode; solid backing in performance mode. */
     '#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:var(--layout-surface,color-mix(in srgb,var(--bg-primary,#171820) 74%,transparent))!important;color:var(--layout-ink,var(--text-primary,#fff));backdrop-filter:blur(32px) saturate(125%)!important;-webkit-backdrop-filter:blur(32px) saturate(125%)!important;border:1px solid var(--layout-edge,var(--glass-border-color,var(--border)));box-shadow:inset 0 1px 0 var(--layout-stroke,#ffffff12),0 12px 30px #0004}#ynCenter .yn-meta,#ynCenter .yn-category,#ynStack .yn-preview,#ynStack .yn-meta{color:var(--layout-muted,var(--text-secondary,#bfc0cb))}#ynCenter button:hover,#ynStack button:hover{background:var(--layout-hover,var(--bg-hover))}#ynFilters button[aria-pressed=true]{background:var(--layout-active,var(--bg-hover))}',
@@ -374,7 +376,7 @@ const AppNotifications = (() => {
     ui.filterButtons.forEach((b,i) => b.setAttribute('aria-pressed',String(['all','app','chat'][i] === filter)));
     ui.nav.setAttribute('aria-expanded',String(open));
     if (open) {
-      history.forEach(x => { if (filter === 'all' || x.scope === filter) x.unread = false; });
+      history.forEach(x => { if (x.scope !== 'chat' && (filter === 'all' || x.scope === filter)) x.unread = false; });
       badge(); renderHistory(); if (focusClose) ui.close.focus({preventScroll:true});
     } else if (focusBack) {
       const trigger = ui.nav.getClientRects().length ? ui.nav : document.getElementById('layoutMobileToolsToggle');
@@ -516,22 +518,22 @@ const AppNotifications = (() => {
   function activateEntry(entry) {
     if (!actionValid(entry)) return;
     const action = entry.action;
-    // Conversation links remain useful throughout notification history.
-    if (entry.scope !== 'chat') entry.action = null;
-    entry.unread = false;
-    dismiss(entry.id,true);
-    badge();
-    if (ui && !ui.center.hidden) {
-      if (entry.scope === 'chat') setOpen(false);
-      else renderHistory();
+    try { if (action() === false) return; } catch (err) { console.warn('[Notifications] action failed',err); return; }
+    if (entry.scope === 'chat') {
+      clearEntries(x => x.id === entry.id);
+      if (ui && !ui.center.hidden) setOpen(false);
+    } else {
+      entry.action = null;
+      entry.unread = false;
+      dismiss(entry.id,true);
+      badge(); renderHistory();
     }
-    try { action(); } catch (err) { console.warn('[Notifications] action failed',err); }
   }
   function makeContent(entry, isHistory) {
     const content = el('div','yn-content');
     if (entry.category) content.append(el('div','yn-category',entry.category));
     content.append(el('div','yn-message',entry.message));
-    if (entry.preview && !isHistory) content.append(el('div','yn-preview',entry.preview));
+    if (entry.preview) content.append(el('div','yn-preview',entry.preview));
     const meta = el('div','yn-meta');
     if (isHistory) meta.textContent = stamp.format(entry.at);
     if (entry.count > 1) meta.textContent += (meta.textContent ? ' · ' : '') + (entry.scope === 'chat' ? entry.count+' alerts' : 'Repeated '+entry.count+' times');
@@ -552,17 +554,20 @@ const AppNotifications = (() => {
     if (!entries.length) fragment.append(el('div','yn-empty',filter === 'chat' ? 'No chat notifications yet' : 'No notifications yet'));
     for (const entry of entries) {
       const row = el('div','yn-row');
+      if (entry.unread) row.dataset.ynUnread = '';
       if (entry.scope === 'chat' && actionValid(entry)) {
         row.dataset.ynOpen = '';
         row.tabIndex = 0;
         row.setAttribute('role','button');
-        row.setAttribute('aria-label',entry.actionLabel + ': ' + entry.message);
+        row.setAttribute('aria-label',[entry.actionLabel,entry.message,entry.preview].filter(Boolean).join(': '));
         row.addEventListener('click',() => activateEntry(entry));
         row.addEventListener('keydown',e => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateEntry(entry); }
+          if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateEntry(entry); }
         });
       }
       row.append(makeIcon(entry),makeContent(entry,true));
+      const remove = button('×','yn-dismiss',e => { e.stopPropagation(); clearEntries(x => x.id === entry.id); },'Dismiss notification');
+      row.append(remove);
       fragment.append(row);
     }
     ui.list.replaceChildren(fragment);
@@ -611,17 +616,14 @@ const AppNotifications = (() => {
       history.splice(i,1);
       entry.action = null; entry.preview = '';
       dismiss(entry.id,true,false);
-      if (entry.nativeTag) closeNative(entry.nativeTag);
+      if (entry.nativeTag && !history.some(x => x.nativeTag === entry.nativeTag)) closeNative(entry.nativeTag);
     }
     badge(); renderHistory(); schedule();
   }
-  function markChatRead(tag, prefix = false) {
-    for (const entry of history) if (entry.scope === 'chat' &&
-        (prefix ? entry.nativeTag.startsWith(tag) : entry.nativeTag === tag)) {
-      entry.unread = false; dismiss(entry.id,true,false);
-      closeNative(entry.nativeTag);
-    }
-    badge(); schedule();
+  function markChatRead(tag, prefix = false, through = Infinity) {
+    clearEntries(entry => entry.scope === 'chat' &&
+        (prefix ? entry.nativeTag.startsWith(tag) : entry.nativeTag === tag) &&
+        entry.messageTs <= through);
   }
   function clearChat() {
     clearEntries(entry => entry.scope === 'chat');
@@ -660,12 +662,12 @@ const AppNotifications = (() => {
     duration = Number.isFinite(duration) ? Math.max(1000,Math.min(60000,duration)) : 3000;
     const key = options.key || message;
     const scope = options.scope === 'chat' ? 'chat' : 'app';
-    let entry = history.find(x => x.scope === scope && x.key === key && (now-x.at <= GROUP_MS || (options.key && visible.has(x.id))));
+    let entry = history.find(x => x.scope === scope && x.key === key && (scope === 'chat' || now-x.at <= GROUP_MS || (options.key && visible.has(x.id))));
     if (entry) {
       history.splice(history.indexOf(entry),1);
       entry.count++;
     } else entry = {id:++serial,key,count:1};
-    Object.assign(entry,{message,at:now,duration,scope,category:options.category || '',icon:options.icon || '',preview:options.preview || '',nativeTag:options.nativeTag || '',unread:countsAsAlert(message,scope,options) && (ui.center.hidden || (filter !== 'all' && filter !== scope) || document.hidden),action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:options.keepAction ? Infinity : now+duration});
+    Object.assign(entry,{message,at:now,duration,scope,category:options.category || '',icon:options.icon || '',preview:options.preview || '',nativeTag:options.nativeTag || '',messageTs:Number(options.messageTs)||now,unread:countsAsAlert(message,scope,options) && (scope === 'chat' || ui.center.hidden || (filter !== 'all' && filter !== scope) || document.hidden),action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:options.keepAction ? Infinity : now+duration});
     history.unshift(entry);
     while (history.length > LIMIT) {
       const old = history.pop();
@@ -693,7 +695,7 @@ const AppNotifications = (() => {
       schedule();
     } catch (err) { console.debug('[Notifications] desktop alert unavailable',err); }
   }
-  return {init,show,desktop,clearChat,markChatRead,beginLayout,finishLayout,resetLayoutPositions};
+  return {init,show,desktop,clearChat,markChatRead,beginLayout,finishLayout,resetLayoutPositions,openEntry:id=>{const entry=history.find(x=>x.id===id); if(entry) activateEntry(entry);}};
 })();
 window.YoutifyNotificationLayout = {
   begin: AppNotifications.beginLayout,
@@ -14790,19 +14792,10 @@ function listenNews() {
 function listenThreads() {
   const { ref, onValue } = dbfns;
   return onValue(ref(db, `${ROOT}/dmIndex/${state.uid}`), (snap) => {
-    const prevThreads = state.threads || {};
     state.threads = snap.val() || {};
     bumpPeople();
-    // a DM in a thread you're not looking at still deserves an alert
-    Object.entries(state.threads).forEach(([uid, t]) => {
-      if (!t || t.lastFrom === state.uid) return;
-      const before = prevThreads[uid];
-      if (before && (before.lastTs || 0) >= (t.lastTs || 0)) return;
-      maybeNotify(
-        { uid, key: uid + ":" + t.lastTs, name: t.name || nameFor(uid), text: t.lastText, ts: t.lastTs },
-        "dm", uid, !!before
-      );
-    });
+    // Unread-message listeners handle alerts from actual message bodies rather
+    // than the truncated conversation index. They also catch bursts of messages.
     recountUnread();
     renderThreads();
     if (state.view === "people") renderPeople();
@@ -14867,14 +14860,14 @@ function bumpRead(key, ts) {
 function syncReadFromTab({key, newValue}) {
   if (!key?.startsWith("yc_read") || !Number(newValue)) return;
   if (key === channelReadKey("room")) {
-    if (Number(newValue) >= lastRoomMsgs?.at(-1)?.ts) AppNotifications.markChatRead("yc:"+state.uid+":mention:", true);
+    AppNotifications.markChatRead("yc:"+state.uid+":mention:", true, Number(newValue));
   } else if (key === channelReadKey("news")) {
-    if (Number(newValue) >= lastNewsMsgs?.at(-1)?.ts) AppNotifications.markChatRead("yc:"+state.uid+":announce:", true);
+    AppNotifications.markChatRead("yc:"+state.uid+":announce:", true, Number(newValue));
   } else {
     const threads = allThreads();
     const uid = Object.keys(threads).find(uid => readKey(uid) === key);
     if (!uid) return;
-    if (Number(newValue) >= threads[uid].lastTs) AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid);
+    AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid, false, Number(newValue));
   }
   recountUnread();
   renderThreads();
@@ -15274,18 +15267,18 @@ function paintNotifSwitch() {
 
 /* keyed so the same message can't notify twice across re-renders */
 const notified = new Set();
-function notify(title, body, tag, onClick, category, icon) {
+function notify(title, body, tag, onClick, category, icon, messageKey = tag, messageTs) {
   if (!notifsOn()) return;
   const recipient = state.uid;
-  const activate = () => { if (state.uid === recipient && !state.kicked && sessionStarted) open(onClick); };
+  const activate = () => { if (state.uid !== recipient || state.kicked || !sessionStarted) return false; open(onClick); return true; };
   const nativeTag = "yc:" + recipient + ":" + tag;
-  // Preview text stays out of the notification history and is not persisted.
-  AppNotifications.show(title, 7000, {
-    scope: "chat", category, icon, key: nativeTag, nativeTag,
-    preview: document.hidden ? "" : String(body || "").slice(0,140),
+  // Keep previews in memory for this signed-in session, including background alerts.
+  const id = AppNotifications.show(title, 7000, {
+    scope: "chat", category, icon, key: nativeTag + ":" + messageKey, nativeTag, messageTs,
+    preview: String(body || "").slice(0,500),
     quiet: document.hidden, actionLabel: icon === "mention" ? "Go to mention" : icon === "news" ? "Open announcement" : "Open conversation", action: activate, keepAction: true
   });
-  if (document.hidden) AppNotifications.desktop(title, body, nativeTag, activate);
+  if (document.hidden) AppNotifications.desktop(title, body, nativeTag, () => AppNotifications.openEntry(id));
 }
 
 /* Decides whether a message deserves an alert. Deliberately quiet: nothing if
@@ -15314,7 +15307,7 @@ function maybeNotify(m, kind, threadUid, liveUpdate = false) {
      you were already looking at — or one that arrived while notifications were
      off — sits unmarked and fires later as a backlog the moment something
      changes. */
-  const seenKey = kind + ":" + (m.key || (threadUid + ":" + m.ts));
+  const seenKey = kind + ":" + (threadUid || "") + ":" + (m.key || m.ts);
   if (notified.has(seenKey)) return;
   notified.add(seenKey);
   if (notified.size > 400) notified.delete(notified.values().next().value);
@@ -15339,15 +15332,15 @@ function maybeNotify(m, kind, threadUid, liveUpdate = false) {
     return;
   }
 
-  const body = imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text));
+  const body = imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") + (m.caption ? ": " + String(m.caption) : "") : plainFmt(previewText(m.text || ""));
   if (kind === "announce") {
-    notify("New announcement", body, "announce:" + m.key, () => openNotifiedChannel("announce",m.key), "Announcement", "news");
+    notify("New announcement", body, "announce:" + m.key, () => openNotifiedChannel("announce",m.key), "Announcement", "news", m.key || String(ts), ts);
   } else if (kind === "room") {
-    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.key, () => openNotifiedChannel("room",m.key), "Mention", "mention");
+    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.key, () => openNotifiedChannel("room",m.key), "Mention", "mention", m.key || String(ts), ts);
   } else {
     const group = isGroupId(threadUid);
     const title = group ? (state.groups[threadUid]?.name || "Group chat") : (m.name || nameFor(m.uid));
-    notify(title, body, "thread:" + threadUid, () => openThread(threadUid, nameFor(threadUid)), group ? "Group message" : "Direct message", "dm");
+    notify(title, group ? (m.name || nameFor(m.uid)) + ": " + body : body, "thread:" + threadUid, () => openThread(threadUid, nameFor(threadUid)), group ? "Group message" : "Direct message", "dm", m.key || String(ts), ts);
   }
 }
 
@@ -15512,13 +15505,13 @@ function paintReceiptSwitch() {
 function markRoomRead() {
   if (!lastRoomMsgs || !lastRoomMsgs.length) return;
   bumpRead(channelReadKey("room"), lastRoomMsgs[lastRoomMsgs.length - 1].ts || 0);
-  AppNotifications.markChatRead("yc:"+state.uid+":mention:", true);
+  AppNotifications.markChatRead("yc:"+state.uid+":mention:", true, readStamp(channelReadKey("room")));
   recountUnread();
 }
 function markNewsRead() {
   if (!lastNewsMsgs || !lastNewsMsgs.length) return;
   bumpRead(channelReadKey("news"), lastNewsMsgs[lastNewsMsgs.length - 1].ts || 0);
-  AppNotifications.markChatRead("yc:"+state.uid+":announce:", true);
+  AppNotifications.markChatRead("yc:"+state.uid+":announce:", true, readStamp(channelReadKey("news")));
   recountUnread();
 }
 function markThreadRead(uid, ts) {
@@ -15531,7 +15524,7 @@ function markThreadRead(uid, ts) {
     : 0;
   const stamp = ts != null ? ts : Math.max(onScreen, (t && t.lastTs) || 0);
   if (bumpRead(readKey(uid), stamp)) publishRead(uid, stamp);
-  AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid);
+  AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid, false, readStamp(readKey(uid)));
   recountUnread();
 }
 function markAllRead() {
@@ -15588,6 +15581,16 @@ function countUnreadSnapshot(snap, uid, read) {
   });
   return count;
 }
+function notifyUnreadSnapshot(snap, entry) {
+  if (!entry.active || state.uid !== entry.owner || !sessionStarted) return;
+  snap.forEach(child => {
+    const m = child.val();
+    const ts = Number(m?.ts) || 0;
+    if (!m || m.uid === entry.owner || ts <= entry.read || ts < BOOT || entry.alerted.has(child.key)) return;
+    entry.alerted.add(child.key);
+    maybeNotify({...m, key:child.key}, "dm", entry.other);
+  });
+}
 async function loadTitleUnreadThread(entry) {
   const {ref,query,orderByKey,limitToLast,endBefore,startAt,get,onValue} = dbfns;
   const tid=threadId(entry.owner,entry.other);
@@ -15598,9 +15601,7 @@ async function loadTitleUnreadThread(entry) {
     const receipt = Number(snap.val());
     if (!entry.active || !Number.isFinite(receipt) || receipt <= entry.read) return;
     bumpRead(readKey(entry.other), receipt);
-    if (receipt >= allThreads()[entry.other]?.lastTs) {
-      AppNotifications.markChatRead("yc:"+entry.owner+":thread:"+entry.other);
-    }
+    AppNotifications.markChatRead("yc:"+entry.owner+":thread:"+entry.other, false, receipt);
     recountUnread();
     renderThreads();
   }, err => { if (entry.active) console.debug("[chat] receipt unavailable",err?.code); });
@@ -15638,6 +15639,7 @@ async function loadTitleUnreadThread(entry) {
   entry.off = onValue(live,snap => {
     if (!entry.active) return;
     entry.count = countUnreadSnapshot(snap,entry.owner,entry.read);
+    notifyUnreadSnapshot(snap,entry);
     paintUnreadTitle();
   },err => { if (entry.active) console.debug("[chat] unread title listener unavailable",err?.code); });
 }
@@ -15671,7 +15673,7 @@ function updateTitleUnread(threads, roomNews) {
     titleUnreadThreads.delete(other);
   }
   for (const [other,read] of wanted) {
-    if (!titleUnreadThreads.has(other)) titleUnreadThreads.set(other,{other,read,owner:state.uid,count:0,active:true,started:false,off:null});
+    if (!titleUnreadThreads.has(other)) titleUnreadThreads.set(other,{other,read,owner:state.uid,count:0,active:true,started:false,off:null,alerted:new Set()});
   }
   paintUnreadTitle();
   pumpTitleUnread();
@@ -16813,12 +16815,13 @@ function scrollToBottom(box, smooth) {
 }
 
 function buildMessageRow(m, ctx) {
-  const mine = ctx.mine, isSystem = ctx.isSystem, grouped = ctx.grouped;
+  const mine = ctx.mine, isSystem = ctx.isSystem, grouped = ctx.grouped, continues = ctx.continues;
   const pinged = ctx.pinged, stick = ctx.stick, box = ctx.box;
     const wrap = document.createElement("div");
     wrap.className = "yc-msg" +
       (isSystem ? " system" + (m.kind === "announce" ? " announce" : "") : (mine ? " mine" : "")) +
       (grouped ? " grouped" : "") +
+      (continues ? " continues" : "") +
       (pinged ? " pinged" : "") +
       (ctx.quiet ? " noanim" : "");
     if (m.key) wrap.dataset.key = m.key;
@@ -16827,13 +16830,15 @@ function buildMessageRow(m, ctx) {
     const card = (isSystem || src) ? null : cardOf(m);
 
     if (!isSystem) {
-      // avatar column (only drawn on the first message of a group)
-      if (grouped) {
+      // Keep the avatar beside the final bubble in a group.
+      if (continues) {
         const slot = document.createElement("span");
         slot.className = "yc-msg-slot";
         wrap.appendChild(slot);
       } else {
-        wrap.appendChild(avatarEl(m.uid, mine ? state.name : (m.name || nameFor(m.uid)), "sm"));
+        const avatar = avatarEl(m.uid, mine ? state.name : (m.name || nameFor(m.uid)), "sm");
+        avatar.classList.add("yc-group-avatar");
+        wrap.appendChild(avatar);
       }
     }
 
@@ -17035,13 +17040,13 @@ function isEmojiOnly(text) {
   try { return EMOJI_ONLY_RE.test(t); } catch (e) { return false; }
 }
 
-function msgSignature(m, grouped, pinged, receiptLabel) {
+function msgSignature(m, grouped, pinged, receiptLabel, continues) {
   return [
     m.key || "", m.ts || 0, m.edited || 0, m.text || "", m.caption || "",
     m.image ? 1 : 0, m.gif ? 1 : 0, m.system ? 1 : 0, m.kind || "", m.name || "",
     m.replyTo ? (m.replyTo.key + "|" + (m.replyTo.text || "")) : "",
     m.reactions ? JSON.stringify(m.reactions) : "",
-    grouped ? 1 : 0, pinged ? 1 : 0, receiptLabel || ""
+    grouped ? 1 : 0, continues ? 1 : 0, pinged ? 1 : 0, receiptLabel || ""
   ].join("\u0001");
 }
 
@@ -17122,18 +17127,22 @@ function renderMessages(box, msgs, emptyText, force) {
                     prev.uid === m.uid &&
                     Math.abs((m.ts || 0) - (prev.ts || 0)) < 4 * 60 * 1000 &&
                     prevDay === day;
+    const next = msgs[idx + 1];
+    const continues = !isSystem && !!next && !next.system && next.uid === m.uid &&
+                      Math.abs((next.ts || 0) - (m.ts || 0)) < 4 * 60 * 1000 &&
+                      dayLabel(next.ts, today, yesterday, tomorrow) === day;
     const pinged = !isSystem && !mine && mentionsMe(m);
     const showReceipt = isThreadBox && idx === lastOwnIdx && !isSystem;
     const receiptLabel = showReceipt ? receiptFor(m) : null;
 
     const key = "msg\u0001" + (m.key || ("idx" + idx));
-    const sig = msgSignature(m, grouped, pinged, receiptLabel);
-    const avatar = !isSystem && !grouped ? pfpFor(m.uid) : null;
-    const name = !isSystem && !grouped ? (mine ? state.name : m.name || nameFor(m.uid)) : null;
+    const sig = msgSignature(m, grouped, pinged, receiptLabel, continues);
+    const avatar = !isSystem && !continues ? pfpFor(m.uid) : null;
+    const name = !isSystem && (!grouped || !continues) ? (mine ? state.name : m.name || nameFor(m.uid)) : null;
 
     let entry = cache.get(key);
     if (!entry || entry.sig !== sig || entry.avatar !== avatar || entry.name !== name) {
-      const el = buildMessageRow(m, { mine, isSystem, grouped, pinged, showReceipt, receiptLabel, stick, box, quiet: first || !!entry });
+      const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, quiet: first || !!entry });
       entry = { el, sig, avatar, name };
       cache.set(key, entry);
     }
@@ -17500,16 +17509,8 @@ function listenGroups() {
   const watch = (gid) => onValue(ref(db, `${ROOT}/groups/${gid}/info`), (snap) => {
     const info = snap.val();
     if (!info) { groupGone(gid); return; }
-    const prev = state.groups[gid];
     state.groups[gid] = info;
-
-    const l = info.last;
-    if (l && l.from && l.from !== state.uid && (!prev || !prev.last || (prev.last.ts || 0) < (l.ts || 0))) {
-      maybeNotify(
-        { uid: l.from, key: gid + ":" + l.ts, name: (l.name || "Someone") + " · " + info.name, text: l.text || "", ts: l.ts },
-        "dm", gid, !!prev
-      );
-    }
+    // The unread-message listener handles group alerts as well.
     recountUnread();
     renderThreads();
     if (state.openThread && state.openThread.uid === gid) refreshThreadHead();

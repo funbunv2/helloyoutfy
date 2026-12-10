@@ -27,7 +27,7 @@ class Element {
   querySelector() { return null; }
   remove() { this.isConnected = false; }
   focus() {}
-  click() { this.events.click(); }
+  click() { this.events.click({target:this, stopPropagation() {}, preventDefault() {}}); }
   find(id) { return this.id === id ? this : this.children.map(node => node.find(id)).find(Boolean); }
 }
 
@@ -113,7 +113,8 @@ test('routine feedback has no badge and opening one DM does not clear a similar 
   assert.equal(badge.textContent, '1');
   byId('ynNav').click();
   byId('ynList').children[0].click();
-  assert.equal(ctx.state.openThread.uid, 'alex');
+  assert.equal(ctx.state.openThread.uid, 'alex2');
+  assert.equal(badge.hidden, true);
   assert.equal(byId('ynCenter').hidden, true);
   assert.equal(reads.includes('room'), false);
 });
@@ -219,4 +220,74 @@ test('mark all read acknowledges each new thread once and ignores empty groups',
   ctx.markAllRead();
   assert.deepEqual(reads, [['peer',ts]]);
   assert.equal(ctx.state.unreadDms, 0);
+});
+
+test('notifications show each message preview and clicking removes only the opened alert', () => {
+  const {ctx, badge, byId} = fixture();
+  const ts = Date.now();
+  ctx.maybeNotify({uid:'alex', key:'one', ts, text:'first message'}, 'dm', 'alex');
+  ctx.document.hidden = true;
+  ctx.maybeNotify({uid:'alex', key:'two', ts:ts+1, text:'second message'}, 'dm', 'alex');
+  ctx.document.hidden = false;
+  assert.equal(badge.textContent, '2');
+  byId('ynNav').click();
+  assert.equal(badge.textContent, '2');
+  const rows = byId('ynList').children;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].children[1].children.find(n=>n.className==='yn-preview').textContent, 'second message');
+  assert.equal(rows[1].children[1].children.find(n=>n.className==='yn-preview').textContent, 'first message');
+  rows[0].click();
+  assert.equal(ctx.state.openThread.uid, 'alex');
+  assert.equal(badge.textContent, '1');
+  byId('ynNav').click();
+  assert.equal(byId('ynList').children.length, 1);
+  ctx.center.markChatRead('yc:me:thread:alex', false, ts);
+  assert.equal(badge.hidden, true);
+  assert.equal(byId('ynList').children[0].className, 'yn-empty');
+});
+
+test('dismissing a notification does not navigate or mark the chat read', () => {
+  const {ctx, byId, badge, reads} = fixture();
+  ctx.maybeNotify({uid:'peer',key:'one',ts:Date.now(),text:'hello'}, 'dm', 'peer');
+  byId('ynNav').click();
+  byId('ynList').children[0].children.at(-1).click();
+  assert.equal(badge.hidden, true);
+  assert.equal(ctx.state.openThread, undefined);
+  assert.deepEqual(reads, []);
+});
+
+test('partial read markers retain newer notifications from the same thread', () => {
+  const {ctx, badge, byId} = fixture();
+  const ts = Date.now();
+  ctx.maybeNotify({uid:'peer',key:'older',ts,text:'older'}, 'dm', 'peer');
+  ctx.maybeNotify({uid:'peer',key:'newer',ts:ts+100,text:'newer'}, 'dm', 'peer');
+  ctx.markThreadRead('peer',ts);
+  assert.equal(badge.textContent, '1');
+  byId('ynNav').click();
+  assert.equal(byId('ynList').children.length, 1);
+  assert.equal(byId('ynList').children[0].children[1].children.find(n=>n.className==='yn-preview').textContent, 'newer');
+});
+
+test('the unread message listener alerts for each actual message without index truncation or duplicates', async () => {
+  const {ctx, subscriptions, badge, byId} = fixture();
+  const ts = Date.now();
+  const body = 'A message longer than the old sixty character index preview '.repeat(3);
+  const messages = [
+    {uid:'peer',key:'a',ts,text:body},
+    {uid:'peer',key:'b',ts:ts+1,text:'Second message'}
+  ];
+  const snapshot = {size:messages.length, forEach:fn=>messages.forEach(m=>fn({key:m.key,val:()=>m}))};
+  ctx.dbfns.get = async () => snapshot;
+  ctx.state.threads.peer = {lastFrom:'peer',lastTs:ts+1,lastText:'Truncated'};
+  ctx.recountUnread();
+  await new Promise(setImmediate);
+  const update = subscriptions.get('chat/dm/me_peer');
+  assert.equal(typeof update,'function');
+  update(snapshot);
+  update(snapshot);
+  assert.equal(badge.textContent,'2');
+  byId('ynNav').click();
+  const rows = byId('ynList').children;
+  assert.equal(rows.length,2);
+  assert.equal(rows[1].children[1].children.find(n=>n.className==='yn-preview').textContent,body);
 });

@@ -61,7 +61,7 @@ function fixture() {
     lastThreadMsgs: null, lastRoomMsgs: null, lastNewsMsgs: null,
     dayLabel: ts => String(Math.floor(ts / 86400000)), mentionsMe: () => false,
     receiptFor: m => m.receipt || null,
-    buildMessageRow(m) { counts.rows++; const row = new Element(); row.dataset.key = m.key; row.textContent = m.text; return row; },
+    buildMessageRow(m, ctx) { counts.rows++; const row = new Element(); row.dataset.key = m.key; row.grouped = !!ctx.grouped; row.continues = !!ctx.continues; row.textContent = m.text; return row; },
     scrollToBottom() { counts.scrolls++; },
     renderPeople() { counts.people++; }, renderThreads() { counts.dms++; },
     markRoomRead() {}, markNewsRead() {}, markThreadRead() {}, recountUnread() {}
@@ -101,9 +101,9 @@ check('a read receipt replaces only its message row', () => {
 check('appending and removing a message preserves all unaffected rows', () => {
   const f = fixture(), msgs = f.messages(100); f.render(msgs);
   f.reset(); f.render([...msgs, { key: '100', uid: 'peer', ts: 100000, text: 'New' }]);
-  assert.equal(f.counts.inserts, 1); assert.equal(f.counts.removes, 0);
+  assert.equal(f.counts.inserts, dev ? 2 : 1); assert.equal(f.counts.removes, dev ? 1 : 0);
   f.reset(); f.render(msgs.filter(m => m.key !== '50'));
-  assert.equal(f.counts.inserts, 0); assert.equal(f.counts.removes, 2);
+  assert.equal(f.counts.inserts, dev ? 1 : 0); assert.equal(f.counts.removes, dev ? 3 : 2);
 });
 
 check('older messages keep chronological order and one pagination marker', () => {
@@ -158,4 +158,20 @@ check('people and DM lists refresh when reopening their panel', () => {
   f.find('ycPanel').classList.remove('open'); f.context.renderVisibleChat(); assert.equal(f.counts.dms, 1);
 });
 
+if (dev) check('avatars follow the last message of each sender group without rebuilding other rows', () => {
+  const f = fixture(), msgs = f.messages(4);
+  msgs[2].uid = 'me'; msgs[3].uid = 'me';
+  f.render(msgs);
+  const rows = () => f.find('ycThreadScroll').children.filter(e => e.dataset.key);
+  assert.deepEqual(rows().map(e => [e.grouped,e.continues]), [[false,true],[true,false],[false,true],[true,false]]);
+  const first = rows()[0], second = rows()[1];
+  f.reset();
+  f.render([...msgs,{key:'4',uid:'me',ts:4000,text:'New'}]);
+  assert.equal(rows()[0], first); assert.equal(rows()[1], second);
+  assert.deepEqual(rows().slice(-2).map(e => e.continues), [true,false]);
+  assert.equal(f.counts.rows, 2);
+  f.render([...msgs,{key:'4',uid:'me',ts:4*60*1000+4000,text:'Later'}]);
+  assert.equal(rows().at(-2).continues,false);
+  assert.equal(rows().at(-1).grouped,false);
+});
 console.log(passed + ' chat regression checks passed');
