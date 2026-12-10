@@ -17292,6 +17292,8 @@ function renderPeople() {
 const wideChat = window.matchMedia("(min-width: 861px)");
 const CHAT_LAYOUT_KEY = "youtify_chat_layout";
 let classicChat = false;
+let experimentalChat = false;
+let unreadChatOnly = false;
 
 function persistentDmRail() {
   return !classicChat && wideChat.matches;
@@ -17331,6 +17333,7 @@ function threadRow(t, nmStr, online, unread, who) {
   row.type = "button";
   row.className = "yc-row";
   row.dataset.threadName = nmStr.toLocaleLowerCase();
+  row.dataset.threadUnread = String(unread);
   row.onclick = () => openThread(t.uid, nmStr);
 
   const avWrap = document.createElement("span");
@@ -17420,21 +17423,24 @@ function renderThreads() {
 function filterThreads() {
   const box = $("ycDmList");
   if (!box) return;
-  const query = classicChat ? "" : $("ycDmSearch").value.trim().toLocaleLowerCase();
+  const query = classicChat ? "" : ($("ycDmSearch")?.value || "").trim().toLocaleLowerCase();
+  const unreadOnly = experimentalChat && unreadChatOnly;
   const searchEmpty = box.querySelector(".yc-search-empty");
   const rows = box.querySelectorAll("[data-thread-name]");
   let match = false;
   for (const row of rows) {
-    const hidden = !row.dataset.threadName.includes(query);
+    const hidden = !row.dataset.threadName.includes(query) || (unreadOnly && row.dataset.threadUnread !== "true");
     if (row.hidden !== hidden) row.hidden = hidden;
     if (!hidden) match = true;
   }
-  if (!query || !rows.length || match) {
+  if ((!query && !unreadOnly) || match || (!rows.length && !unreadOnly)) {
     searchEmpty?.remove();
-  } else if (!searchEmpty) {
+  } else if (searchEmpty) {
+    searchEmpty.textContent = unreadOnly ? "No unread conversations" : "No matching conversations";
+  } else {
     const empty = document.createElement("div");
     empty.className = "yc-empty yc-search-empty";
-    empty.textContent = "No matching conversations";
+    empty.textContent = unreadOnly ? "No unread conversations" : "No matching conversations";
     box.appendChild(empty);
   }
 }
@@ -19927,7 +19933,14 @@ function applyChatLayout() {
   const panel = $("ycPanel");
   const workspace = $("ycWorkspace");
   document.body.classList.toggle("yc-classic-chat", classicChat);
-  $("classicChatToggle").setAttribute("aria-checked", String(classicChat));
+  document.body.classList.toggle("yc-experimental-chat", experimentalChat);
+  $("classicChatToggle")?.setAttribute("aria-checked", String(classicChat));
+  $("experimentalChatToggle")?.setAttribute("aria-checked", String(experimentalChat));
+  if (!experimentalChat) unreadChatOnly = false;
+  $("ycAllThreadsFilter")?.setAttribute("aria-pressed", String(!unreadChatOnly));
+  $("ycUnreadThreadsFilter")?.setAttribute("aria-pressed", String(unreadChatOnly));
+  const heading = panel.querySelector(".yc-head h2");
+  if (heading) heading.textContent = experimentalChat ? "Messages" : "Conversations";
 
   // Move the live panel so the composer, messages and listeners survive a switch.
   if (classicChat) $("ycAnnounce").after(panel);
@@ -20436,14 +20449,31 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   const layoutToggle = $("classicChatToggle");
-  if (layoutToggle) {
-    try { classicChat = localStorage.getItem(CHAT_LAYOUT_KEY) === "classic"; } catch {}
-    if (classicChat) applyChatLayout();
-    layoutToggle.addEventListener("click", () => {
-      classicChat = !classicChat;
-      try { localStorage.setItem(CHAT_LAYOUT_KEY, classicChat ? "classic" : "workspace"); } catch {}
-      applyChatLayout();
+  const experimentalToggle = $("experimentalChatToggle");
+  const selectChatLayout = mode => {
+    classicChat = mode === "classic";
+    experimentalChat = mode === "experimental";
+    try { localStorage.setItem(CHAT_LAYOUT_KEY, mode); } catch {}
+    applyChatLayout();
+  };
+  try {
+    const saved = localStorage.getItem(CHAT_LAYOUT_KEY);
+    classicChat = saved === "classic";
+    experimentalChat = saved === "experimental";
+  } catch {}
+  if (classicChat || experimentalChat) applyChatLayout();
+  layoutToggle?.addEventListener("click", () => selectChatLayout(classicChat ? "workspace" : "classic"));
+  experimentalToggle?.addEventListener("click", () => selectChatLayout(experimentalChat ? "workspace" : "experimental"));
+  for (const [id, unread] of [["ycAllThreadsFilter", false], ["ycUnreadThreadsFilter", true]]) {
+    $(id)?.addEventListener("click", () => {
+      unreadChatOnly = unread;
+      $("ycAllThreadsFilter")?.setAttribute("aria-pressed", String(!unread));
+      $("ycUnreadThreadsFilter")?.setAttribute("aria-pressed", String(unread));
+      filterThreads();
     });
+  }
+  for (const [id, target] of [["ycRoomLatest", "ycRoomScroll"], ["ycThreadLatest", "ycThreadScroll"], ["ycNewsLatest", "ycNewsScroll"]]) {
+    $(id)?.addEventListener("click", () => scrollToBottom($(target), false));
   }
   $("ycDmSearch")?.addEventListener("input", filterThreads);
   wideChat.addEventListener("change", () => {

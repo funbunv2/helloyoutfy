@@ -4,7 +4,7 @@ const path = require('node:path');
 for (const build of ['stable', 'dev']) {
   console.log('Testing Youtify ' + build);
   const suites = ['app-regressions', 'chat-regressions', 'lyrics-regressions', 'big-lyrics-morph-regressions'];
-  if (build === 'dev') suites.push('dev-notifications');
+  if (build === 'dev') suites.push('dev-notifications', 'dev-chat-layout');
   for (const suite of suites) {
     const result = spawnSync(process.execPath, [path.join(__dirname, suite + '.cjs')], {
       env: { ...process.env, YOUTIFY_TEST_BUILD: build },
