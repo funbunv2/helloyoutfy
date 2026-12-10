@@ -1216,122 +1216,324 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
   #ycWorkspace #ycPanel .yc-scroll { padding: 8px 9px; }
 }
 
-/* Experimental chat — only enabled by the dev settings switch. */
-.yc-exp-filters,.yc-exp-latest,.yc-exp-subtitle{display:none}
+/* Experimental chat borrows the settings navigation and player controls. */
+.yc-exp-filters,
+.yc-exp-latest,
+.yc-exp-dm-title,
+.yc-exp-tab-icon {
+  display: none;
+}
+
 body.yc-experimental-chat #ycWorkspace #ycPanel {
-  border-radius:24px; overflow:hidden; gap:0;
-  background:var(--layout-chat-surface,var(--layout-surface,var(--bg-primary)));
-  box-shadow:0 12px 30px #0003;
+  --yc-pane-gutter: clamp(12px, 2vw, 24px);
+  overflow: hidden;
+  background: var(--layout-chat-surface, var(--bg-primary));
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail{
-  gap:12px;padding:12px 10px;
-  background:color-mix(in srgb,var(--layout-inset-surface,var(--bg-secondary)) 75%,transparent);
-  border-color:var(--layout-stroke,var(--border));
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail {
+  gap: 0;
+  padding: 12px 10px;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head{
-  display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:2px;
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 4px;
+  padding: 0;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head h2{
-  display:block;grid-area:1/1;font-size:clamp(15px,1.4vw,20px);letter-spacing:-.035em;font-weight:750;overflow:hidden;text-overflow:ellipsis;
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head h2 {
+  grid-area: 1 / 1;
+  padding-inline-start: 4px;
+  font-size: 1rem;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-me-btn{grid-area:1/2}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-classic-close{
-  display:grid;grid-area:1/3;width:28px;height:28px;border-radius:10px;border:1px solid var(--layout-stroke,var(--border));padding:0;
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-me-btn { grid-area: 1 / 2; }
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-classic-close {
+  display: grid;
+  grid-area: 1 / 3;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 10px;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs{
-  grid-area:2/1/3/-1;gap:3px;padding:3px;border-radius:12px;
-  background:var(--layout-inset-surface,var(--bg-secondary));border:1px solid var(--layout-stroke,var(--border));
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs {
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab{
-  padding:6px 4px;min-height:32px;justify-content:center;gap:3px;min-width:0;font-size:11px;font-weight:650;
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab {
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: .82rem;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab.active{
-  color:var(--layout-ink,var(--text-primary));background:var(--layout-active,var(--bg-hover));box-shadow:inset 0 0 0 1px var(--layout-edge,var(--border));
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab.active {
+  border-color: var(--layout-edge);
+  background: var(--layout-active);
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab :is(.yc-badge,.yc-count){position:static;min-width:0;max-width:none;font-size:9px;padding:1px 4px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search{border-radius:11px;padding:8px 9px;margin:0 0 6px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters{display:flex;gap:5px;padding:0 2px 6px;flex:none}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters button,
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest{
-  display:flex;align-items:center;justify-content:center;gap:5px;
-  background:transparent;border:1px solid transparent;color:var(--layout-muted,var(--text-secondary));font:inherit;font-size:11px;
-  cursor:pointer;border-radius:10px;padding:5px 8px;flex:none;
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-tab-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters button[aria-pressed="true"]{
-  background:var(--layout-active,var(--bg-hover));color:var(--layout-ink,var(--text-primary));border-color:var(--layout-edge,var(--border));
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab :is(.yc-badge, .yc-count) {
+  position: static;
+  margin-inline-start: auto;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList{gap:3px;padding:1px 0}
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row{
-  position:relative;min-height:49px;gap:8px;padding:7px 8px;border:1px solid transparent;border-radius:12px;
-  background:transparent;transform:none;box-shadow:none;
+
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search {
+  margin: 0 0 6px;
+  padding: 8px 9px;
+  border-radius: var(--radius-md);
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[data-thread-name][data-thread-unread="true"]{background:color-mix(in srgb,var(--accent) 8%,transparent)}
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[aria-current="true"]{
-  background:var(--layout-active,var(--bg-hover));border-color:var(--layout-edge,var(--border));
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding-bottom: 5px;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[aria-current="true"]::before{
-  content:"";position:absolute;inset-block:11px;inset-inline-start:1px;width:3px;border-radius:9px;background:var(--accent);
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-exp-filters button, .yc-exp-latest) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--layout-muted);
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row:hover{background:var(--layout-hover,var(--bg-hover))}
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-av{width:34px;height:34px;font-size:13px;box-shadow:none}
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row-name{font-size:13px;font-weight:650}
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row-sub{font-size:11px;color:var(--layout-muted,var(--text-secondary))}
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-badge{font-size:9px;padding:0 4px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-conversation{background:transparent}
-body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head,.yc-news-intro){
-  min-height:54px;padding:9px 14px;background:transparent;border-color:var(--layout-stroke,var(--border));gap:10px;
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-exp-filters button, .yc-exp-latest):hover {
+  background: var(--layout-hover);
+  color: var(--layout-ink);
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-thread-head .yc-row-name{font-size:16px;letter-spacing:-.02em}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-thread-head .yc-av{width:35px;height:35px;box-shadow:none}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-subtitle{display:block;font-size:11px;color:var(--layout-muted,var(--text-secondary));margin-top:3px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest{margin-inline-start:auto;border-color:var(--layout-stroke,var(--border));background:var(--layout-inset-surface,var(--bg-secondary))}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest svg{width:15px;height:15px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest:hover{color:var(--layout-ink,var(--text-primary));background:var(--layout-hover,var(--bg-hover))}
-body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycThreadScroll,#ycRoomScroll,#ycNewsScroll){padding:12px clamp(9px,2vw,24px);gap:0}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-day{font-size:10px;letter-spacing:.08em;padding:7px 11px;margin:9px 0;border-radius:20px;background:var(--layout-inset-surface,var(--bg-secondary));color:var(--layout-muted,var(--text-secondary))}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system){max-width:min(92%,690px);margin-top:14px;gap:7px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.grouped:not(.system){margin-top:3px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg .yc-msg-meta{font-size:10px;gap:7px;margin-bottom:1px;color:var(--layout-muted,var(--text-secondary))}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){
-  background:var(--layout-chat-detail,var(--bg-secondary));color:var(--layout-ink,var(--text-primary));border:1px solid var(--layout-stroke,var(--border));box-shadow:none;padding:8px 12px;font-size:14px;
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters button[aria-pressed="true"] {
+  border-color: var(--layout-edge);
+  background: var(--layout-active);
+  color: var(--layout-ink);
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){
-  background:color-mix(in srgb,var(--accent) 20%,var(--layout-chat-detail,var(--bg-secondary)));
-  color:var(--layout-ink,var(--text-primary));border-color:color-mix(in srgb,var(--accent) 36%,var(--layout-stroke,var(--border)));
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList {
+  gap: 2px;
+  padding: 2px 0;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine .yc-msg-bubble .yc-mention{color:inherit}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg-actions button{border-radius:10px;background:var(--layout-inset-surface,var(--bg-secondary));border-color:var(--layout-stroke,var(--border))}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-compose-chip{margin:0 12px 3px;border-radius:12px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer{padding:8px 12px 6px;border:0;background:transparent;gap:7px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer-inner{display:grid;grid-template-columns:30px 30px 30px minmax(0,1fr);gap:2px;padding:5px 8px;border-radius:15px;background:var(--layout-inset-surface,var(--bg-secondary));border:1px solid var(--layout-edge,var(--border));box-shadow:none}
-body.yc-experimental-chat #ycWorkspace #ycPanel #ycInput{grid-area:1/1/2/-1;width:100%;min-height:31px;padding:6px 3px;box-sizing:border-box;border:none;background:transparent;box-shadow:none}
-body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycEmojiBtn,#ycPictureBtn,#ycShareBtn){grid-row:2;width:29px;height:29px;border-radius:9px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-send{width:40px;height:40px;border-radius:14px;box-shadow:none;flex:none;margin:0 0 1px}
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status{background:transparent;border:0;padding:0 13px 7px;font-size:10px;color:var(--layout-muted,var(--text-secondary))}
-body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-emoji-pop,.yc-share-pop,.yc-mention-pop){bottom:108px}
-body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-emoji-pop.open,.yc-share-pop,.yc-mention-pop){max-height:calc(100% - 118px)}
-@media(min-width:861px){
-  body.big-lyrics-layout.yc-experimental-chat #ycWorkspace #ycPanel{grid-template-columns:minmax(135px,30%) minmax(0,1fr)}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row {
+  min-height: 48px;
+  padding: 6px 7px;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
 }
-@media(max-width:860px){
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail{padding:6px 8px}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head{grid-template-columns:minmax(0,1fr) auto auto;gap:5px}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head h2{display:none}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs{grid-area:1/1;grid-template-columns:repeat(4,minmax(0,1fr))}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab{font-size:10px;padding:4px 2px}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest span{display:none}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search{margin:8px 10px 5px}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters{padding:0 10px 6px}
-  body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head,.yc-news-intro){min-height:42px;padding:6px 9px}
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer{padding:5px 8px}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row:hover {
+  background: var(--layout-hover);
 }
-@media(max-width:390px){
-  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab :is(.yc-count,.yc-badge){position:absolute;inset-inline-end:1px;top:0}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[aria-current="true"] {
+  background: var(--layout-active);
+  border-color: var(--layout-edge);
 }
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-av {
+  width: 32px;
+  height: 32px;
+  box-shadow: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row-sub {
+  color: var(--layout-muted);
+  font-size: .72rem;
+}
+
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head, .yc-news-intro) {
+  min-height: 56px;
+  padding: 8px var(--yc-pane-gutter);
+  gap: 10px;
+  background: transparent;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head .yc-row-name, .yc-news-intro b) {
+  font-size: 1.15rem;
+  line-height: 1.2;
+  font-weight: 600;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-news-intro {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 2px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-news-intro > span {
+  flex-basis: 100%;
+  order: 1;
+  margin: 0;
+  color: var(--layout-muted);
+  opacity: 1;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest {
+  margin-inline-start: auto;
+  border-color: var(--layout-edge);
+  background: var(--layout-inset-surface);
+  color: var(--layout-ink);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest svg {
+  width: 15px;
+  height: 15px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest span {
+  margin: 0;
+  opacity: 1;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycThreadScroll, #ycRoomScroll, #ycNewsScroll) {
+  padding: 10px var(--yc-pane-gutter) 12px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-day {
+  font-size: .72rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg .yc-msg-meta {
+  color: var(--layout-muted);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: var(--layout-chat-detail, var(--bg-secondary));
+  color: var(--layout-ink);
+  border-color: var(--layout-stroke);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--layout-chat-detail, var(--bg-secondary)));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--layout-stroke));
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine .yc-msg-bubble .yc-mention { color: inherit; }
+
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-compose-chip {
+  margin-inline: var(--yc-pane-gutter);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer {
+  margin-inline: var(--yc-pane-gutter);
+  padding: 4px 5px;
+  gap: 4px;
+  border: 1px solid var(--layout-edge);
+  border-radius: var(--radius-lg);
+  background: var(--layout-inset-surface);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer:focus-within {
+  border-color: var(--layout-focus);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer-inner {
+  display: grid;
+  grid-template-columns: repeat(3, 34px) minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycInput {
+  grid-area: 1 / 1 / 2 / -1;
+  min-height: 34px;
+  padding: 6px 7px;
+  color: var(--layout-ink);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer .yc-attach {
+  grid-row: 2;
+  width: 34px;
+  height: 32px;
+  border-radius: 10px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-send {
+  width: 34px;
+  height: 32px;
+  margin: 0;
+  border-radius: 10px;
+  box-shadow: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status {
+  padding: 4px var(--yc-pane-gutter) 7px;
+  border: 0;
+  background: transparent;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-emoji-pop, .yc-share-pop, .yc-mention-pop) {
+  bottom: 102px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-emoji-pop.open {
+  max-height: calc(100% - 112px);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-share-pop {
+  max-height: min(300px, calc(100% - 112px));
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-mention-pop {
+  max-height: min(190px, calc(100% - 112px));
+}
+
+@media (min-width: 861px) {
+  body.big-lyrics-layout.yc-experimental-chat #ycWorkspace #ycPanel {
+    grid-template-columns: clamp(146px, 33%, 218px) minmax(0, 1fr);
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail #ycViewDms {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--layout-stroke);
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-dm-title {
+    display: block;
+    margin: 0 4px 8px;
+    color: var(--layout-ink);
+    font-size: .82rem;
+    font-weight: 600;
+  }
+}
+@media (max-width: 860px) {
+  body.yc-experimental-chat #ycWorkspace #ycPanel { --yc-pane-gutter: 10px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail { padding: 5px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head { display: grid; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs { grid-area: 1 / 1; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab {
+    justify-content: center;
+    min-height: 38px;
+    padding: 4px 2px;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab :is(.yc-badge, .yc-count) {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 0;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters { margin-inline: var(--yc-pane-gutter); }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search { margin: 8px var(--yc-pane-gutter) 6px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList { padding-inline: var(--yc-pane-gutter); }
+  body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head, .yc-news-intro) { min-height: 44px; }
+}
+@media (max-width: 540px) {
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-tab-icon { display: none; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest span { display: none; }
+}
+
 body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel,
-body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail{background:var(--bg-secondary,var(--bg-primary))!important;backdrop-filter:none!important;box-shadow:none}
-body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){background:var(--bg-secondary)!important;box-shadow:none}
-body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){background:color-mix(in srgb,var(--accent) 20%,var(--bg-primary))!important}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail {
+  background: var(--bg-secondary, var(--bg-primary)) !important;
+  backdrop-filter: none !important;
+  box-shadow: none;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-tabs, .yc-composer-inner),
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row {
+  background: transparent !important;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row:is(:hover, [aria-current="true"]) {
+  background: var(--layout-hover) !important;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: var(--bg-secondary) !important;
+  box-shadow: none;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg-primary)) !important;
+  color: var(--layout-ink) !important;
+}
 
 /* The classic sidebar reuses the same live chat and its original chrome. */
 #app > #ycPanel :is(.yc-rail, .yc-conversation) { display: contents; }
@@ -2647,10 +2849,10 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       <div class="yc-head">
         <h2>Conversations</h2>
         <nav class="yc-tabs" aria-label="Chat sections">
-          <button class="yc-tab" data-tab="announce" onclick="YoutifyChat.tab('announce')">News <span class="yc-badge" id="ycNewsBadge"></span></button>
-          <button class="yc-tab" data-tab="room" onclick="YoutifyChat.tab('room')">Room <span class="yc-badge" id="ycRoomBadge"></span></button>
-          <button class="yc-tab" data-tab="dms" onclick="YoutifyChat.tab('dms')">DMs <span class="yc-badge" id="ycDmBadge"></span></button>
-          <button class="yc-tab" data-tab="people" onclick="YoutifyChat.tab('people')">People <span class="yc-count" id="ycOnlineCount"></span></button>
+          <button class="yc-tab" data-tab="announce" onclick="YoutifyChat.tab('announce')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 16-5v12L3 14v-3Zm4 4 2 5h3l-2-4"/></svg>News <span class="yc-badge" id="ycNewsBadge"></span></button>
+          <button class="yc-tab" data-tab="room" onclick="YoutifyChat.tab('room')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v12h-9l-5 4v-4H4z"/><path d="M8 11h8"/></svg>Room <span class="yc-badge" id="ycRoomBadge"></span></button>
+          <button class="yc-tab" data-tab="dms" onclick="YoutifyChat.tab('dms')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v12h-9l-5 4v-4H4z"/><path d="m8 9 4 3 4-3"/></svg>DMs <span class="yc-badge" id="ycDmBadge"></span></button>
+          <button class="yc-tab" data-tab="people" onclick="YoutifyChat.tab('people')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1m1-14a3 3 0 0 1 0 6m2 3a4 4 0 0 1 3 4v1"/></svg>People <span class="yc-count" id="ycOnlineCount"></span></button>
         </nav>
         <button class="yc-me-btn" id="ycMeBtn" onclick="YoutifyChat.tab('me')" title="Your profile" style="display:none">
           <span class="yc-av sm" id="ycMeAv">?</span>
@@ -2774,7 +2976,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <!-- public room -->
         <div class="yc-view" id="ycViewRoom" style="display:none">
           <header class="yc-thread-head yc-room-heading">
-            <div class="yc-row-main"><span class="yc-row-name">Public room</span><span class="yc-exp-subtitle">Community conversation</span></div>
+            <div class="yc-row-main"><span class="yc-row-name">Public room</span></div>
             <button type="button" class="yc-exp-latest" id="ycRoomLatest" title="Jump to latest messages" aria-label="Jump to latest messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button>
           </header>
           <div class="yc-scroll" id="ycRoomScroll"></div>
@@ -2788,6 +2990,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
 
         <!-- dm list -->
         <div class="yc-view" id="ycViewDms" role="region" aria-label="Direct messages" style="display:none">
+          <h3 class="yc-exp-dm-title">Direct messages</h3>
           <label class="yc-dm-search">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
             <input type="search" id="ycDmSearch" placeholder="Find a DM" aria-label="Find a DM" autocomplete="off">
@@ -2901,7 +3104,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
               <circle cx="18" cy="16" r="3"></circle>
             </svg>
           </button>
-          <textarea id="ycInput" rows="1" placeholder="message the room…" maxlength="1000" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+          <textarea id="ycInput" aria-label="Message" rows="1" placeholder="message the room…" maxlength="1000" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
         </div>
         <button class="yc-send" id="ycSendBtn" onclick="YoutifyChat.send()" title="Send">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
