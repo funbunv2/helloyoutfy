@@ -1333,6 +1333,151 @@ body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail{backgr
 body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){background:var(--bg-secondary)!important;box-shadow:none}
 body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){background:color-mix(in srgb,var(--accent) 20%,var(--bg-primary))!important}
 
+
+/* EXPERIMENTAL CHAT V2 — begin. Delete only this block to return to V1.
+   Checkpoint and restoration instructions: docs/experimental-chat-design.md. */
+body.yc-experimental-chat #ycWorkspace #ycPanel{
+  --yc2-ink:var(--layout-ink,var(--text-primary));
+  --yc2-muted:var(--layout-muted,var(--text-secondary));
+  --yc2-edge:var(--layout-stroke,var(--border));
+  --yc2-inset:var(--layout-inset-surface,var(--bg-secondary));
+  --yc2-card:var(--layout-chat-detail,var(--bg-secondary));
+  --yc2-active:var(--layout-active,var(--bg-hover));
+  border-radius:22px;box-shadow:inset 0 1px 0 var(--yc2-edge),0 8px 24px #0002;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail{
+  padding:16px 12px 10px;gap:13px;
+  background:color-mix(in srgb,var(--yc2-inset) 38%,transparent);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head{padding:0 2px;gap:10px 6px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head h2{font-size:20px;line-height:1.2;letter-spacing:-.045em}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-me-btn .yc-av{width:30px;height:30px;box-shadow:none}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-classic-close{border-color:transparent;background:transparent;color:var(--yc2-muted);width:29px;height:29px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-classic-close:hover{background:var(--layout-hover,var(--bg-hover));color:var(--yc2-ink)}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs{
+  background:transparent;border:0;border-bottom:1px solid var(--yc2-edge);border-radius:0;padding:0 0 6px;gap:3px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab{
+  border-radius:9px;min-height:34px;font-size:12px;font-weight:600;box-shadow:none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab.active{
+  background:var(--yc2-active);box-shadow:none;color:var(--yc2-ink);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab.active::after{
+  content:"";position:absolute;bottom:-7px;left:22%;right:22%;height:2px;background:var(--accent);border-radius:2px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search{
+  margin:0 0 7px;border-radius:12px;padding:8px 10px;background:var(--yc2-inset);border:1px solid transparent;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search:focus-within{border-color:var(--layout-focus,var(--accent))}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters{
+  padding:1px 2px 8px;align-items:center;gap:4px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters button{padding:5px 11px;border-radius:20px;font-size:11px;font-weight:650}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters button[aria-pressed="true"]{border-color:transparent;background:var(--yc2-active)}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList{gap:2px}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row{
+  min-height:57px;gap:9px;padding:8px;border-radius:13px;border:1px solid transparent;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[aria-current="true"]{
+  background:color-mix(in srgb,var(--accent) 12%,var(--yc2-active));border-color:color-mix(in srgb,var(--accent) 20%,var(--yc2-edge));
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[aria-current="true"]::before{display:none}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[data-thread-name][data-thread-unread="true"] .yc-row-name{font-weight:750}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[data-thread-name] .yc-badge{
+  font-size:0;width:7px;height:7px;min-width:7px;padding:0;border-radius:50%;flex:none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-av{width:38px;height:38px;font-size:14px}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row-name{font-size:13px;line-height:1.25;letter-spacing:-.01em}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row-sub{font-size:11.5px;margin-top:3px;line-height:1.3}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row:not([data-thread-name]){
+  min-height:44px;margin-bottom:5px;border:1px dashed var(--yc2-edge);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row:not([data-thread-name]) .yc-av{width:29px;height:29px;font-size:17px;background:var(--yc2-inset);color:var(--accent)}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row:not([data-thread-name]) .yc-row-sub{display:none}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head,.yc-news-intro){
+  min-height:62px;padding:11px 19px;gap:12px;background:color-mix(in srgb,var(--yc2-inset) 22%,transparent);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-thread-head .yc-row-name{font-size:17px;font-weight:700}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-thread-head .yc-av{width:38px;height:38px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-thread-head .yc-back{width:30px;height:30px;border-radius:10px;background:transparent;border-color:var(--yc2-edge)}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest{width:32px;height:32px;padding:0;border-radius:11px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest span{display:none}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycThreadScroll,#ycRoomScroll,#ycNewsScroll){padding:16px clamp(12px,2.8vw,36px) 12px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-day{
+  background:transparent;color:var(--yc2-muted);font-size:10.5px;letter-spacing:.035em;text-transform:none;
+  display:flex;align-items:center;gap:10px;width:100%;padding:5px 0;margin:10px 0;box-sizing:border-box;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-day::before,
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-day::after{content:"";height:1px;background:var(--yc2-edge);flex:1}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system){max-width:min(88%,660px);margin-top:15px;gap:8px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.grouped:not(.system){margin-top:3px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg .yc-msg-meta{font-size:11px;line-height:1.3;gap:7px;padding:0 5px 3px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg .yc-msg-who{color:var(--yc2-ink);font-weight:650}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg .yc-group-avatar{width:28px;height:28px;box-shadow:none}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){
+  background:color-mix(in srgb,var(--yc2-card) 88%,transparent);border:1px solid transparent;
+  padding:9px 13px;line-height:1.45;color:var(--yc2-ink);border-radius:17px 17px 17px 7px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){
+  background:color-mix(in srgb,var(--accent) 30%,var(--yc2-card));border-color:transparent;border-radius:17px 17px 7px 17px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.grouped:not(.mine,.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-left-radius:7px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.grouped.mine:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-right-radius:7px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg .yc-edited{font-size:10px!important;margin-top:1px!important;opacity:.7!important}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg-actions button{width:28px;height:28px;border-radius:9px;background:var(--layout-solid,var(--bg-secondary));border:1px solid var(--yc2-edge)}
+@media(hover:hover) and (pointer:fine){
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg-actions{
+    position:absolute;z-index:3;top:0;inset-inline-start:calc(100% + 5px);inset-inline-end:auto;gap:3px;pointer-events:none;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine .yc-msg-actions{inset-inline-end:calc(100% + 5px);inset-inline-start:auto}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:hover .yc-msg-actions,
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:focus-within .yc-msg-actions,
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg-actions:hover{opacity:1;pointer-events:auto}
+  /* A small bridge prevents the hover controls disappearing while crossing the gap. */
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg-actions::before{content:"";position:absolute;inset:-3px -6px;z-index:-1}
+  /* Keep the controls within the viewport even when a long message fills its row. */
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system){max-width:min(calc(100% - 96px),660px)}
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer{
+  margin:5px 14px 0;padding:5px;gap:5px;align-items:flex-end;border:1px solid var(--yc2-edge);
+  background:var(--yc2-inset);border-radius:19px;box-shadow:none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer:focus-within{border-color:var(--layout-focus,var(--accent))}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer-inner{
+  display:flex;flex:1;align-items:flex-end;gap:2px;padding:0;border:0;background:transparent;box-shadow:none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycInput{order:-1;flex:1;width:0;min-width:0;min-height:38px;padding:9px 7px}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycEmojiBtn,#ycPictureBtn,#ycShareBtn){width:28px;height:36px;border-radius:10px}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-send{width:38px;height:38px;border-radius:14px;margin:0;box-shadow:none;background:var(--accent)}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer-inner:focus-within{border:0;box-shadow:none}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status{padding:5px 20px 8px}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-emoji-pop,.yc-share-pop,.yc-mention-pop){bottom:82px}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-emoji-pop.open,.yc-share-pop,.yc-mention-pop){max-height:calc(100% - 94px)}
+@media(min-width:1250px){
+  body.big-lyrics-layout.yc-experimental-chat #ycWorkspace #ycPanel{grid-template-columns:clamp(180px,27%,300px) minmax(0,1fr)}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail #ycDmList .yc-row-time{display:block;font-size:10px;color:var(--yc2-muted)}
+}
+@media(max-width:860px){
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail{padding:7px 8px;gap:0}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head{padding:0;gap:4px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head h2{display:none}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs{border:0;padding:0;gap:2px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab{font-size:11px;padding:4px 2px;min-height:32px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab.active::after{display:none}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search{margin:8px 10px 5px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters{padding:0 10px 5px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head,.yc-news-intro){min-height:48px;padding:6px 10px;gap:8px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-thread-head .yc-row-name{font-size:15px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-thread-head .yc-av{width:31px;height:31px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycThreadScroll,#ycRoomScroll,#ycNewsScroll){padding:9px 10px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer{margin:3px 8px 0;border-radius:15px}
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status{padding:4px 12px 6px}
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer{background:var(--bg-secondary);box-shadow:none}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system,.pinged) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){background:color-mix(in srgb,var(--accent) 30%,var(--bg-primary))!important}
+/* EXPERIMENTAL CHAT V2 — end. */
+
 /* The classic sidebar reuses the same live chat and its original chrome. */
 #app > #ycPanel :is(.yc-rail, .yc-conversation) { display: contents; }
 #app > #ycPanel :is(.yc-head h2, .yc-dm-search, .yc-room-heading) { display: none; }
