@@ -8,13 +8,13 @@
 - Visual baseline: glass conversation workspace, segmented tabs, All/Unread filters, flat conversation rows, lightly tinted bubbles, bottom-of-group avatars, two-row composer, Latest buttons.
 - User feedback: acceptable, but not great; continue iterating while retaining a way back.
 
-## V2 — refinement
+## V2 — refinement (reverted at user request)
 
-V2 deliberately retains the entire V1 CSS block, markup and behavior. A separate CSS block in `app-dev.html` is marked `EXPERIMENTAL CHAT V2 — begin` and `EXPERIMENTAL CHAT V2 — end`. It changes the visual presentation only: cleaner tab hierarchy, clearer list selection, unread dots, more compact single-surface composer, date separators, quieter bubbles and desktop hover actions.
+V2 was tried and rejected. Its archived commit is [cef249d](https://github.com/funbunv2/helloyoutfy/commit/cef249d6353233d3313333fe9df42cd4d5002aef). V1 is restored and is the active design. V2 deliberately retained the entire V1 CSS block, markup and behavior. Its separate CSS block in `app-dev.html` was marked `EXPERIMENTAL CHAT V2 — begin` and `EXPERIMENTAL CHAT V2 — end`. It changes the visual presentation only: cleaner tab hierarchy, clearer list selection, unread dots, more compact single-surface composer, date separators, quieter bubbles and desktop hover actions.
 
 ### Restore V1 without undoing other work
 
-Remove only the marked V2 CSS block (including its delimiters) from `app-dev.html`. Do not revert the entire branch, overwrite stable files or reset main. This retains newer unrelated changes and the same settings toggle.
+Already restored on main. If revisiting the archived V2 commit, remove only the marked V2 CSS block (including its delimiters) from `app-dev.html`. Do not revert the entire branch, overwrite stable files or reset main. This retains newer unrelated changes and the same settings toggle.
 
 ### Instructions for Codex
 
