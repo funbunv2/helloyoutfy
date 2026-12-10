@@ -1,8 +1,9 @@
+const dev = process.env.YOUTIFY_TEST_BUILD === 'dev';
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const app = fs.readFileSync(path.join(__dirname, '..', 'app-main.js'), 'utf8');
-const html = fs.readFileSync(path.join(__dirname, '..', 'app.html'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, '..', dev ? 'app-main-dev.js' : 'app-main.js'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', dev ? 'app-dev.html' : 'app.html'), 'utf8');
 const start = app.indexOf('const BigLyricsMorph = (() => {');
 const end = app.indexOf('function openFullLyricsPlayer() {', start);
 assert(start >= 0 && end > start, 'Big Lyrics controller exists');

@@ -1,8 +1,9 @@
+const dev = process.env.YOUTIFY_TEST_BUILD === 'dev';
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync(path.join(__dirname, '..', 'app-main.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', dev ? 'app-main-dev.js' : 'app-main.js'), 'utf8');
 const section = (start, end) => {
   const a = source.indexOf(start), b = source.indexOf(end, a);
   assert(a >= 0 && b > a, 'Chat function boundaries exist');
@@ -24,6 +25,10 @@ function fixture() {
       };
     }
     set className(value) { value.split(' ').forEach(name => this.classList.add(name)); }
+    get nextElementSibling() {
+      const siblings = this.parentElement?.children;
+      return siblings?.[siblings.indexOf(this) + 1] || null;
+    }
     get firstElementChild() { return this.children[0] || null; }
     get lastElementChild() { return this.children.at(-1) || null; }
     get textContent() { return this._text; }
@@ -49,7 +54,7 @@ function fixture() {
   };
   find('ycPanel').classList.add('open');
   const context = {
-    Map, Set, Date, console, $: find,
+    Map, Set, Date, console, $: find, pfpFor: () => null, nameFor: uid => uid, classicChat: false, wideChat: {matches:false}, refreshThreadHead() {},
     document: { hidden: false, createElement: () => new Element() },
     state: { uid: 'me', view: 'thread', profiles: {}, openThread: { uid: 'peer' } },
     threadPage: { loading: false, hasMore: true },
@@ -63,8 +68,9 @@ function fixture() {
   };
   vm.createContext(context);
   for (const [start, end] of [
+    ['function persistentDmRail()', 'function renderThreads()'],
     ['function panelIsOpen() {', '/* ============================ LISTENING JAMS'],
-    ['function profStamp(uid) {', 'function personRow(p)'],
+    ['const EMOJI_ONLY_RE =', 'function personRow(p'],
     ['function paintThreadTop() {', 'async function loadOlderThread()'],
     ['function markVisibleRead() {', 'function recountUnread()']
   ]) vm.runInContext(section(start, end), context);

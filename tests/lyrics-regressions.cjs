@@ -1,9 +1,10 @@
+const dev = process.env.YOUTIFY_TEST_BUILD === 'dev';
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const source = fs.readFileSync(path.join(__dirname, '..', 'app-main.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', dev ? 'app-main-dev.js' : 'app-main.js'), 'utf8');
 function section(start, end) {
   const a = source.indexOf(start), b = source.indexOf(end, a);
   assert(a >= 0 && b > a);
@@ -49,34 +50,39 @@ test('a delayed storage lookup cannot overwrite imported lyrics', async () => {
 });
 function popoutFixture() {
   const { ctx, manager } = fixture();
-  const nodes = Object.fromEntries(['pipLineMode', 'pipLyrics', 'pipCurrentLine'].map(id => [id, {
-    style: {}, textContent: '', innerHTML: '', classList: { remove() {}, add() {} }, querySelector() { return null; }
-  }]));
-  ctx.pipWindow = { document: { getElementById: id => nodes[id] } };
-  ctx.document = { getElementById: () => null, createElement: () => ({
-    textContent: '', get innerHTML() {
-      return this.textContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }
-  }) };
+  const doc = { createElement(tag) {
+    assert.equal(tag, 'am-lyrics');
+    return { style: {setProperty() {}}, toggleAttribute() {}, addEventListener() {},
+      onLyricsLoaded: async () => {}, remove() {} };
+  }};
+  const list = { ownerDocument: doc, clientWidth: 400, clientHeight: 300,
+    addEventListener() {}, replaceChildren(node) { this.renderer = node; } };
   ctx.lyricsManager = manager;
-  vm.runInContext(section('  function hasRealTiming() {', '  async function open() {'), ctx);
-  return { ctx, manager, nodes };
+  vm.runInContext(section('function createSecondaryLyricsView(', 'const LyricsPopout ='), ctx);
+  const view = ctx.createSecondaryLyricsView({document: doc, innerHeight: 320}, list,
+    {addEventListener() {}, classList:{remove() {}}});
+  return { ctx, manager, list, view };
 }
 test('popout updates when a new song has the same current line index', () => {
-  const { ctx, manager: m, nodes } = popoutFixture();
+  const { ctx, manager: m, list, view } = popoutFixture();
   m.currentSource = 'spotify'; m.currentLineIndex = 0;
-  m.parsedLines = [{ text: 'First song' }]; ctx.syncLyrics();
-  m.parsedLines = [{ text: 'Next song' }]; ctx.syncLyrics();
-  assert.equal(nodes.pipCurrentLine.textContent, 'Next song');
+  m.parsedLines = [{ text: 'First song', startMs: 1000 }]; view.syncLyrics();
+  const first = list.renderer;
+  assert.equal(first.lyrics[0].text[0].text, 'First song');
+  ctx.queue[0] = {title: 'Next',artist:'Artist'};
+  m.parsedLines = [{ text: 'Next song', startMs: 1000 }]; view.syncLyrics();
+  assert.notEqual(list.renderer, first);
+  assert.equal(list.renderer.lyrics[0].text[0].text, 'Next song');
 });
-test('popout displays unsynced am-lyrics without copying a shadow DOM host', () => {
-  const { ctx, manager: m, nodes } = popoutFixture();
+test('popout passes unsynced lines to its own renderer as plain text', () => {
+  const { manager: m, list, view } = popoutFixture();
   m.currentSource = 'amlyrics'; m.amEl = { cachedIsUnsynced: true };
   m.parsedLines = [{ text: 'First <line>' }, { text: 'Second & line' }];
-  ctx.syncLyrics();
-  assert.match(nodes.pipLyrics.innerHTML, /First &lt;line&gt;/);
-  assert.match(nodes.pipLyrics.innerHTML, /Second &amp; line/);
-  assert(!nodes.pipLyrics.innerHTML.includes('onclick='));
+  view.syncLyrics();
+  assert.notEqual(list.renderer, m.amEl);
+  assert.equal(list.renderer.cachedIsUnsynced, true);
+  assert.deepEqual(Array.from(list.renderer.lyrics, line => line.text[0].text), ['First <line>', 'Second & line']);
+  assert.equal(list.renderer.innerHTML, undefined);
 });
 test('am line clicks respect unsynced lyrics and clamp negative offsets', async () => {
   const { ctx, manager: m } = fixture();
@@ -114,7 +120,7 @@ test('opening full lyrics waits for saved lyrics without starting a competing re
   ctx.isPlaying1 = false; ctx.isPlaying2 = false;
   let loads = 0, fetches = 0;
   ctx.lyricsManager = { onTrackChange() { loads++; }, fetchLyrics() { fetches++; }, parsedLines: [] };
-  vm.runInContext(section('const FullLyricsPlayer =', 'function openFullLyricsPlayer()') + '\nFullLyricsPlayer.open();', ctx);
+  vm.runInContext(section('const FullLyricsPlayer =', 'const BigLyricsMorph =') + '\nFullLyricsPlayer.open();', ctx);
   assert.equal(loads, 1);
   assert.equal(fetches, 0);
 });
@@ -205,7 +211,7 @@ function endingQueueFixture(native = true) {
   manager.currentSource = native ? 'amlyrics' : 'imported-lrc';
   manager.parsedLines = [{ startMs: 1000, durMs: 2000 }, { startMs: 10000, endMs: 12000 }];
   ctx.lyricsManager = manager;
-  vm.runInContext(section('const FullLyricsPlayer =', 'function openFullLyricsPlayer()') + '\nthis.player = FullLyricsPlayer;', ctx);
+  vm.runInContext(section('const FullLyricsPlayer =', 'const BigLyricsMorph =') + '\nthis.player = FullLyricsPlayer;', ctx);
   ctx.player.open();
   const advance = seconds => { ctx.audio.currentTime = seconds; ctx.player.syncPlayback(); };
   return { ctx, player: ctx.player, manager, panel, pane, lines, am, advance };
@@ -380,7 +386,7 @@ function overlapFixture(height = 200) {
   const root = { contains: line => lines.includes(line),
     querySelectorAll: () => lines,
     querySelector: selector => selector === '.lyrics-container' ? container : lines[0] };
-  m.amEl = { shadowRoot: root, currentPrimaryActiveLine: lines[1], isConnected: true,
+  m.amEl = { hasAttribute: () => false, shadowRoot: root, currentPrimaryActiveLine: lines[1], isConnected: true,
     autoScroll: true, getScrollPaddingTop: () => 8 };
   ctx.audio.paused = false;
   return { ctx, m, lines, container };
@@ -431,7 +437,7 @@ test('large fullscreen scroll padding cannot clip an overlapping group that fits
 
 test('fullscreen follow moves lines out of the faded edge', () => {
   const { m, lines, container } = overlapFixture(600);
-  m.amEl.parentElement = { id: 'fullLyricsContent' };
+  m.amEl.parentElement = { id: 'fullLyricsContent', dataset: {} };
   m.amEl.getScrollPaddingTop = () => 222;
   container.scrollTop = 65;
   assert.equal(m.amLineNeedsScroll(container, lines[1]), true);
@@ -454,7 +460,7 @@ test('fullscreen layout changes retarget a running lyric scroll', async () => {
   ctx.requestAnimationFrame = callback => callback();
   container.clientHeight = 600;
   m.amActive = true;
-  m.amEl.parentElement = { id: 'fullLyricsContent' };
+  m.amEl.parentElement = { id: 'fullLyricsContent', dataset: {} };
   m.amEl.lyrics = [{ timestamp: 1000 }, { timestamp: 2000 }];
   m.amEl.lineSprings = new Map([[lines[1], {}]]);
   const calls = [];
@@ -528,7 +534,7 @@ function speedFixture() {
   Renderer.normalRiseClocks = new WeakMap();
   Renderer.characterAnimations = new WeakMap();
   const container = { getAnimations: () => animations };
-  m.amEl = { isConnected: true, constructor: Renderer, shadowRoot: { querySelector: () => container },
+  m.amEl = { hasAttribute: () => false, isConnected: true, constructor: Renderer, shadowRoot: { querySelector: () => container },
     highlightColor: '#abcdef', getAnimations() { throw Error('Do not scan outside the lyrics container'); } };
   m.amActive = true; m.currentSource = 'amlyrics';
   const addAnimation = (epoch = 0, clock = Renderer.wipeClocks) => {
@@ -545,7 +551,7 @@ function speedFixture() {
     animations.push(animation); clock?.set(animation, epoch);
     return animation;
   };
-  const tick = ms => { ctx.audio.currentTime = ms / 1000; m.handleTimeUpdate(); };
+  const tick = ms => { ctx.audio.currentTime = ms / 1000; m.handleTimeUpdate(false); };
   return { ctx, m, Renderer, animations, container, addAnimation, tick };
 }
 test('fullscreen word timing scans active lines and retains finishing effects across line changes', () => {
@@ -748,7 +754,8 @@ test('am-lyrics persists word timing, backing vocals, and credits through an Ind
   ];
   first.el.lyricsSource = 'Spicy Lyrics';
   first.el.songwriters = 'Alternate Writer';
-  first.manager.tryAm = async () => wordLyrics();
+  first.el.lyrics = wordLyrics();
+  first.manager.tryAm = async () => first.el.lyrics;
   await first.manager.fetchLyrics(first.track);
   const stored = db.rows.get(first.manager.getLyricsTrackId(first.track));
   assert.deepEqual(JSON.parse(JSON.stringify(stored.amData.lines)), wordLyrics());
@@ -1141,7 +1148,7 @@ function playbackFixture() {
   ctx.audio = player; ctx.audio2 = { ...player }; ctx.playbackSpeed = 1;
   ctx.audioContext = { state: 'running', currentTime: 0 };
   ctx.AudioEngine = { buildChain: () => ({ fadeNode: { gain: { cancelScheduledValues() {}, setValueAtTime() {} } } }) };
-  ctx.streamingManager = { prepareTrackForPlayback: track => new Promise((resolve, reject) => prepared.push({ track, resolve, reject })) };
+  ctx.streamingManager = { releasePlaybackURL() {}, setPlaybackSource(el, track, url) { el.src = url; }, prepareTrackForPlayback: track => new Promise((resolve, reject) => prepared.push({ track, resolve, reject })) };
   ctx.setTimeout = fn => { queueMicrotask(fn); return 0; };
   ctx.consecutivePlayFailures = 0; ctx.MAX_CONSECUTIVE_PLAY_FAILURES = 3;
   ctx.recordPlay = () => {}; ctx.waveformData = new Map(ctx.queue.map(track => [track.uid, {}]));
@@ -1175,7 +1182,7 @@ test('disposing a song drops its renderer, animation state and saved scroll posi
   const { ctx, manager: m } = fixture(); delete m.exitAm;
   const host = { textContent: 'Old lyrics', scrollTop: 900, dataset: { followAfter: '9999999999999' } };
   const controller = new AbortController(); let removed = false;
-  m.amEl = { isConnected: true, parentElement: host, fetchAbortController: controller, remove() { removed = true; } };
+  m.amEl = { hasAttribute: () => false, isConnected: true, parentElement: host, fetchAbortController: controller, remove() { removed = true; } };
   m.amActive = true; m.amTrackKey = 'old'; m._amJumpToken = 5;
   m.amUiEls = () => []; m.amWordTimingStates = new WeakMap(); const clocks = m.amWordTimingStates;
   m.exitAm();
@@ -1186,7 +1193,7 @@ test('disposing a song drops its renderer, animation state and saved scroll posi
 test('upcoming song lyrics never receive the previous audio clock while its source is loading', () => {
   const { ctx, manager: m, track } = fixture(); ctx.audio.currentTime = 80;
   m.amActive = true; m.currentSource = 'amlyrics'; m.amOffsetMs = 0;
-  m.amEl = { isConnected: true, currentTime: 0 };
+  m.amEl = { hasAttribute: () => false, isConnected: true, currentTime: 0 };
   m.beginTrackPlayback(track, 0, 1); m.handleTimeUpdate();
   assert.equal(m.amEl.currentTime, 0);
   ctx.audio.currentTime = 2; m.finishTrackPlayback(track, 1);
@@ -1203,7 +1210,7 @@ test('switching word, line and plain lyrics creates fresh renderers instead of c
   const { ctx, manager: m } = cachedRendererFixture(); delete m.exitAm; delete m.handleTimeUpdate;
   const made = [];
   ctx.document.createElement = () => {
-    const el = { currentTime: 0, isConnected: false, focusedLine: null, footerActive: false,
+    const el = { hasAttribute: () => false, currentTime: 0, isConnected: false, focusedLine: null, footerActive: false,
       addEventListener() {}, fetchLyrics: async () => {}, onLyricsLoaded: async () => {}, updateComplete: Promise.resolve(),
       remove() { this.isConnected = false; } };
     made.push(el); return el;
@@ -1235,7 +1242,7 @@ test('a provider switch clears old word effects before rendering and restores th
   const savedClocks = m.amWordTimingStates = new WeakMap();
   const renders = [];
   const el = m.amEl = {
-    isConnected: true, isLoading: false, currentTime: 2500, lyrics: old,
+    hasAttribute: () => false, isConnected: true, isLoading: false, currentTime: 2500, lyrics: old,
     availableSources: [{ lines: plain }, { lines: next }],
     get updateComplete() {
       renders.push(this.isLoading ? null : this.lyrics);
@@ -1272,7 +1279,7 @@ test('scroll callbacks from the disposed song cannot scroll a new renderer', asy
 });
 test('untimed lyrics never select the final zero-timestamp line as a scroll target', async () => {
   const { manager: m } = fixture();
-  m.amEl = { isConnected: true, cachedIsUnsynced: true, lyrics: [{ timestamp: 0 }, { timestamp: 0 }],
+  m.amEl = { hasAttribute: () => false, isConnected: true, cachedIsUnsynced: true, lyrics: [{ timestamp: 0 }, { timestamp: 0 }],
     shadowRoot: { querySelector() { throw Error('Untimed lyrics must not look up an active line'); } } };
   assert.equal(m.getAmCurrentLine(), null);
   await m.jumpAmToCurrentLine();
@@ -1326,7 +1333,7 @@ function crossfadeFixture(speed = 1) {
         setValueAtTime(value) { this.value = value; }, setValueCurveAtTime(curve, when, duration) { this.calls.push({ duration }); } });
       return { fadeNode: { gain: gains.get(player) } };
     } },
-    streamingManager: { prepareTrackForPlayback: () => new Promise(resolve => prepared.push(resolve)) },
+    streamingManager: { releasePlaybackURL() {}, setPlaybackSource(el, track, url) { el.src = url; }, prepareTrackForPlayback: () => new Promise(resolve => prepared.push(resolve)) },
     setTimeout(fn, ms) { const key = ++id; timers.set(key, { fn, ms }); return key; },
     clearTimeout(key) { timers.delete(key); }
   });
@@ -1335,7 +1342,7 @@ function crossfadeFixture(speed = 1) {
   const run = key => { const timer = timers.get(key); assert(timer); timers.delete(key); timer.fn(); };
   const start = async () => {
     const promise = ctx.Player.startCrossfade(ctx.audio);
-    run([...timers].find(([, timer]) => timer.ms === 20)[0]);
+    if (!dev) run([...timers].find(([, timer]) => timer.ms === 20)[0]);
     await Promise.resolve();
     return promise;
   };
@@ -1452,3 +1459,47 @@ test('browsers without view transitions switch directly without hiding song cont
   assert.equal(f.styles.length, 0); f.ctx.Player.cancelCrossfade();
 });
 
+
+if (dev) {
+  test('overlapping backing vocals remain visible until their own end even during predictive scrolling', () => {
+    const {manager} = fixture();
+    const el = {
+      lyrics: [{backgroundText:[null, {timestamp:900, endtime:1600}]}, null, {}],
+      currentTime: 1400,
+      getLineHighlightEndTime: index => index === 0 ? 1200 : undefined,
+      setBackgroundExpandedLine: (_, __, visible, time) => ({visible,time}),
+      backgroundCarries: new Map(),
+      syncBackgroundCarries() { this.backgroundCarries.set(0,{until:1450}); }
+    };
+    manager.installAmBackgroundTiming(el);
+    assert.equal(el.getLineHighlightEndTime(0), 1600);
+    assert.equal(el.getLineHighlightEndTime(1), undefined);
+    const now = el.setBackgroundExpandedLine(1, false, [1], 1700);
+    assert.equal(now.time, 1400);
+    assert.deepEqual(Array.from(now.visible), [1, 0]);
+    el.syncBackgroundCarries();
+    assert.equal(el.backgroundCarries.get(0).until, 1600);
+    el.backgroundCarries.clear();
+    el.currentTime = 1600;
+    assert.deepEqual(Array.from(el.setBackgroundExpandedLine(1).visible), []);
+    el.lyrics = [{}];
+    assert.equal(el.getLineHighlightEndTime(0), 1200);
+  });
+
+  test('buffering and seeking stop interpolation without losing the exact audio position', () => {
+    const {ctx, manager} = fixture();
+    const el = {interpolate:true};
+    Object.assign(ctx.audio, {readyState:2, playbackRate:1.5, currentTime:3.25});
+    manager.applyAmAudioClock(el, manager.getLyricsMediaTimeMs(100));
+    assert.equal(el.currentTime, 3150);
+    assert.equal(el.interpolate, false);
+    assert.equal(el.paused, true);
+    ctx.audio.readyState = 4;
+    manager.applyAmAudioClock(el, 3150);
+    assert.equal(el.paused, false);
+    ctx.audio.seeking = true;
+    manager.applyAmAudioClock(el, 480);
+    assert.equal(el.paused, true);
+    assert.equal(el.currentTime, 480);
+  });
+}

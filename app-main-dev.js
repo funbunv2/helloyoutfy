@@ -258,7 +258,7 @@ const AppNotifications = (() => {
     '@media(min-width:861px){body:not(.big-lyrics-layout):not(.sidebar-bottom) #app:not([data-free-layout]){grid-template-rows:minmax(68px,auto) minmax(0,1fr)}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar{height:auto;min-height:68px;flex-wrap:wrap;overflow:visible;align-content:center}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar > :is(.nav,.sidebar-section){flex-wrap:wrap;max-width:100%}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar .sb-search-slot{min-width:100px;flex:1 1 152px}}',
     '@media(max-width:860px){#app #sidebar #sidecarNavButton,#app #sidebar #ynNav{flex:0 0 36px!important;width:36px!important;min-width:36px!important;height:40px!important;min-height:40px!important;padding:0!important;margin:0!important;border-radius:12px}#app #sidebar #sidecarNavButton .btn-text{display:none!important}body:not(.big-lyrics-layout) #app > #sidebar{overflow-x:auto;justify-content:safe center}body:not(.big-lyrics-layout) #app > #sidebar .nav{flex:0 0 auto;justify-content:flex-start}body:not(.big-lyrics-layout) #app > #sidebar .nav-item{flex:0 0 34px;min-width:34px;padding-inline:4px}}',
     '#ynStack[data-positioned],#ynCenter[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty);max-height:calc(100dvh - 32px)}#ynStack{max-height:calc(100dvh - 140px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}#ynStack .yn-card{flex-shrink:0}#ynStack .yn-message{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}#ynStack .yn-icon,[data-yn-move]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}#ynStack[data-dragging],#ynCenter[data-dragging],#ynStack[data-dragging] .yn-icon,#ynCenter[data-dragging] [data-yn-move]{cursor:grabbing;animation:none!important}#ynStack .yn-icon:focus-visible,[data-yn-move]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.yn-position-controls{display:flex;gap:4px;padding:5px 10px;border-bottom:1px solid var(--border)}.yn-position-controls button{font-size:12px!important;color:var(--text-secondary)!important}.yn-position-controls button:hover{color:var(--text-primary)!important}#ynStack .yn-preview-card{border-style:dashed}.yn-drag-note{font-size:11px;color:var(--text-secondary);margin-top:4px}@media(max-width:860px){body.big-lyrics-layout #app > #sidebar > #ynNav{display:flex!important;flex:0 0 36px;width:36px;min-width:36px;height:40px;min-height:40px;padding:0!important;margin:0!important;border-radius:12px}#ynStack:not([data-positioned]){max-height:calc(100dvh - 150px)}}',
-    '#ynFilters{display:flex;gap:5px;padding:7px 10px;border-bottom:1px solid var(--border)}#ynFilters button[aria-pressed=true]{background:var(--bg-hover);color:var(--accent);font-weight:600}#ynChatNav{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer}#ynChatNav:hover{background:var(--bg-hover)}#ynChatNav svg{width:19px;height:19px}#ynChatNav:focus-visible{outline:2px solid var(--accent)}.yn-category{font-size:10px;letter-spacing:.04em;color:var(--text-secondary);margin-bottom:2px}.yn-preview{font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    '#ynFilters{display:flex;flex-wrap:wrap;gap:5px;padding:7px 10px;border-bottom:1px solid var(--border)}#ynFilters button[aria-pressed=true]{background:var(--bg-hover);color:var(--accent);font-weight:600}#ynChatNav{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer}#ynChatNav:hover{background:var(--bg-hover)}#ynChatNav svg{width:19px;height:19px}#ynChatNav:focus-visible{outline:2px solid var(--accent)}.yn-category{font-size:10px;letter-spacing:.04em;color:var(--text-secondary);margin-bottom:2px}.yn-preview{font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
     '#ynStack,#ynCenter{position:fixed;z-index:24000;right:max(16px,env(safe-area-inset-right));width:min(370px,calc(100vw - 32px));color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.45}',
     '#ynStack{bottom:max(94px,calc(env(safe-area-inset-bottom) + 84px));display:flex;flex-direction:column;gap:8px;pointer-events:none}',
     '.yn-card,#ynCenter{background:var(--bg-elevated);background:color-mix(in srgb,var(--bg-elevated) 94%,transparent);border:1px solid var(--border-hover);border-radius:var(--radius-lg,16px);box-shadow:0 8px 24px #0003}',
@@ -615,8 +615,9 @@ const AppNotifications = (() => {
     }
     badge(); renderHistory(); schedule();
   }
-  function markChatRead(prefix) {
-    for (const entry of history) if (entry.scope === 'chat' && entry.nativeTag?.startsWith(prefix)) {
+  function markChatRead(tag, prefix = false) {
+    for (const entry of history) if (entry.scope === 'chat' &&
+        (prefix ? entry.nativeTag.startsWith(tag) : entry.nativeTag === tag)) {
       entry.unread = false; dismiss(entry.id,true,false);
       closeNative(entry.nativeTag);
     }
@@ -658,17 +659,18 @@ const AppNotifications = (() => {
     const now = Date.now();
     duration = Number.isFinite(duration) ? Math.max(1000,Math.min(60000,duration)) : 3000;
     const key = options.key || message;
-    let entry = history.find(x => x.key === key && (now-x.at <= GROUP_MS || (options.key && visible.has(x.id))));
+    const scope = options.scope === 'chat' ? 'chat' : 'app';
+    let entry = history.find(x => x.scope === scope && x.key === key && (now-x.at <= GROUP_MS || (options.key && visible.has(x.id))));
     if (entry) {
       history.splice(history.indexOf(entry),1);
       entry.count++;
     } else entry = {id:++serial,key,count:1};
-    const scope = options.scope === 'chat' ? 'chat' : 'app';
     Object.assign(entry,{message,at:now,duration,scope,category:options.category || '',icon:options.icon || '',preview:options.preview || '',nativeTag:options.nativeTag || '',unread:countsAsAlert(message,scope,options) && (ui.center.hidden || (filter !== 'all' && filter !== scope) || document.hidden),action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:options.keepAction ? Infinity : now+duration});
     history.unshift(entry);
     while (history.length > LIMIT) {
       const old = history.pop();
       old.action = null;
+      if (old.nativeTag && !history.some(x => x.nativeTag === old.nativeTag)) closeNative(old.nativeTag);
       dismiss(old.id,true,false);
     }
     badge(); renderHistory();
@@ -4027,6 +4029,10 @@ async function playTrackAtIndex(where, a, index) {
     audio.playbackRate = playbackSpeed;
     audio2.playbackRate = playbackSpeed;
 
+    // Coalesce synchronous queue changes before opening files or creating
+    // object URLs. A microtask keeps a single selection in the same turn.
+    await Promise.resolve();
+    if (stale()) return;
     const audioSrc = await streamingManager.prepareTrackForPlayback(track);
     if (stale()) {
       streamingManager.releasePlaybackURL(audioSrc);
@@ -6418,7 +6424,7 @@ class SettingsManager {
     window.DevSettingsPreferences?.sync();
     window.refreshSavedFolderSetting?.();
     addLyricsSettings();
-    [['apiKeyInput', apiKey], ['FileURLinput', svgfile], ['appTitleInput', document.title]].forEach(([id, value]) => {
+    [['apiKeyInput', apiKey], ['FileURLinput', svgfile], ['appTitleInput', window.YoutifyChat?.baseTitle?.() ?? document.title]].forEach(([id, value]) => {
       const input = document.getElementById(id);
       if (input) input.value = value;
     });
@@ -6498,7 +6504,12 @@ class SettingsManager {
 
   static changeAppTitle() {
     const title = document.getElementById('appTitleInput').value.trim();
-    if (title) { document.title = title; localStorage.setItem('youtifiy_title', title); toast('Title changed'); }
+    if (title) {
+      localStorage.setItem('youtifiy_title', title);
+      if (window.YoutifyChat?.paintUnreadTitle) window.YoutifyChat.paintUnreadTitle();
+      else document.title = title;
+      toast('Title changed');
+    }
   }
 }
 
@@ -7419,9 +7430,12 @@ class UnifiedLyricsManager {
             if (source === el.lyrics) return tails;
             source = el.lyrics;
             tails = new Map();
-            for (const [index, line] of (source || []).entries()) {
+            if (!Array.isArray(source)) return tails;
+            for (const [index, line] of source.entries()) {
+                if (!Array.isArray(line?.backgroundText)) continue;
                 let start = Infinity, end = -Infinity;
-                for (const word of line.backgroundText || []) {
+                for (const word of line.backgroundText) {
+                    if (!word) continue;
                     const from = Number(word.timestamp), to = Number(word.endtime);
                     if (word.timestamp == null || word.endtime == null || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
                     start = Math.min(start, from);
@@ -7434,8 +7448,11 @@ class UnifiedLyricsManager {
         // Keep the originating row active through its final backing syllable,
         // even when the next lead line has already started.
         const highlightEnd = el.getLineHighlightEndTime?.bind(el);
-        if (highlightEnd) el.getLineHighlightEndTime = index =>
-            Math.max(highlightEnd(index), getTails().get(index)?.end ?? -Infinity);
+        if (highlightEnd) el.getLineHighlightEndTime = index => {
+            const end = highlightEnd(index), tail = getTails().get(index);
+            if (!tail) return end;
+            return Number.isFinite(end) ? Math.max(end, tail.end) : tail.end;
+        };
         // Predictive scrolling may move early, but must not collapse a backing
         // lane using that future timestamp. Include real-time tails even when
         // the overlap is too short for the native carry animation.
@@ -14362,6 +14379,7 @@ function endSessionLocal() {
   sessionStarted = false;
   AppNotifications.clearChat();
   notified.clear();
+  cancelAllChatUpdates();
   clearTitleUnread();
   try { if (jam.id && jam.host) endJam(); else if (jam.id) leaveJam(); } catch (e) {}
   try { stopTyping(); } catch (e) {}
@@ -14481,6 +14499,7 @@ function startSession() {
   startJamLoop();
   trackSession(listenPresence());
   trackSession(listenLastSeen());
+  firstChatVisit();
   trackSession(listenRoom());
   trackSession(listenNews());
   trackSession(listenThreads());
@@ -14496,11 +14515,20 @@ function startSession() {
   trackTimeout(setTimeout(() => publishStats(true), 4000));
   trackInterval(setInterval(() => publishStats(false), 60000));
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { stopTyping(); return; }
+    if (document.hidden) {
+      stopTyping();
+      for (const [name, job] of [..._sched]) {
+        if (job.frame == null) continue;
+        cancelScheduledChat(name);
+        schedule(name, job.run);
+      }
+      return;
+    }
     publishStats(false);
     markVisibleRead();
   }, listenerOptions);
   window.addEventListener("focus", markVisibleRead, listenerOptions);
+  window.addEventListener("storage", syncReadFromTab, listenerOptions);
 
   showView("room");
 }
@@ -14627,15 +14655,30 @@ function repaint() {
 let lastRoomMsgs = null, lastThreadMsgs = null, lastNewsMsgs = null;
 
 /* coalesce bursts of updates into one paint per frame */
-const _sched = {};
-function schedule(name, fn) {
-  if (_sched[name]) return;
-  _sched[name] = requestAnimationFrame(() => {
-    _sched[name] = 0;
-    try { fn(); } catch (e) { console.error("[chat] render failed", e); }
-  });
+const _sched = new Map();
+function cancelAllChatUpdates() {
+  for (const name of _sched.keys()) cancelScheduledChat(name);
 }
-
+function cancelScheduledChat(name) {
+  const job = _sched.get(name);
+  if (job?.frame != null) cancelAnimationFrame(job.frame);
+  _sched.delete(name);
+}
+function schedule(name, fn) {
+  const pending = _sched.get(name);
+  if (pending) { pending.run = fn; return; }
+  const job = { run: fn };
+  _sched.set(name, job);
+  const flush = () => {
+    if (_sched.get(name) !== job) return;
+    _sched.delete(name);
+    try { job.run(); } catch (e) { console.error("[chat] render failed", e); }
+  };
+  // Background tabs suspend animation frames. Keep unread data current
+  // even if the tab is hidden between a Firebase event and the next paint.
+  if (document.hidden) queueMicrotask(flush);
+  else job.frame = requestAnimationFrame(flush);
+}
 const ROOM_LIMIT = 100;
 
 function listenRoom() {
@@ -14766,30 +14809,75 @@ function listenThreads() {
   });
 }
 
-function readKey(other) { return `yc_read_${threadId(state.uid, other)}`; }
-const ROOM_READ_KEY = "yc_read_room";
-const NEWS_READ_KEY = "yc_read_news";
+// DM ids include both users. Public channels and group ids need an owner too.
+function channelReadKey(channel) { return `yc_read:${state.uid}:${channel}`; }
+function readKey(other) {
+  return isGroupId(other) ? channelReadKey(other) : `yc_read_${threadId(state.uid, other)}`;
+}
 
 const readMemory = new Map();
-function readStamp(key) {
-  let saved;
-  try { saved = localStorage.getItem(key); } catch {}
-  if (saved != null && Number.isFinite(Number(saved))) return Math.max(Number(saved),readMemory.get(key)||0);
+// A new conversation can start while the app is closed. Only ignore messages
+// older than this account's first session, not every new page load.
+function firstChatVisit() {
+  const key = "yc_first_visit:" + state.uid;
   if (!readMemory.has(key)) {
-    // First use on a device: do not turn every historical message into an alert.
-    readMemory.set(key,BOOT);
-    try { localStorage.setItem(key,String(BOOT)); } catch {}
+    let first = BOOT;
+    try {
+      const saved = Number(localStorage.getItem(key));
+      if (Number.isFinite(saved) && saved > 0 && saved <= BOOT) first = saved;
+      else localStorage.setItem(key, String(first));
+    } catch {}
+    readMemory.set(key, first);
   }
   return readMemory.get(key);
 }
-/* Only ever move a read marker forwards, so an out-of-order update can't
-   un-read something you already saw. */
+function readStamp(key) {
+  let saved;
+  try {
+    saved = Number(localStorage.getItem(key));
+    // Adopt a legacy shared marker once, for the first account using it.
+    if (!saved && !readMemory.has(key) && key.startsWith(channelReadKey(""))) {
+      const legacy = "yc_read_" + key.slice(channelReadKey("").length);
+      const old = Number(localStorage.getItem(legacy));
+      if (Number.isFinite(old) && old > 0 && !localStorage.getItem(legacy + ":owner")) {
+        localStorage.setItem(legacy + ":owner", state.uid);
+        localStorage.setItem(key, String(old));
+        saved = old;
+      }
+    }
+  } catch {}
+  if (Number.isFinite(saved) && saved > (readMemory.get(key) || 0)) readMemory.set(key, saved);
+  if (!readMemory.has(key)) {
+    // Never count a group's backlog from before we joined it.
+    const initial = key.startsWith(channelReadKey("g_")) ? BOOT : firstChatVisit();
+    readMemory.set(key, initial);
+    try { localStorage.setItem(key, String(initial)); } catch {}
+  }
+  return readMemory.get(key);
+}
+// Only move forwards, even with delayed callbacks and multiple tabs.
 function bumpRead(key, ts) {
-  const previous = readStamp(key);
-  const next = Math.max(previous, Number(ts) || 0);
-  if (next === previous) return;
-  readMemory.set(key,next);
-  try { localStorage.setItem(key, String(next)); } catch (e) {}
+  const next = Number(ts);
+  if (!Number.isFinite(next) || next <= readStamp(key)) return false;
+  readMemory.set(key, next);
+  try { localStorage.setItem(key, String(next)); } catch {}
+  return true;
+}
+
+function syncReadFromTab({key, newValue}) {
+  if (!key?.startsWith("yc_read") || !Number(newValue)) return;
+  if (key === channelReadKey("room")) {
+    if (Number(newValue) >= lastRoomMsgs?.at(-1)?.ts) AppNotifications.markChatRead("yc:"+state.uid+":mention:", true);
+  } else if (key === channelReadKey("news")) {
+    if (Number(newValue) >= lastNewsMsgs?.at(-1)?.ts) AppNotifications.markChatRead("yc:"+state.uid+":announce:", true);
+  } else {
+    const threads = allThreads();
+    const uid = Object.keys(threads).find(uid => readKey(uid) === key);
+    if (!uid) return;
+    if (Number(newValue) >= threads[uid].lastTs) AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid);
+  }
+  recountUnread();
+  renderThreads();
 }
 
 function panelIsOpen() {
@@ -15189,7 +15277,7 @@ const notified = new Set();
 function notify(title, body, tag, onClick, category, icon) {
   if (!notifsOn()) return;
   const recipient = state.uid;
-  const activate = () => { if (state.uid === recipient && !state.kicked && sessionStarted) { open(); onClick?.(); } };
+  const activate = () => { if (state.uid === recipient && !state.kicked && sessionStarted) open(onClick); };
   const nativeTag = "yc:" + recipient + ":" + tag;
   // Preview text stays out of the notification history and is not persisted.
   AppNotifications.show(title, 7000, {
@@ -15232,7 +15320,8 @@ function maybeNotify(m, kind, threadUid, liveUpdate = false) {
   if (notified.size > 400) notified.delete(notified.values().next().value);
 
   const ts=Number(m.ts)||0;
-  const read=readStamp(kind==="room"?ROOM_READ_KEY:kind==="announce"?NEWS_READ_KEY:readKey(threadUid));
+  const key = kind === "room" ? channelReadKey("room") : kind === "announce" ? channelReadKey("news") : readKey(threadUid);
+  const read = readStamp(key);
   if (ts <= read || (!liveUpdate && ts < BOOT)) return;
 
   if (kind === "room" && !mentionsMe(m)) return;
@@ -15252,9 +15341,9 @@ function maybeNotify(m, kind, threadUid, liveUpdate = false) {
 
   const body = imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text));
   if (kind === "announce") {
-    notify("New announcement", body, "announce", () => openNotifiedChannel("announce",m.key), "Announcement", "news");
+    notify("New announcement", body, "announce:" + m.key, () => openNotifiedChannel("announce",m.key), "Announcement", "news");
   } else if (kind === "room") {
-    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.uid, () => openNotifiedChannel("room",m.key), "Mention", "mention");
+    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.key, () => openNotifiedChannel("room",m.key), "Mention", "mention");
   } else {
     const group = isGroupId(threadUid);
     const title = group ? (state.groups[threadUid]?.name || "Group chat") : (m.name || nameFor(m.uid));
@@ -15422,14 +15511,14 @@ function paintReceiptSwitch() {
 
 function markRoomRead() {
   if (!lastRoomMsgs || !lastRoomMsgs.length) return;
-  bumpRead(ROOM_READ_KEY, lastRoomMsgs[lastRoomMsgs.length - 1].ts || 0);
-  AppNotifications.markChatRead("yc:"+state.uid+":mention:");
+  bumpRead(channelReadKey("room"), lastRoomMsgs[lastRoomMsgs.length - 1].ts || 0);
+  AppNotifications.markChatRead("yc:"+state.uid+":mention:", true);
   recountUnread();
 }
 function markNewsRead() {
   if (!lastNewsMsgs || !lastNewsMsgs.length) return;
-  bumpRead(NEWS_READ_KEY, lastNewsMsgs[lastNewsMsgs.length - 1].ts || 0);
-  AppNotifications.markChatRead("yc:"+state.uid+":announce");
+  bumpRead(channelReadKey("news"), lastNewsMsgs[lastNewsMsgs.length - 1].ts || 0);
+  AppNotifications.markChatRead("yc:"+state.uid+":announce:", true);
   recountUnread();
 }
 function markThreadRead(uid, ts) {
@@ -15441,21 +15530,18 @@ function markThreadRead(uid, ts) {
     ? (lastThreadMsgs[lastThreadMsgs.length - 1].ts || 0)
     : 0;
   const stamp = ts != null ? ts : Math.max(onScreen, (t && t.lastTs) || 0);
-  bumpRead(readKey(uid), stamp);
-  publishRead(uid, readStamp(readKey(uid)));
+  if (bumpRead(readKey(uid), stamp)) publishRead(uid, stamp);
   AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid);
   recountUnread();
 }
-/* Called whenever visibility changes — catches "panel was open on a thread but
-   the tab was in the background". */
 function markAllRead() {
   if (!sessionStarted) return;
   for (const [uid,t] of Object.entries(allThreads())) {
-    bumpRead(readKey(uid),Number(t.lastTs)||0);
-    publishRead(uid,readStamp(readKey(uid)));
+    if (bumpRead(readKey(uid), t.lastTs)) publishRead(uid, t.lastTs);
   }
-  markRoomRead(); markNewsRead();
-  AppNotifications.markChatRead("yc:"+state.uid+":");
+  if (lastRoomMsgs?.length) bumpRead(channelReadKey("room"), lastRoomMsgs.at(-1).ts);
+  if (lastNewsMsgs?.length) bumpRead(channelReadKey("news"), lastNewsMsgs.at(-1).ts);
+  AppNotifications.markChatRead("yc:"+state.uid+":", true);
   recountUnread(); renderThreads();
 }
 function markVisibleRead() {
@@ -15472,20 +15558,24 @@ function markVisibleRead() {
 const titleUnreadThreads = new Map();
 let titleUnreadLoading = 0;
 let titleUnreadRoomNews = 0;
+function baseTitle() {
+  try { return localStorage.getItem("youtifiy_title") || BASE_TITLE; }
+  catch { return BASE_TITLE; }
+}
 function paintUnreadTitle() {
   let total = titleUnreadRoomNews;
   for (const entry of titleUnreadThreads.values()) total += entry.count;
-  let base;
-  try { base = localStorage.getItem("youtifiy_title") || BASE_TITLE; }
-  catch { base = BASE_TITLE; }
+  const base = baseTitle();
   const title = total ? "(" + total + ") " + base : base;
   if (document.title !== title) document.title = title;
 }
+function stopUnreadThread(entry) {
+  entry.active = false;
+  entry.off?.();
+  entry.offReceipt?.();
+}
 function clearTitleUnread() {
-  for (const entry of titleUnreadThreads.values()) {
-    entry.active = false;
-    try { entry.off?.(); } catch {}
-  }
+  for (const entry of titleUnreadThreads.values()) stopUnreadThread(entry);
   titleUnreadThreads.clear();
   titleUnreadRoomNews = 0;
   paintUnreadTitle();
@@ -15502,16 +15592,20 @@ async function loadTitleUnreadThread(entry) {
   const {ref,query,orderByKey,limitToLast,endBefore,startAt,get,onValue} = dbfns;
   const tid=threadId(entry.owner,entry.other);
   const source = ref(db,msgsPath(tid));
-  // Honour a read receipt published from another device when available.
-  try {
-    const receipt=Number((await get(ref(db,readsPath(tid)+"/"+entry.owner))).val())||0;
-    if (!entry.active) return;
-    if (receipt>entry.read) {
-      bumpRead(readKey(entry.other),receipt);
-      recountUnread();
-      return;
+  // Watch our own receipt until the thread is read. A read on another
+  // device can arrive long after the first page of messages.
+  const offReceipt = onValue(ref(db, readsPath(tid) + "/" + entry.owner), snap => {
+    const receipt = Number(snap.val());
+    if (!entry.active || !Number.isFinite(receipt) || receipt <= entry.read) return;
+    bumpRead(readKey(entry.other), receipt);
+    if (receipt >= allThreads()[entry.other]?.lastTs) {
+      AppNotifications.markChatRead("yc:"+entry.owner+":thread:"+entry.other);
     }
-  } catch {}
+    recountUnread();
+    renderThreads();
+  }, err => { if (entry.active) console.debug("[chat] receipt unavailable",err?.code); });
+  if (!entry.active) { offReceipt(); return; }
+  entry.offReceipt = offReceipt;
   let before = null, boundary = null, count = 0;
   // A push-key page is already indexed by Firebase. Do not add an unindexed
   // timestamp query that downloads the entire chat, including old images.
@@ -15538,7 +15632,9 @@ async function loadTitleUnreadThread(entry) {
   paintUnreadTitle();
   // Keep the newest unread pages live. This also corrects edits/deletions,
   // without reading older messages or adding a listener to read threads.
-  const live = boundary == null ? query(source,orderByKey()) : query(source,orderByKey(),startAt(boundary));
+  const live = boundary == null
+    ? query(source, orderByKey())
+    : query(source, orderByKey(), startAt(boundary));
   entry.off = onValue(live,snap => {
     if (!entry.active) return;
     entry.count = countUnreadSnapshot(snap,entry.owner,entry.read);
@@ -15553,7 +15649,11 @@ function pumpTitleUnread() {
     entry.started = true;
     titleUnreadLoading++;
     loadTitleUnreadThread(entry).catch(err => {
-      if (entry.active) console.debug("[chat] unread title count unavailable",err?.code);
+      if (!entry.active) return;
+      console.debug("[chat] unread title count unavailable",err?.code);
+      // Allow the next index update or focus event to retry a failed fetch.
+      stopUnreadThread(entry);
+      titleUnreadThreads.delete(entry.other);
     }).finally(() => { titleUnreadLoading--; pumpTitleUnread(); });
   }
 }
@@ -15563,12 +15663,11 @@ function updateTitleUnread(threads, roomNews) {
   const wanted = new Map();
   for (const [other,t] of Object.entries(threads)) {
     const read = readStamp(readKey(other));
-    if ((Number(t.lastTs) || 0) > read) wanted.set(other,read);
+    if (Number(t.lastTs) > read) wanted.set(other, read);
   }
   for (const [other,entry] of titleUnreadThreads) {
     if (wanted.get(other) === entry.read && entry.owner === state.uid) continue;
-    entry.active = false;
-    try { entry.off?.(); } catch {}
+    stopUnreadThread(entry);
     titleUnreadThreads.delete(other);
   }
   for (const [other,read] of wanted) {
@@ -15587,7 +15686,7 @@ function recountUnread() {
 
   let room = 0;
   if (lastRoomMsgs && lastRoomMsgs.length) {
-    const read = readStamp(ROOM_READ_KEY);
+    const read = readStamp(channelReadKey("room"));
     // the room is busy by design — only an actual @mention is worth a badge
     room = lastRoomMsgs.filter((m) =>
       !m.system && m.uid !== state.uid && (m.ts || 0) > read && mentionsMe(m)
@@ -15596,9 +15695,9 @@ function recountUnread() {
 
   let news = 0;
   if (lastNewsMsgs && lastNewsMsgs.length) {
-    const read = readStamp(NEWS_READ_KEY);
+    const read = readStamp(channelReadKey("news"));
     const since = Date.now() - NEWS_UNREAD_WINDOW;
-    news = lastNewsMsgs.filter((m) => (m.ts || 0) > read && (m.ts || 0) > since).length;
+    news = lastNewsMsgs.filter((m) => m.uid !== state.uid && (m.ts || 0) > read && (m.ts || 0) > since).length;
   }
 
   state.unreadDms = dms;
@@ -17376,7 +17475,7 @@ function groupEntries() {
     const l = g.last || {};
     out[gid] = {
       uid: gid, name: g.name, group: true,
-      lastText: l.text || "", lastTs: l.ts || g.ts || 0,
+      lastText: l.text || "", lastTs: l.ts || 0,
       lastFrom: l.from || null, lastName: l.name || ""
     };
   });
@@ -17441,6 +17540,7 @@ function groupGone(gid) {
   const wasOpen = state.openThread && state.openThread.uid === gid;
   const wasInfo = state.view === "group" && groupUi.gid === gid;
   delete state.groups[gid];
+  readMemory.delete(readKey(gid));
   try { localStorage.removeItem(readKey(gid)); } catch (e) {}
   cacheDelete(gid);
   try { dbfns.remove(dbfns.ref(db, `${ROOT}/userGroups/${state.uid}/${gid}`)).catch(() => {}); } catch (e) {}
@@ -17780,8 +17880,8 @@ function showView(v) {
   if (state.openThread?.name === "System") {inp.disabled = true; comp.style.display = "none";} else {inp.disabled = false; comp.style.display = (v === "room" || v === "thread") ? "flex" : "none";}
 
   renderVisibleChat();
-  if (v === "room")   { markRoomRead(); scrollToBottom($("ycRoomScroll")); }
-  if (v === "announce") { markNewsRead(); scrollToBottom($("ycNewsScroll"));  }
+  if (v === "room" && canSee(v)) { markRoomRead(); scrollToBottom($("ycRoomScroll")); }
+  if (v === "announce" && canSee(v)) { markNewsRead(); scrollToBottom($("ycNewsScroll"));  }
   // typing is scoped to whichever conversation you're looking at
   if (v === "room" || v === "thread") {
     const scope = v === "room" ? "room" : (state.openThread && threadId(state.uid, state.openThread.uid));
@@ -19855,18 +19955,24 @@ function refreshVisible() {
   markVisibleRead();
 }
 
-function open() {
+function open(navigate) {
   $("ycWorkspace").hidden = classicChat;
   $("ycPanel").inert = false;
   $("ycPanel").classList.add("open");
   $("ycNavButton")?.setAttribute("aria-expanded", "true");
   document.body.classList.add("yc-chat-open");
+  // Select the alert destination before refreshVisible (including fullscreen
+  // teardown) can acknowledge the conversation that was open behind it.
+  if (typeof navigate === "function") navigate();
   if (document.body.classList.contains("full-lyrics-open")) closeFullLyricsPlayer();
   if (!chatLoaded) setLoading(true, state.name ? "loading chat…" : "connecting…");
   if (!state.authUid && !configLooksFake()) showGate(defaultGateMode());
-  refreshVisible();
-  const messages = state.view === "thread" ? $("ycThreadScroll") : $("ycRoomScroll");
-  scrollToBottom(messages);
+  if (typeof navigate === "function") sizeMobileChat();
+  else {
+    refreshVisible();
+    const box = {thread:"ycThreadScroll", room:"ycRoomScroll", announce:"ycNewsScroll"}[state.view];
+    if (box) scrollToBottom($(box));
+  }
   if (wideChat.matches && state.name && $("ycComposer").style.display !== "none") {
     $("ycInput").focus({ preventScroll: true });
   } else {
@@ -20181,7 +20287,7 @@ window.YoutifyChat = {
   dmFromProfile,
   toggleShareStats,
   toggleReceipts,
-  toggleNotifs, markAllRead,
+  toggleNotifs, markAllRead, baseTitle, paintUnreadTitle,
   startJam, endJam, joinJam, leaveJam,
   get jam() { return jam; },
   publishStats,

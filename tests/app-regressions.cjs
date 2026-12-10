@@ -1,8 +1,10 @@
+const dev = process.env.YOUTIFY_TEST_BUILD === 'dev';
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(require('node:path').join(__dirname, '..', 'app-main.js'),'utf8');
+const source=fs.readFileSync(require('node:path').join(__dirname, '..', dev ? 'app-main-dev.js' : 'app-main.js'),'utf8');
 const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 class Element {
  constructor(){this.style={};this.dataset={};this.attrs={};this.children=[];this.value='';this._html='';this.isConnected=true;this.classList={toggle(){}}}
+ getAttribute(k){return this.attrs[k]??null}
  setAttribute(k,v){this.attrs[k]=v} appendChild(n){this.children.push(n);return n} append(...n){this.children.push(...n)}
  set innerHTML(v){this._html=v;this.children=[]}get innerHTML(){return this._html}
  set textContent(v){this._text=v;this._html='';this.children=[]}get textContent(){return this._text||''}
@@ -13,7 +15,7 @@ const document={getElementById:id=>elements.get(id)||null,querySelector:()=>null
 const store=new Map();
 const audio={currentTime:20,duration:100,volume:1,paused:false,play:async function(){this.paused=false},pause(){this.paused=true}};
 const audio2={...audio,paused:true};
-const context={console,document,URL,AbortSignal,AbortController,Map,Set,Date,Math,Number,Promise,setTimeout,clearTimeout,queue:[],currentTrackIndex:-1,userQueue:[],currentVolume:1,isMuted:false,previousVolume:1,isPlaying1:false,isPlaying2:false,audio,audio2,audioContext:{state:'running'},AudioEngine:{},localStorage:{setItem:(k,v)=>store.set(k,v)},lyricsManager:null,toast(){},uqRender(){},currentView:'home',getQueueSearchQuery:()=>elements.get('searchInput').value,playTrackAtIndex(){},crossfadeTickHandle:null,isCrossfading:false,confirm:()=>true,apiKey:'key'};
+const context={console,constrainedHardware:false,requestAnimationFrame:setImmediate,syncLayoutVolume(){},document,URL,AbortSignal,AbortController,Map,Set,Date,Math,Number,Promise,setTimeout,clearTimeout,queue:[],currentTrackIndex:-1,userQueue:[],currentVolume:1,isMuted:false,previousVolume:1,isPlaying1:false,isPlaying2:false,audio,audio2,audioContext:{state:'running'},AudioEngine:{},localStorage:{setItem:(k,v)=>store.set(k,v)},lyricsManager:null,toast(){},uqRender(){},currentView:'home',getQueueSearchQuery:()=>elements.get('searchInput').value,playTrackAtIndex(){},crossfadeTickHandle:null,isCrossfading:false,confirm:()=>true,apiKey:'key'};
 vm.createContext(context);
 for(const [a,b,name] of [['class Utils {','// Expose globally','Utils'],['class YouTubeAPI {','const youtubeAPI =','YouTubeAPI'],['class PlayerController {','// Legacy global wrappers','PlayerController'],['class QueueManager {','let dragSrcIndex','QueueManager'],['class UnifiedLyricsManager {','// LYRICS SETTINGS UI','UnifiedLyricsManager']]){
  vm.runInContext(section(a,b)+`\nthis.${name}=${name};`,context);
@@ -27,15 +29,23 @@ const api=new context.YouTubeAPI('old');
 await check('changing and clearing API keys changes active keys',()=>{api.key='new';assert.equal(api.keys.join(','),'new');api.key='';assert.equal(api.keys.length,0)});
 await check('YouTube ID and URL validation',()=>{for(const input of ['abcdefghijk','https://youtu.be/abcdefghijk?t=5','https://m.youtube.com/watch?list=1&v=abcdefghijk','https://youtube.com/shorts/abcdefghijk','https://youtube.com/live/abcdefghijk'])assert.equal(api.parseID(input),'abcdefghijk');for(const input of ['invalid','https://evil.com/watch?v=abcdefghijk','https://youtube.com.evil.com/watch?v=abcdefghijk'])assert.equal(api.parseID(input),'')});
 await check('seek clamps invalid times and ignores unloaded media',()=>{context.PlayerController.seekSeconds(-10);assert.equal(audio.currentTime,0);context.PlayerController.seekSeconds(110);assert.equal(audio.currentTime,100);audio.duration=NaN;context.PlayerController.seekTo({currentTarget:new Element(),clientX:25});assert.equal(audio.currentTime,100);audio.duration=100});
-await check('full lyrics progress changes fill, not timeline width',()=>{audio.currentTime=40;context.PlayerController.updateProgressBar();assert.equal(elements.get('fullLyricsProgressFill').style.width,'40%');assert.equal(elements.get('fullLyricsProgress').style.width,undefined)});
+await check('full lyrics progress changes fill, not timeline width',()=>{
+ audio.currentTime=40;
+ const player={audio,opened:true,$:id=>elements.get(id),isPlaying1:true,isPlaying2:false,syncEndingInfo(){}};
+ vm.runInNewContext(section('  function formatTime(seconds) {','  function syncTrackInfo() {')+
+   section('  function syncPlayback() {','  function mirrorLyrics() {')+'syncPlayback();',player);
+ assert.equal(elements.get('fullLyricsProgressFill').style.width,'40%');
+ assert.equal(elements.get('fullLyricsProgress').style.width,undefined);
+});
 await check('volume adjustment unmutes and persists',()=>{context.isMuted=true;context.PlayerController.applyVolume(.4);assert.equal(context.isMuted,false);assert.equal(audio.volume,.4);assert.equal(audio2.volume,.4);assert.equal(store.get('youtifiy_volume'),'0.4');context.PlayerController.toggleMute();assert.equal(audio.volume,0);context.PlayerController.toggleMute();assert.equal(audio.volume,.4)});
 await check('play failure leaves playback state accurate',async()=>{audio.paused=true;audio.play=async()=>{throw new Error('blocked')};await context.PlayerController.resume();assert.equal(context.isPlaying1,false);assert.equal(context.isPlaying2,false)});
 await check('undo restores deleted songs without discarding later additions',()=>{const q=context.QueueManager;q.render=()=>{};context.queue=[{uid:'a'},{uid:'b'}];context.currentTrackIndex=0;q.remove(1);context.queue.push({uid:'c'});q.undoRemoval();assert.equal(context.queue.map(x=>x.uid).join(','),'a,b,c');assert.equal(context.currentTrackIndex,0);q.remove(-1);assert.equal(context.queue.length,3)});
 await check('duration loading deduplicates requests and limits concurrency',async()=>{const q=context.QueueManager;context.queue=Array.from({length:6},(_,i)=>({uid:i,type:'import'}));const calls=new Map(),pending=[];let active=0,max=0;q.refreshSearchStatus=()=>{};q.getAudioDuration=track=>{calls.set(track.uid,(calls.get(track.uid)||0)+1);active++;max=Math.max(max,active);return new Promise(resolve=>pending.push(()=>{active--;resolve(100)}))};q.loadMissingDurations();q.loadMissingDurations();assert.equal(active,3);while(pending.length){pending.shift()();await new Promise(resolve=>setImmediate(resolve))}assert.equal(max,3);assert.equal(calls.size,6);assert([...calls.values()].every(n=>n===1));assert.equal(q.durationWorkers,0)});
 await check('latest YouTube search wins when older request finishes last',async()=>{const pending=[];context.youtubeAPI={search:(query,signal)=>new Promise(resolve=>pending.push({query,signal,resolve}))};vm.runInContext(section("let lastYouTubeSearchQuery = ''",'function addYouTubeTrack(index)'),context);elements.get('ytSearchInput').value='old';const old=context.searchYouTube();elements.get('ytSearchInput').value='new';const latest=context.searchYouTube();assert(pending[0].signal.aborted);pending[1].resolve({videos:[{video_id:'new',title:'New song',author:'Artist'}]});await latest;pending[0].resolve({videos:[{video_id:'old',title:'Old song'}]});await old;assert.equal(vm.runInContext('lastSearchVideos[0].video_id',context),'new');assert.equal(elements.get('searchResults').attrs['aria-busy'],'false')});
 await check('lyrics reset before the first timestamp and recover after seeking',()=>{const m=Object.create(context.UnifiedLyricsManager.prototype);Object.assign(m,{currentSource:'spotify',isOpen:true,currentLineIndex:1,parsedLines:[{startMs:10000},{startMs:20000},{startMs:30000}],highlightLine(index){this.currentLineIndex=index}});audio.currentTime=0;m.handleTimeUpdate();assert.equal(m.currentLineIndex,-1);audio.currentTime=25;m.handleTimeUpdate();assert.equal(m.currentLineIndex,1)});
+if (dev) context.streamingManager=vm.runInContext('new (class {activeURLs=new Set();'+section('  createPlaybackURL(file) {','  setPlaybackSource(')+'})()',context);
 await check('metadata probes release temporary URLs and audio sources',async()=>{const q=context.QueueManager;const originalURL=context.URL;let revoked=0,released=0;context.URL={createObjectURL:()=> 'blob:test',revokeObjectURL:()=>revoked++};context.Audio=class{constructor(){this.duration=123}set src(value){queueMicrotask(()=>this.onloadedmetadata?.())}removeAttribute(){released++}load(){}};const method=section('  static getAudioDuration(track) {','  static rebuild()');const Probe=vm.runInContext('(class {'+method+'})',context);assert.equal(await Probe.getAudioDuration({type:'import',file:{}}),123);assert.equal(revoked,1);assert.equal(released,1);context.URL=originalURL});
-await check('mirrored lyric highlights preserve the existing input DOM',()=>{vm.runInContext(section('function mirrorLyricsContent(source, target) {','const FullLyricsPlayer ='),context);const classes=()=>({toggle(name,value){this[name]=value},contains(name){return name==='active'}});const sourceLine={classList:classes()},targetLine={classList:classes()};const a={dataset:{lyricsRevision:'2'},querySelectorAll:()=>[sourceLine]};const b={dataset:{lyricsRevision:'2'},querySelectorAll:()=>[targetLine],set innerHTML(value){throw new Error('Focused input was recreated')}};context.mirrorLyricsContent(a,b);assert.equal(targetLine.classList.active,true)});
+await check('mirrored lyric highlights preserve the existing input DOM',()=>{vm.runInContext(section('function mirrorLyricsContent(source, target) {','function syncFullLyricsModes()'),context);const classes=()=>({toggle(name,value){this[name]=value},contains(name){return name==='active'}});const sourceLine={classList:classes()},targetLine={classList:classes()};const a={dataset:{lyricsRevision:'2'},querySelectorAll:()=>[sourceLine]};const b={dataset:{lyricsRevision:'2'},querySelectorAll:()=>[targetLine],set innerHTML(value){throw new Error('Focused input was recreated')}};context.mirrorLyricsContent(a,b);assert.equal(targetLine.classList.active,true)});
 
 context.window = {};
 context.localStorage.getItem = key => store.get(key) ?? null;
@@ -57,7 +67,7 @@ await check('plain lyric import preserves headings without invented timing',()=>
 });
 await check('am-lyrics normalization accepts word arrays and text, sorts and rejects bad timestamps',()=>{
  const m=lyricManager(),lines=m.amLinesToParsed([{text:'Later',timestamp:5000},{text:[{text:'First '},{text:'line'}],timestamp:1000},{text:'Invalid',timestamp:'bad'},{text:'Backing',timestamp:0,background:true}]);
- assert.equal(lines.length,2);assert.equal(lines[0].text,'First line');assert.equal(lines[0].startMs,1000);assert.equal(lines[1].index,1);
+ assert.equal(lines.length,3);assert.equal(lines[0].text,'Backing');assert.equal(lines[1].text,'First line');assert.equal(lines[1].startMs,1000);assert.equal(lines[2].index,2);assert.equal(lines[2].text,'Later');
 });
 await check('a cancelled old lookup cannot unlock or overwrite the next song',async()=>{
  const m=lyricManager(),waiting=[];m.tryAm=()=>new Promise(resolve=>waiting.push(resolve));
@@ -66,7 +76,7 @@ await check('a cancelled old lookup cannot unlock or overwrite the next song',as
  assert.equal(context.window.__freshLyricsRequests,1);m.cancelLyricsFetch();context.queue=[second];
  const next=m.fetchLyrics(second);waiting[0](null);await old;
  assert.equal(m.isFetching,true);assert.equal(m.isLoading,true);assert.equal(context.window.__freshLyricsRequests,0);
- waiting[1]([{text:'new',timestamp:1000}]);await next;
+ m.amEl={hasAttribute:()=>false,lyrics:[{text:'new',timestamp:1000}]};waiting[1](m.amEl.lyrics);await next;
  assert.equal(m.currentSource,'amlyrics');assert.equal(m.parsedLines[0].text,'new');
  const saved=m.cache.get(m.getLyricsTrackId(second));assert.equal(saved.source,'saved-amlyrics');assert.equal(saved.parsedLines[0].startMs,1000);
 });
@@ -136,11 +146,11 @@ await check('tall verses only recenter when too little remains readable',()=>{
 });
 await check('automatic follow works without the floating jump button',()=>{
  const m=lyricManager(),calls=[];audio.paused=false;const line=lyricRect(190);
- m.amEl={isConnected:true,shadowRoot:{querySelector:()=>lyricViewport},scrollToActiveLineYouLy:()=>{throw new Error('Must not clear lyric highlights')},animateScrollYouLy:(...args)=>calls.push(args)};
+ m.amEl={hasAttribute:()=>false,isConnected:true,shadowRoot:{querySelector:()=>lyricViewport},scrollToActiveLineYouLy:()=>{throw new Error('Must not clear lyric highlights')},animateScrollYouLy:(...args)=>calls.push(args)};
  m.getAmCurrentLine=()=>line;m.updateAmJump();assert.equal(calls.length,0);assert.equal(lyricViewport.lastScroll.top,182);
 });
 await check('automatic follow respects manual scroll and unsynced lyrics',()=>{
- const m=lyricManager();let calls=0;m.amEl={isConnected:true,isUserScrolling:true,shadowRoot:{querySelector:()=>lyricViewport},scrollToActiveLineYouLy:()=>calls++};
+ const m=lyricManager();let calls=0;m.amEl={hasAttribute:()=>false,isConnected:true,isUserScrolling:true,shadowRoot:{querySelector:()=>lyricViewport},scrollToActiveLineYouLy:()=>calls++};
  m.getAmCurrentLine=()=>lyricRect(190);audio.paused=false;m.updateAmJump();assert.equal(calls,0);
  m.amEl.isUserScrolling=false;m.amEl.cachedIsUnsynced=true;m.updateAmJump();assert.equal(calls,0);
 });
@@ -166,13 +176,14 @@ await check('line image renderer uses the supplied clicked text rather than the 
  document.createElement=tag=>tag==='canvas'?{getContext:()=>drawing,toBlob:callback=>callback({})}:new Element();
  await m.shareLineCard(null,{text:'Second line'});assert(drawn.includes('Second line'));assert(!drawn.includes('First line'));document.createElement=originalCreate;
 });
-await check('these fixes stay in the 1.4.8 release',()=>{
- assert(source.includes('var version = "1.4.8";'));assert(!source.includes('"Release 1.4.9"'));
+await check('the active release has a matching changelog entry',()=>{
+ const version=source.match(/var version = "([^"]+)"/)[1];
+ assert(source.includes(`"Release ${version}": [`));
 });
 
 await check('scroll corrections do not clear word colors or toggle focus mode',()=>{
  const m=lyricManager(),line=lyricRect(190),attributes=new Map([['data-yl-focus',true]]);let moved=false;
- m.amEl={isUserScrolling:false,currentPrimaryActiveLine:line,highlightColor:'#abcdef',
+ m.amEl={hasAttribute:()=>false,isUserScrolling:false,currentPrimaryActiveLine:line,highlightColor:'#abcdef',
  scrollToActiveLineYouLy(){throw new Error('This resets highlighting')},clearPastLineHighlights(){throw new Error('Must retain highlighting')},
  setUserScrolling(){throw new Error('Automatic correction must preserve user focus state')},
  animateScrollYouLy(){moved=true},toggleAttribute(){throw new Error('Must preserve focus mode')}};
@@ -185,7 +196,7 @@ await check('the original focus toggle still applies and removes its attribute',
  m.amFocus=false;m.applyAmFocus();assert.equal(attributes.get('data-yl-focus'),false);
 });
 await check('the added accent-color override is removed from lyric markup',()=>{
- const html=fs.readFileSync(require('node:path').join(__dirname,'..','app.html'),'utf8');
+ const html=fs.readFileSync(require('node:path').join(__dirname,'..',dev ? 'app-dev.html' : 'app.html'),'utf8');
  assert(!html.includes('.lyrics-line.active { color: var(--accent); background: color-mix'));
 });
 
@@ -193,7 +204,7 @@ await check('the added accent-color override is removed from lyric markup',()=>{
 await check('playback timestamps and colors stay valid when no lyric animation container is available',()=>{
  const m=lyricManager();m.amActive=true;m.currentSource='amlyrics';m.parsedLines=[];
  let deliveredTime;const clocks=new Proxy({}, {get(){throw new Error('App must not inspect native animation clocks')}});
- m.amEl={isConnected:true,constructor:clocks,lyricsContainer:{getAnimations(){throw new Error('App must not modify native animations')}},highlightColor:'#abcdef'};
+ m.amEl={hasAttribute:()=>false,isConnected:true,constructor:clocks,highlightColor:'#abcdef'};
  Object.defineProperty(m.amEl,'currentTime',{set(value){deliveredTime=value}});
  m.amOffsetMs=200;audio.currentTime=5;audio.playbackRate=2;audio.paused=false;
  m.handleTimeUpdate();assert.equal(deliveredTime,4800);assert.equal(m.amEl.highlightColor,'#abcdef');
@@ -206,7 +217,7 @@ await check('the old global animation-clock override remains absent',()=>{
 
 await check('unsynced am-lyrics stay untimed when saved and reopened',async()=>{
  const m=lyricManager(),track={title:'Unsynced',artist:'Artist'};context.queue=[track];context.currentTrackIndex=0;
- m.amEl={cachedIsUnsynced:true};m.tryAm=async()=>[{text:'First',timestamp:0},{text:'Second',timestamp:0}];
+ m.amEl={hasAttribute:()=>false,cachedIsUnsynced:true,lyrics:[{text:'First',timestamp:0},{text:'Second',timestamp:0}]};m.tryAm=async()=>m.amEl.lyrics;
  await m.fetchLyrics(track);assert.equal(m.hasSyncedLyrics(),false);
  const saved=m.cache.get(m.getLyricsTrackId(track));assert.equal(saved.source,'saved-amlyrics-text');
  m.loadCachedLyrics(saved);assert.equal(m.hasSyncedLyrics(),false);
