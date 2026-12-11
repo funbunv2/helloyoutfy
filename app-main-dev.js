@@ -18271,8 +18271,14 @@ const EMOJI_CATS = [
 ];
 const emojiState = {
   built: false, by: {}, all: [], view: [], pool: [],
-  cat: "recent", onPick: null
+  cat: "recent", onPick: null, active: -1, columns: 1
 };
+
+function revealPickerRow(scroller, top, height) {
+  const { scrollTop, clientHeight } = scroller;
+  if (top < scrollTop || height >= clientHeight) scroller.scrollTop = top;
+  else if (top + height > scrollTop + clientHeight) scroller.scrollTop = top + height - clientHeight;
+}
 
 function emojiRecents() {
   try { return JSON.parse(localStorage.getItem("yc_emoji_recent") || "[]").slice(0, 32); }
@@ -18363,6 +18369,9 @@ function emojiSetView() {
   } else {
     emojiState.view = emojiState.by[emojiState.cat] || [];
   }
+  emojiState.active = -1;
+  const preview = $("ycEmojiActiveName");
+  if (preview) preview.textContent = "";
   const sc = $("ycEmojiScroll"); if (sc) sc.scrollTop = 0;
   paintEmojiCats(Boolean(q));
   const label = $("ycEmojiLabel");
@@ -18406,16 +18415,19 @@ function renderEmojiGrid() {
   if (!box || !width) return;
 
   const cols = Math.max(1, Math.floor(width / EMOJI_CELL));
+  emojiState.columns = cols;
   const colWidth = width / cols;
   const n = emojiState.view.length;
   const rows = Math.ceil(n / cols);
   layer.style.height = (rows * EMOJI_CELL) + "px";
+  layer.tabIndex = n ? 0 : -1;
 
   // only the rows in view (plus a little overscan) ever become DOM
   const first = Math.max(0, Math.floor(box.scrollTop / EMOJI_CELL) - 2);
   const last  = Math.min(rows - 1, Math.ceil((box.scrollTop + box.clientHeight) / EMOJI_CELL) + 2);
 
   let i = 0;
+  let activeId = "";
   for (let r = first; r <= last; r++) {
     for (let c = 0; c < cols; c++) {
       const idx = r * cols + c;
@@ -18425,20 +18437,52 @@ function renderEmojiGrid() {
         b = document.createElement("button");
         b.className = "yc-emoji-cell";
         b.type = "button";
+        b.tabIndex = -1;
+        b.setAttribute("role", "option");
         emojiState.pool.push(b);
         layer.appendChild(b);
       }
       const item = emojiState.view[idx];
       b.style.display = "";
+      b.id = `ycEmojiOption${idx}`;
       const x = Math.round((c + .5) * colWidth - EMOJI_CELL / 2);
       b.style.transform = `translate(${x}px, ${r * EMOJI_CELL}px)`;
       setEmoji(b, item.c);
       b.title = item.n;
       b.setAttribute("aria-label", item.n);
+      const active = idx === emojiState.active;
+      b.setAttribute("aria-selected", String(active));
+      if (active) activeId = b.id;
       i++;
     }
   }
-  for (; i < emojiState.pool.length; i++) emojiState.pool[i].style.display = "none";
+  for (; i < emojiState.pool.length; i++) {
+    const b = emojiState.pool[i];
+    b.style.display = "none";
+    b.removeAttribute("id");
+  }
+  if (activeId) layer.setAttribute("aria-activedescendant", activeId);
+  else layer.removeAttribute("aria-activedescendant");
+}
+
+function highlightEmoji(index) {
+  const box = $("ycEmojiScroll");
+  const item = emojiState.view[index];
+  if (!box || !item) return;
+  emojiState.active = index;
+  const top = Math.floor(index / emojiState.columns) * EMOJI_CELL;
+  revealPickerRow(box, top, EMOJI_CELL);
+  const preview = $("ycEmojiActiveName");
+  if (preview) preview.textContent = item.n;
+  renderEmojiGrid();
+}
+
+function pickEmoji(ch) {
+  if (!ch) return;
+  rememberEmoji(ch);
+  const fn = emojiState.onPick || insertEmojiIntoComposer;
+  closeEmoji();
+  try { fn(ch); } catch (err) { console.error("[chat] emoji pick failed", err); }
 }
 
 function insertEmojiIntoComposer(ch) {
@@ -18457,13 +18501,16 @@ function openEmoji(onPick) {
   emojiState.onPick = onPick || insertEmojiIntoComposer;
   const pop = $("ycEmojiPop");
   if (!pop) return;
+  closeMentionPop();
   const si = $("ycEmojiSearch");
   if (si) si.value = "";
   if (emojiState.cat === "recent" && !emojiRecents().length) emojiState.cat = "smileys";
   pop.classList.add("open");
   $("ycEmojiBtn")?.setAttribute("aria-expanded", "true");
   emojiSetView();
-  if (si) setTimeout(() => si.focus(), 30);
+  if (si) setTimeout(() => {
+    if (pop.classList.contains("open") && !pop.contains(document.activeElement)) si.focus({ preventScroll: true });
+  }, 30);
 }
 function closeEmoji() {
   const pop = $("ycEmojiPop");
@@ -18565,6 +18612,22 @@ function openReactPicker(m, anchor) {
 /* ---------- @ mentions / "/" commands (same popup, same keys) ---------- */
 const mention = { open: false, mode: "user", start: -1, items: [], sel: 0 };
 
+function moveMentionSelection(delta) {
+  const previous = mention.sel;
+  const count = mention.items.length;
+  mention.sel = (previous + delta + count) % count;
+  if (mention.mode !== "emoji") {
+    updateMentionPop();
+    return;
+  }
+  const pop = $("ycMentionPop");
+  const row = pop?.children[mention.sel];
+  if (!row) return;
+  pop.children[previous]?.classList.remove("sel");
+  row.classList.add("sel");
+  revealPickerRow(pop, row.offsetTop, row.offsetHeight);
+}
+
 function closeMentionPop() {
   // Normal typing has no open suggestion popup. Avoid touching the DOM.
   if (!mention.open) return;
@@ -18645,7 +18708,7 @@ function updateMentionPop() {
         mention.mode = "emoji";
         mention.start = colon;
         mention.items = items;
-        if (mention.sel >= items.length) mention.sel = 0;
+        mention.sel = 0;
         pop.innerHTML = "";
         items.forEach((c, i) => {
           const row = document.createElement("div");
@@ -18662,6 +18725,7 @@ function updateMentionPop() {
           pop.appendChild(row);
         });
         pop.classList.add("open", "yc-shortcode-pop");
+        pop.scrollTop = 0;
         return;
       }
     }
@@ -20354,12 +20418,18 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     inp.addEventListener("blur", () => stopTyping());
     inp.addEventListener("click", updateMentionPop);
-    inp.addEventListener("blur", () => setTimeout(closeMentionPop, 120));
+    inp.addEventListener("blur", () => setTimeout(() => {
+      if (document.activeElement !== inp) closeMentionPop();
+    }, 120));
 
     inp.addEventListener("keydown", (e) => {
       if (mention.open) {
-        if (e.key === "ArrowDown") { e.preventDefault(); mention.sel = (mention.sel + 1) % mention.items.length; updateMentionPop(); e.stopPropagation(); return; }
-        if (e.key === "ArrowUp")   { e.preventDefault(); mention.sel = (mention.sel - 1 + mention.items.length) % mention.items.length; updateMentionPop(); e.stopPropagation(); return; }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          moveMentionSelection(e.key === "ArrowDown" ? 1 : -1);
+          return;
+        }
         if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(mention.sel); e.stopPropagation(); return; }
         if (e.key === "Escape") { e.preventDefault(); closeMentionPop(); e.stopPropagation(); return; }
       }
@@ -20435,21 +20505,61 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   const eLayer = $("ycEmojiLayer");
-  if (eLayer) eLayer.addEventListener("click", (e) => {
-    const b = e.target.closest(".yc-emoji-cell");
-    if (!b || !b.dataset.ch) return;
-    e.stopPropagation();
-    const ch = b.dataset.ch;
-    rememberEmoji(ch);
-    const fn = emojiState.onPick || insertEmojiIntoComposer;
-    closeEmoji();
-    try { fn(ch); } catch (err) { console.error("[chat] emoji pick failed", err); }
-  });
+  if (eLayer && eScroll) {
+    eLayer.addEventListener("click", (e) => {
+      const b = e.target.closest(".yc-emoji-cell");
+      if (!b) return;
+      e.stopPropagation();
+      pickEmoji(b.dataset.ch);
+    });
+    eLayer.addEventListener("focus", () => {
+      const { active, columns } = emojiState;
+      if (active < 0) highlightEmoji(Math.floor(eScroll.scrollTop / EMOJI_CELL) * columns);
+    });
+    eLayer.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") return;
+      e.stopPropagation();
+      const { active, columns, view } = emojiState;
+      if (active < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+
+      const last = view.length - 1;
+      const rowStart = active - active % columns;
+      const rowEnd = Math.min(rowStart + columns - 1, last);
+      let next = active;
+      switch (e.key) {
+        case "ArrowLeft": next = Math.max(rowStart, active - 1); break;
+        case "ArrowRight": next = Math.min(rowEnd, active + 1); break;
+        case "ArrowUp": if (rowStart > 0) next = active - columns; break;
+        case "ArrowDown": if (rowEnd < last) next = Math.min(last, active + columns); break;
+        case "Home": next = 0; break;
+        case "End": next = last; break;
+        case "Enter":
+        case " ":
+          e.preventDefault();
+          pickEmoji(view[active]?.c);
+          return;
+        default: return;
+      }
+      e.preventDefault();
+      if (next !== active) highlightEmoji(next);
+    });
+  }
 
   const eSearch = $("ycEmojiSearch");
   if (eSearch) eSearch.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") e.stopPropagation();
+    if (!e.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        (e.key === "ArrowDown" || e.key === "ArrowUp") && emojiState.view.length && eLayer) {
+      e.preventDefault();
+      eLayer.focus({ preventScroll: true });
+    }
+  });
+  $("ycEmojiPop")?.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
     e.stopPropagation();
-    if (e.key === "Escape") { e.preventDefault(); closeEmoji(); const i = $("ycInput"); if (i) i.focus(); }
+    closeEmoji();
+    $("ycInput")?.focus({ preventScroll: true });
   });
   if (eSearch) eSearch.addEventListener("input", () => emojiSetView());
 

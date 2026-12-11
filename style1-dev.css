@@ -6789,11 +6789,22 @@ body.effects-open .player-right .effects-toggle-btn {
   outline-offset: -2px;
 }
 .yc-emoji-label {
+  display: flex;
+  justify-content: space-between;
   flex: none;
+  gap: 8px;
   padding: 7px 12px 4px;
   color: var(--layout-muted, var(--text-muted));
   font-size: .75rem;
   font-weight: 600;
+}
+.yc-emoji-label > :first-child { flex: none; }
+.yc-emoji-active-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--layout-ink, var(--text-primary));
 }
 .yc-emoji-scroll {
   position: relative;
@@ -6806,7 +6817,7 @@ body.effects-open .player-right .effects-toggle-btn {
   scrollbar-color: var(--layout-track, var(--border-hover)) transparent;
   scrollbar-gutter: stable;
 }
-.yc-emoji-layer { position: relative; }
+.yc-emoji-layer { position: relative; outline: none; }
 .yc-emoji-cell {
   position: absolute;
   top: 0;
@@ -6815,6 +6826,10 @@ body.effects-open .player-right .effects-toggle-btn {
   height: 34px;
   font-size: 21px;
   line-height: 1;
+}
+.yc-emoji-layer:focus .yc-emoji-cell[aria-selected="true"] {
+  border-color: var(--layout-focus, var(--accent));
+  background: var(--layout-active, var(--bg-hover));
 }
 .yc-emoji-empty {
   margin: 0;
@@ -6973,7 +6988,7 @@ body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important
   background: var(--layout-hover, var(--bg-hover));
 }
 .yc-shortcode-pop .yc-mention-opt.sel {
-  border-color: var(--layout-edge, var(--border));
+  border-color: var(--layout-focus, var(--accent));
   background: var(--layout-active, var(--bg-hover));
 }
 .yc-shortcode-icon {
