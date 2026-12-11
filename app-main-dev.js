@@ -18258,13 +18258,20 @@ const YC_EMOJI_RAW = {"smileys": "😠 angry face|👿 angry face with horns|�
    open so it costs nothing at startup. */
 const EMOJI_CELL = 34;
 const EMOJI_CATS = [
-  ["recent", "\u{1F551}"], ["smileys", "\u{1F600}"], ["people", "\u{1F44B}"],
-  ["nature", "\u{1F33F}"], ["food", "\u{1F354}"], ["activities", "\u26BD"],
-  ["travel", "\u2708\uFE0F"], ["objects", "\u{1F4A1}"], ["symbols", "\u2764\uFE0F"], ["flags", "\u{1F3C1}"]
+  ["recent", "Recently used", "🕒"],
+  ["smileys", "Smileys", "😀"],
+  ["people", "People", "👋"],
+  ["nature", "Nature", "🌿"],
+  ["food", "Food and drink", "🍔"],
+  ["activities", "Activities", "⚽"],
+  ["travel", "Travel and places", "✈️"],
+  ["objects", "Objects", "💡"],
+  ["symbols", "Symbols", "❤️"],
+  ["flags", "Flags", "🏁"]
 ];
 const emojiState = {
   built: false, by: {}, all: [], view: [], pool: [],
-  cols: 8, cat: "recent", onPick: null, anchor: null
+  cat: "recent", onPick: null
 };
 
 function emojiRecents() {
@@ -18357,18 +18364,27 @@ function emojiSetView() {
     emojiState.view = emojiState.by[emojiState.cat] || [];
   }
   const sc = $("ycEmojiScroll"); if (sc) sc.scrollTop = 0;
-  paintEmojiCats();
+  paintEmojiCats(Boolean(q));
+  const label = $("ycEmojiLabel");
+  if (label) label.textContent = q ? "Search results" : EMOJI_CATS.find(([key]) => key === emojiState.cat)[1];
+  const empty = $("ycEmojiEmpty");
+  if (empty) {
+    empty.hidden = emojiState.view.length > 0;
+    empty.textContent = empty.hidden ? "" : q ? "No emoji found" : "Emoji you use will show up here";
+  }
   renderEmojiGrid();
 }
 
-function paintEmojiCats() {
+function paintEmojiCats(searching) {
   const box = $("ycEmojiCats");
   if (!box) return;
   if (!box.children.length) {
-    EMOJI_CATS.forEach(([key, icon]) => {
+    EMOJI_CATS.forEach(([key, name, icon]) => {
       const b = document.createElement("button");
+      b.type = "button";
       setEmoji(b, icon);
-      b.title = key;
+      b.title = name;
+      b.setAttribute("aria-label", name);
       b.dataset.cat = key;
       b.onclick = (e) => {
         e.stopPropagation();
@@ -18379,28 +18395,21 @@ function paintEmojiCats() {
       box.appendChild(b);
     });
   }
-  const searching = !!(($("ycEmojiSearch") && $("ycEmojiSearch").value) || "").trim();
-  [...box.children].forEach((b) => b.classList.toggle("on", !searching && b.dataset.cat === emojiState.cat));
+  for (const b of box.children) {
+    b.setAttribute("aria-pressed", String(!searching && b.dataset.cat === emojiState.cat));
+  }
 }
 
 function renderEmojiGrid() {
   const box = $("ycEmojiScroll"), layer = $("ycEmojiLayer");
-  if (!box || !layer) return;
+  const width = layer?.clientWidth;
+  if (!box || !width) return;
 
-  const cols = Math.max(6, Math.floor((box.clientWidth || 300) / EMOJI_CELL));
-  emojiState.cols = cols;
-
+  const cols = Math.max(1, Math.floor(width / EMOJI_CELL));
+  const colWidth = width / cols;
   const n = emojiState.view.length;
   const rows = Math.ceil(n / cols);
   layer.style.height = (rows * EMOJI_CELL) + "px";
-
-  const empty = $("ycEmojiFoot");
-  if (!n) {
-    emojiState.pool.forEach((b) => { b.style.display = "none"; });
-    if (empty) empty.textContent = emojiState.cat === "recent" && !($("ycEmojiSearch") || {}).value
-      ? "Emoji you use will show up here" : "Nothing matches";
-    return;
-  }
 
   // only the rows in view (plus a little overscan) ever become DOM
   const first = Math.max(0, Math.floor(box.scrollTop / EMOJI_CELL) - 2);
@@ -18421,15 +18430,15 @@ function renderEmojiGrid() {
       }
       const item = emojiState.view[idx];
       b.style.display = "";
-      b.style.transform = `translate(${c * EMOJI_CELL}px, ${r * EMOJI_CELL}px)`;
+      const x = Math.round((c + .5) * colWidth - EMOJI_CELL / 2);
+      b.style.transform = `translate(${x}px, ${r * EMOJI_CELL}px)`;
       setEmoji(b, item.c);
       b.title = item.n;
+      b.setAttribute("aria-label", item.n);
       i++;
     }
   }
   for (; i < emojiState.pool.length; i++) emojiState.pool[i].style.display = "none";
-
-  if (empty) empty.textContent = n + (n === 1 ? " emoji" : " emoji");
 }
 
 function insertEmojiIntoComposer(ch) {
@@ -18452,12 +18461,16 @@ function openEmoji(onPick) {
   if (si) si.value = "";
   if (emojiState.cat === "recent" && !emojiRecents().length) emojiState.cat = "smileys";
   pop.classList.add("open");
+  $("ycEmojiBtn")?.setAttribute("aria-expanded", "true");
   emojiSetView();
   if (si) setTimeout(() => si.focus(), 30);
 }
 function closeEmoji() {
   const pop = $("ycEmojiPop");
-  if (pop) pop.classList.remove("open");
+  if (pop?.classList.contains("open")) {
+    pop.classList.remove("open");
+    $("ycEmojiBtn")?.setAttribute("aria-expanded", "false");
+  }
   emojiState.onPick = null;
 }
 function toggleEmoji(e) {
@@ -20414,7 +20427,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }, { passive: true });
 
   const eScroll = $("ycEmojiScroll");
-  if (eScroll) eScroll.addEventListener("scroll", () => renderEmojiGrid(), { passive: true });
+  if (eScroll) {
+    eScroll.addEventListener("scroll", renderEmojiGrid, { passive: true });
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(renderEmojiGrid).observe(eScroll);
+  }
 
   const eLayer = $("ycEmojiLayer");
   if (eLayer) eLayer.addEventListener("click", (e) => {

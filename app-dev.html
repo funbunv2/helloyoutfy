@@ -1169,24 +1169,18 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
 #ycWorkspace #ycPanel .yc-composer .yc-attach { width: 30px; }
 #ycWorkspace #ycPanel .yc-send { width: 36px; height: 36px; margin-bottom: 2px; }
 #ycWorkspace #ycPanel .yc-status { padding: 5px 10px; }
-#ycWorkspace #ycPanel :is(.yc-loading, .yc-emoji-pop, .yc-share-pop, .yc-mention-pop, .yc-react-picker) {
+#ycWorkspace #ycPanel :is(.yc-loading, .yc-share-pop, .yc-mention-pop, .yc-react-picker) {
   background: var(--layout-solid);
   border-color: var(--layout-edge);
 }
-#ycWorkspace #ycPanel :is(.yc-emoji-pop, .yc-share-pop, .yc-mention-pop) {
+#ycWorkspace #ycPanel :is(.yc-share-pop, .yc-mention-pop) {
   max-width: 400px;
   right: auto;
   width: calc(100% - 24px);
 }
-#ycWorkspace #ycPanel .yc-emoji-pop.open {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100% - 84px);
-}
-#ycWorkspace #ycPanel :is(.yc-emoji-head, .yc-emoji-cats, .yc-emoji-foot) { flex: none; }
-#ycWorkspace #ycPanel .yc-emoji-scroll { min-height: 0; }
 #ycWorkspace #ycPanel .yc-share-pop { max-height: min(300px, calc(100% - 84px)); }
 #ycWorkspace #ycPanel .yc-mention-pop { max-height: min(190px, calc(100% - 84px)); }
+#app #ycEmojiSearch:focus-visible { outline: none; }
 #ycWorkspace #ycPanel .yc-gate { padding-block: 16px; }
 #ycWorkspace #ycPanel #ycViewGate { overflow-y: auto; }
 #ycWorkspace #ycPanel [hidden] { display: none !important; }
@@ -1214,6 +1208,10 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
   #ycWorkspace #ycPanel .yc-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 1; }
   #ycWorkspace #ycPanel .yc-tab { min-height: 30px; }
   #ycWorkspace #ycPanel .yc-scroll { padding: 8px 9px; }
+  #ycWorkspace #ycPanel .yc-emoji-pop {
+    bottom: min(var(--yc-emoji-bottom), 31%);
+    max-height: calc(100% - min(var(--yc-emoji-bottom), 31%) + 40px);
+  }
 }
 
 /* Experimental chat borrows the settings navigation and player controls. */
@@ -1455,11 +1453,12 @@ body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status {
   border: 0;
   background: transparent;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-emoji-pop, .yc-share-pop, .yc-mention-pop) {
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-share-pop, .yc-mention-pop) {
   bottom: 102px;
 }
-body.yc-experimental-chat #ycWorkspace #ycPanel .yc-emoji-pop.open {
-  max-height: calc(100% - 112px);
+body.yc-experimental-chat #ycWorkspace .yc-emoji-pop {
+  --yc-emoji-edge: var(--yc-pane-gutter);
+  --yc-emoji-bottom: 102px;
 }
 body.yc-experimental-chat #ycWorkspace #ycPanel .yc-share-pop {
   max-height: min(300px, calc(100% - 112px));
@@ -3052,14 +3051,22 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       <div class="yc-uploading" id="ycUploading"><span class="yc-spinner"></span><span id="ycUploadingText">sending picture…</span></div>
 
 
-      <div class="yc-emoji-pop" id="ycEmojiPop">
+      <div class="yc-emoji-pop" id="ycEmojiPop" role="region" aria-label="Emoji picker">
         <div class="yc-emoji-head">
-          <input id="ycEmojiSearch" placeholder="search emoji" autocomplete="off" spellcheck="false">
-          <button class="yc-emoji-close" onclick="YoutifyChat.closeEmoji()" title="Close">×</button>
+          <label class="yc-emoji-search">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+            <input type="search" id="ycEmojiSearch" placeholder="Search emoji" aria-label="Search emoji" autocomplete="off" spellcheck="false">
+          </label>
+          <button type="button" class="yc-emoji-close" onclick="YoutifyChat.closeEmoji()" title="Close emoji picker" aria-label="Close emoji picker">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+          </button>
         </div>
-        <div class="yc-emoji-cats" id="ycEmojiCats"></div>
-        <div class="yc-emoji-scroll" id="ycEmojiScroll"><div class="yc-emoji-layer" id="ycEmojiLayer"></div></div>
-        <div class="yc-emoji-foot" id="ycEmojiFoot"></div>
+        <div class="yc-emoji-cats" id="ycEmojiCats" role="group" aria-label="Emoji categories"></div>
+        <div class="yc-emoji-label" id="ycEmojiLabel"></div>
+        <div class="yc-emoji-scroll" id="ycEmojiScroll">
+          <div class="yc-emoji-layer" id="ycEmojiLayer"></div>
+          <p class="yc-emoji-empty" id="ycEmojiEmpty" role="status" hidden></p>
+        </div>
       </div>
 
       <div class="yc-share-pop" id="ycSharePop"></div>
@@ -3082,7 +3089,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
 
       <div class="yc-composer" id="ycComposer" style="display:none">
         <div class="yc-composer-inner">
-          <button class="yc-attach" id="ycEmojiBtn" onclick="YoutifyChat.toggleEmoji(event)" title="Emoji">
+          <button type="button" class="yc-attach" id="ycEmojiBtn" onclick="YoutifyChat.toggleEmoji(event)" title="Emoji" aria-controls="ycEmojiPop" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="9"></circle>
               <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path>
