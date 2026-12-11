@@ -18571,7 +18571,7 @@ function closeMentionPop() {
   mention.open = false;
   mention.mode = "user";
   const pop = $("ycMentionPop");
-  if (pop) { pop.classList.remove("open"); pop.innerHTML = ""; }
+  if (pop) { pop.classList.remove("open", "yc-shortcode-pop"); pop.innerHTML = ""; }
 }
 
 /* Only jam commands exist today, and only the ones that actually make sense
@@ -18651,23 +18651,25 @@ function updateMentionPop() {
           const row = document.createElement("div");
           row.className = "yc-mention-opt" + (i === mention.sel ? " sel" : "");
           const ic = document.createElement("span");
-          ic.className = "nm";
+          ic.className = "yc-shortcode-icon";
           appendWithEmoji(ic, c.emoji);
           row.appendChild(ic);
           const nm = document.createElement("span");
-          nm.className = "nm";
+          nm.className = "yc-shortcode-name";
           nm.textContent = c.name;
           row.appendChild(nm);
           row.onmousedown = (ev) => { ev.preventDefault(); pickMention(i); };
           pop.appendChild(row);
         });
-        pop.classList.add("open");
+        pop.classList.add("open", "yc-shortcode-pop");
         return;
       }
     }
     closeMentionPop();
     return;
   }
+
+  if (mention.mode === "emoji") pop.classList.remove("yc-shortcode-pop");
 
   // "/" only counts as a command when it's the very first character typed
   if (upto[0] === "/" && !/\s/.test(upto.slice(1))) {

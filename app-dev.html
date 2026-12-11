@@ -1169,11 +1169,11 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
 #ycWorkspace #ycPanel .yc-composer .yc-attach { width: 30px; }
 #ycWorkspace #ycPanel .yc-send { width: 36px; height: 36px; margin-bottom: 2px; }
 #ycWorkspace #ycPanel .yc-status { padding: 5px 10px; }
-#ycWorkspace #ycPanel :is(.yc-loading, .yc-share-pop, .yc-mention-pop, .yc-react-picker) {
+#ycWorkspace #ycPanel :is(.yc-loading, .yc-share-pop, .yc-mention-pop:not(.yc-shortcode-pop), .yc-react-picker) {
   background: var(--layout-solid);
   border-color: var(--layout-edge);
 }
-#ycWorkspace #ycPanel :is(.yc-share-pop, .yc-mention-pop) {
+#ycWorkspace #ycPanel :is(.yc-share-pop, .yc-mention-pop:not(.yc-shortcode-pop)) {
   max-width: 400px;
   right: auto;
   width: calc(100% - 24px);
