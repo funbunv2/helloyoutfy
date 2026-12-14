@@ -7976,3 +7976,109 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     transition: transform 300ms var(--ym-spring), opacity 180ms ease, visibility 0s;
   }
 }
+
+/* ===== Dev motion studies, pass 2: playback, selection and feedback ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* Animate the glyph, not the playback control or its surrounding layout.
+     The player updates the glyph only when its actual state changes. */
+  @keyframes ym-glyph-in {
+    from { opacity: .35; scale: .76; }
+    65% { opacity: 1; scale: 1.055; }
+    to { opacity: 1; scale: 1; }
+  }
+  body:not(.performance-mode) :is(#playPauseBtn > svg > rect,
+    #playPauseBtn > svg > polygon, #fullLyricsPlayIcon > rect,
+    #fullLyricsPlayIcon > path, #repeatBtn > svg > text,
+    #fullLyricsRepeatOne) {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ym-glyph-in 220ms var(--ym-settle);
+  }
+
+  /* Match the main player feel in Big Lyrics without touching lyric timing,
+     the artwork, the seek clock, or existing view transitions. */
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon {
+    transition: transform 220ms var(--ym-spring), color 140ms ease,
+      background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon > svg {
+    transition: scale 220ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon:not(:disabled):active > svg {
+    scale: .88;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon:not(:disabled):active {
+    transition-duration: 85ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Selection feedback on existing check marks, without moving the row. */
+  body:not(.performance-mode) .track-select-item .checkbox {
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+  body:not(.performance-mode) .track-select-item .checkbox::after {
+    scale: .65;
+    transition: scale 230ms var(--ym-spring), opacity 100ms ease;
+  }
+  body:not(.performance-mode) .track-select-item.selected .checkbox::after {
+    scale: 1;
+  }
+  body:not(.performance-mode) .color-swatch {
+    transition: transform 240ms var(--ym-spring), border-color 160ms ease,
+      opacity 140ms ease;
+  }
+  body:not(.performance-mode) .color-swatch:active {
+    scale: .92;
+    transition: scale 80ms ease-out, transform 160ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .color-swatch:not(:active) {
+    transition-property: scale, transform, border-color, opacity;
+    transition-duration: 220ms, 240ms, 160ms, 140ms;
+    transition-timing-function: var(--ym-spring), var(--ym-spring), ease, ease;
+  }
+
+  /* Match menu motion to the existing positioning and open-state handlers. */
+  body:not(.performance-mode) :is(.track-context-menu.open, .yc-share-pop.open) {
+    animation: ym-popover-in 180ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .track-context-menu.open { transform-origin: top left; }
+  body:not(.performance-mode) .yc-share-pop.open { transform-origin: bottom left; }
+  body:not(.performance-mode) :is(.track-context-menu, .queue-overflow-menu) button {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  /* Reactions respond to the pointer only; message rendering stays unchanged. */
+  body:not(.performance-mode) :is(.yc-react, .yc-react-picker button) {
+    transition: background-color 140ms ease, border-color 140ms ease,
+      color 140ms ease, transform 220ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.yc-react, .yc-react-picker button) .yc-twemoji {
+    transition: scale 220ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body:not(.performance-mode) :is(.yc-react, .yc-react-picker button):active .yc-twemoji {
+    scale: .8;
+    transition-duration: 80ms;
+  }
+
+  /* Shortcode suggestions stay stationary. Arrow-key selection remains instant. */
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) .yc-shortcode-pop .yc-mention-opt:not(.sel):hover
+      .yc-shortcode-icon .yc-twemoji { scale: 1.12; }
+  }
+  body:not(.performance-mode) .yc-shortcode-pop .yc-shortcode-icon .yc-twemoji {
+    transition: scale 170ms var(--ym-spring);
+  }
+  body:not(.performance-mode) .yc-shortcode-pop .yc-mention-opt:active
+    .yc-shortcode-icon .yc-twemoji {
+    scale: .88;
+    transition-duration: 80ms;
+  }
+
+  /* Subtle focus feedback without transitions on textarea dimensions. */
+  body:not(.performance-mode) #ycPanel .yc-composer {
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+}
