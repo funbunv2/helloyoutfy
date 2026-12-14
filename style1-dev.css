@@ -7936,11 +7936,11 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
   }
   body:not(.performance-mode) :is(.app-dialog-overlay.active > .app-dialog,
     dialog.app-dialog[open], .modal-overlay.active > .modal) {
-    animation: ym-dialog-in 270ms var(--ym-settle) both;
+    animation: ym-dialog-in 270ms var(--ym-settle);
   }
   body:not(.performance-mode) :is(.yc-emoji-pop.open, .yc-mention-pop.open,
     .yc-react-picker.open, .queue-overflow-menu.open) {
-    animation: ym-popover-in 180ms var(--ym-settle) both;
+    animation: ym-popover-in 180ms var(--ym-settle);
   }
   body:not(.performance-mode) :is(.yc-emoji-pop.open, .yc-mention-pop.open) {
     transform-origin: bottom left;
