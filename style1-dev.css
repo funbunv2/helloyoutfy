@@ -8082,3 +8082,71 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     transition: border-color 160ms ease, background-color 160ms ease;
   }
 }
+
+/* ===== Dev motion studies, pass 3: navigation and panel continuity ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* The marker travels between actual tab positions, including wrapped mobile
+     settings tabs. Existing selected fills, focus rings and hit areas remain. */
+  @keyframes ym-tab-travel {
+    from { translate: var(--ym-tab-x, 0px) var(--ym-tab-y, 0px); opacity: .65; }
+    to { translate: 0 0; opacity: 1; }
+  }
+  body:not(.performance-mode) :is(#settingsModal .settings-tab, #ycPanel .yc-tab) {
+    position: relative;
+  }
+  body:not(.performance-mode) :is(#settingsModal .settings-tab[aria-selected="true"],
+    #ycPanel .yc-tab.active)::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+    inset-inline-start: calc(50% - 8px);
+    bottom: 2px;
+    width: 16px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--layout-focus, var(--accent));
+    animation: ym-tab-travel 290ms var(--ym-spring);
+  }
+
+  /* One short section entrance, not an animation on each card or control. */
+  @keyframes ym-section-in {
+    from { opacity: .65; translate: 0 5px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  body:not(.performance-mode) #settingsModal .settings-page:not([hidden]) {
+    animation: ym-section-in 210ms var(--ym-settle);
+  }
+
+  /* Queue opening: animate the panel once instead of every regenerated row.
+     No change to autoplay, queue ordering, seek position or the lyric renderer. */
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsQueuePanel:not([hidden]) {
+    animation: ym-section-in 230ms var(--ym-settle);
+  }
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsQueuePanel button {
+    animation: none;
+    transition: background-color 140ms ease, transform 200ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .uq-panel.open {
+    animation: ym-dialog-in 240ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .uq-menu {
+    transform-origin: top left;
+    animation: ym-popover-in 170ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .uq-menu button {
+    transition: background-color 130ms ease, color 130ms ease;
+  }
+
+  /* Tactile feedback on queue tools without animating drag/reorder rows. */
+  body:not(.performance-mode) :is(.uq-clear, .uq-item-more, .uq-item-remove,
+    .uq-toggle-btn, .lyrics-fetch-btn, .lyrics-popout-btn) {
+    transition: color 140ms ease, background-color 140ms ease,
+      border-color 140ms ease, opacity 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.uq-clear, .uq-item-more, .uq-item-remove,
+    .uq-toggle-btn, .lyrics-fetch-btn, .lyrics-popout-btn):not(:disabled):active {
+    scale: .94;
+    transition-duration: 80ms;
+  }
+}
