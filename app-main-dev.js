@@ -246,7 +246,7 @@ const AppNotifications = (() => {
   };
   const css = [
     '#ynCenter .yn-row[data-yn-unread]{background:color-mix(in srgb,var(--accent) 8%,transparent)}#ynCenter .yn-row[data-yn-unread] .yn-icon{outline:1px solid var(--accent)}#ynCenter .yn-preview{color:var(--layout-ink,var(--text-primary));font-size:13px;white-space:pre-wrap;-webkit-line-clamp:6;opacity:.9}#ynCenter .yn-dismiss{font-size:17px;line-height:1;padding:4px 7px;color:var(--layout-muted,var(--text-secondary))}#ynCenter .yn-row{border-radius:12px;margin:3px 0;border-bottom:1px solid var(--layout-stroke,var(--border))}',
-    '#ycPanel .yc-msg:not(.system){gap:7px;margin-top:12px;position:relative}#ycPanel .yc-msg.grouped:not(.system){margin-top:2px}#ycPanel .yc-msg .yc-msg-col{gap:2px;min-width:0}#ycPanel .yc-msg .yc-group-avatar{flex:0 0 28px;align-self:flex-end;margin-bottom:2px}#ycPanel .yc-msg:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 17px 6px;padding:7px 12px;box-shadow:none}#ycPanel .yc-msg.mine:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 6px 17px}#ycPanel .yc-msg.continues:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-left-radius:5px}#ycPanel .yc-msg.grouped:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-left-radius:5px}#ycPanel .yc-msg.continues.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-right-radius:5px}#ycPanel .yc-msg.grouped.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-right-radius:5px}#ycPanel .yc-msg .yc-msg-actions{gap:3px;align-self:center}#ycPanel .yc-msg:focus-within .yc-msg-actions{opacity:1}#ycPanel .yc-msg .yc-msg-meta{padding:0 5px 2px}#ycPanel .yc-msg .yc-msg-bubble{max-width:100%;box-sizing:border-box}#ycPanel .yc-msg .yc-edited{align-self:flex-start}#ycPanel .yc-msg.mine .yc-edited{align-self:flex-end}',
+    '#ycPanel .yc-msg:not(.system){gap:7px;margin-top:12px;position:relative}#ycPanel .yc-msg.grouped:not(.system){margin-top:2px}#ycPanel .yc-msg .yc-msg-col{gap:2px;min-width:0}#ycPanel .yc-msg .yc-group-avatar{flex:0 0 28px;align-self:flex-end;margin-bottom:2px}#ycPanel .yc-msg:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 17px 6px;padding:7px 12px;box-shadow:none}#ycPanel .yc-msg.mine:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 6px 17px}#ycPanel .yc-msg.continues:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-left-radius:5px}#ycPanel .yc-msg.grouped:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-left-radius:5px}#ycPanel .yc-msg.continues.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-right-radius:5px}#ycPanel .yc-msg.grouped.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-right-radius:5px}#ycPanel .yc-msg .yc-msg-meta{padding:0 5px 2px}#ycPanel .yc-msg .yc-msg-bubble{max-width:100%;box-sizing:border-box}#ycPanel .yc-msg .yc-edited{align-self:flex-start}#ycPanel .yc-msg.mine .yc-edited{align-self:flex-end}',
     '#ynCenter .yn-row[data-yn-open]{cursor:pointer;border-radius:10px;transition:background .12s ease}#ynCenter .yn-row[data-yn-open]:hover{background:var(--layout-hover,var(--bg-hover))}#ynCenter .yn-row[data-yn-open]:focus-visible{outline:2px solid var(--layout-focus,var(--accent));outline-offset:-2px}#ynCenter .yn-row[data-yn-open] .yn-open-hint{color:var(--layout-muted,var(--text-secondary));font-size:11px;margin-top:4px}',
     /* Use the same glass surface as the app in normal mode; solid backing in performance mode. */
     '#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:var(--layout-surface,color-mix(in srgb,var(--bg-primary,#171820) 74%,transparent))!important;color:var(--layout-ink,var(--text-primary,#fff));backdrop-filter:blur(32px) saturate(125%)!important;-webkit-backdrop-filter:blur(32px) saturate(125%)!important;border:1px solid var(--layout-edge,var(--glass-border-color,var(--border)));box-shadow:inset 0 1px 0 var(--layout-stroke,#ffffff12),0 12px 30px #0004}#ynCenter .yn-meta,#ynCenter .yn-category,#ynStack .yn-preview,#ynStack .yn-meta{color:var(--layout-muted,var(--text-secondary,#bfc0cb))}#ynCenter button:hover,#ynStack button:hover{background:var(--layout-hover,var(--bg-hover))}#ynFilters button[aria-pressed=true]{background:var(--layout-active,var(--bg-hover))}',
@@ -16988,6 +16988,19 @@ function scrollToBottom(box, smooth) {
   });
 }
 
+function messageAction(label, glyph, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + glyph + '</svg>';
+  button.onclick = event => {
+    event.stopPropagation();
+    action(button);
+  };
+  return button;
+}
+
 function buildMessageRow(m, ctx) {
   const mine = ctx.mine, isSystem = ctx.isSystem, grouped = ctx.grouped, continues = ctx.continues;
   const pinged = ctx.pinged, stick = ctx.stick, box = ctx.box;
@@ -17176,38 +17189,25 @@ function buildMessageRow(m, ctx) {
     if (!isSystem && m.key) {
       const acts = document.createElement("div");
       acts.className = "yc-msg-actions";
+      acts.setAttribute("role", "group");
+      acts.setAttribute("aria-label", "Message actions");
 
-      const react = document.createElement("button");
-      react.title = "React";
-      react.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path><line x1="9" y1="9.5" x2="9.01" y2="9.5"></line><line x1="15" y1="9.5" x2="15.01" y2="9.5"></line></svg>';
-      react.onclick = (e) => { e.stopPropagation(); openReactPicker(m, react); };
-      acts.appendChild(react);
-
-      const reply = document.createElement("button");
-      reply.title = "Reply";
-      reply.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>';
-      reply.onclick = (e) => { e.stopPropagation(); startReply(m); };
-      acts.appendChild(reply);
+      const react = messageAction("React", '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01m5.99 0h.01"/>',
+        button => openReactPicker(m, button));
+      const reply = messageAction("Reply", '<path d="m9 10-5 5 5 5m-5-5h11a4 4 0 0 0 0-8h-2"/>',
+        () => startReply(m));
+      acts.append(react, reply);
 
       if (mine && !src && !card) {
-        const edit = document.createElement("button");
-        edit.title = "Edit";
-        edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>';
-        edit.onclick = (e) => { e.stopPropagation(); startEdit(m); };
-        acts.appendChild(edit);
+        acts.append(messageAction("Edit", '<path d="m14 6 4 4M4 20l4.25-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z"/>',
+          () => startEdit(m)));
       }
       if (canDeleteOwnMessage(m, box.id)) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.title = "Delete message";
-        remove.setAttribute("aria-label", "Delete message");
-        remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M9 7V4h6v3m3 0-1 13H7L6 7"/></svg>';
         const peer = box.id === "ycThreadScroll" ? state.openThread?.uid : null;
-        remove.onclick = event => {
-          event.stopPropagation();
-          void deleteOwnMessage(m, box.id, peer, remove);
-        };
-        acts.appendChild(remove);
+        const remove = messageAction("Delete message", '<path d="M4 7h16m-10 4v6m4-6v6M9 7V4h6v3m3 0-1 13H7L6 7"/>',
+          button => { void deleteOwnMessage(m, box.id, peer, button); });
+        remove.className = "yc-msg-delete";
+        acts.append(remove);
       }
       wrap.appendChild(acts);
     }
