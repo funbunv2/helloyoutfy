@@ -18541,16 +18541,17 @@ function paintComposeChip() {
   const chip = $("ycComposeChip");
   if (!chip) return;
   const editing = compose.mode === "edit";
+  const replying = compose.mode === "reply";
   const dock = $("ycComposeDock");
   if (dock) {
-    if (editing) dock.dataset.mode = "edit";
+    if (editing || replying) dock.dataset.mode = compose.mode;
     else delete dock.dataset.mode;
   }
   const input = $("ycInput");
   const submit = $("ycSendBtn");
-  input?.setAttribute("aria-label", editing ? "Edit message" : "Message");
+  input?.setAttribute("aria-label", editing ? "Edit message" : replying ? "Reply to message" : "Message");
   if (submit) {
-    submit.title = editing ? "Save edit" : "Send";
+    submit.title = editing ? "Save edit" : replying ? "Send reply" : "Send";
     submit.setAttribute("aria-label", submit.title);
   }
   if (!compose.mode) { chip.style.display = "none"; return; }
@@ -18567,7 +18568,8 @@ function startReply(m) {
   compose.mode = "reply";
   compose.target = m;
   paintComposeChip();
-  const i = $("ycInput"); if (i) i.focus();
+  const i = $("ycInput");
+  if (i) { i.focus(); autoGrow(); }
 }
 
 function startEdit(m) {
@@ -18584,11 +18586,13 @@ function startEdit(m) {
 
 function cancelCompose() {
   const wasEdit = compose.mode === "edit";
+  const wasReply = compose.mode === "reply";
   compose.mode = null;
   compose.target = null;
   paintComposeChip();
   const i = $("ycInput");
   if (i && wasEdit) { i.value = ""; autoGrow(); i.focus(); }
+  else if (i && wasReply) autoGrow();
 }
 
 async function saveEdit(text) {

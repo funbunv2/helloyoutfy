@@ -1441,10 +1441,10 @@ body.yc-experimental-chat #ycWorkspace #ycPanel .yc-send {
   border-radius: 10px;
   box-shadow: none;
 }
-/* Edit mode is a single themed surface. Normal messages and replies retain their layout. */
+/* Edit and reply share a themed composer surface; normal messages retain their layout. */
 #ycComposeDock { display: contents; }
-#ycComposeDock :is(.yc-edit-glyph, .yc-edit-cancel, .yc-edit-save) { display: none; }
-#ycPanel #ycComposeDock[data-mode="edit"] {
+#ycComposeDock :is(.yc-edit-glyph, .yc-reply-glyph, .yc-edit-cancel, .yc-edit-save, .yc-reply-send) { display: none; }
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) {
   display: block;
   flex: none;
   min-width: 0;
@@ -1454,13 +1454,13 @@ body.yc-experimental-chat #ycWorkspace #ycPanel .yc-send {
   background: var(--layout-inset-surface, var(--bg-secondary));
   color: var(--layout-ink, var(--text-primary));
 }
-body.performance-mode #ycPanel #ycComposeDock[data-mode="edit"] {
+body.performance-mode #ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) {
   background: var(--bg-secondary);
 }
-#ycPanel #ycComposeDock[data-mode="edit"]:focus-within {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]):focus-within {
   border-color: color-mix(in srgb, var(--layout-focus, var(--accent)) 42%, var(--layout-edge, var(--border)));
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycComposeChip {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposeChip {
   gap: 8px;
   margin: 0;
   padding: 6px 8px 5px 12px;
@@ -1468,22 +1468,44 @@ body.performance-mode #ycPanel #ycComposeDock[data-mode="edit"] {
   border: 0;
   box-shadow: none;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] .yc-edit-glyph {
+#ycPanel #ycComposeDock[data-mode="edit"] .yc-edit-glyph,
+#ycPanel #ycComposeDock[data-mode="reply"] .yc-reply-glyph {
   display: block;
   flex: none;
   width: 14px;
   height: 14px;
   color: var(--layout-muted, var(--text-secondary));
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycChipLabel {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycChipLabel {
   font-size: 12px;
   color: var(--layout-ink, var(--text-primary));
 }
-#ycPanel #ycComposeDock[data-mode="edit"] :is(.bar, .txt, .yc-cancel-glyph, .yc-send-glyph, #ycPictureBtn, #ycShareBtn) {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) :is(.bar, .yc-cancel-glyph, .yc-send-glyph) {
   display: none;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] :is(.yc-edit-cancel, .yc-edit-save) { display: inline; }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycComposeChip .x {
+#ycPanel #ycComposeDock[data-mode="edit"] :is(.txt, #ycPictureBtn, #ycShareBtn) { display: none; }
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) .yc-edit-cancel,
+#ycPanel #ycComposeDock[data-mode="edit"] .yc-edit-save,
+#ycPanel #ycComposeDock[data-mode="reply"] .yc-reply-send { display: inline; }
+#ycPanel #ycComposeDock[data-mode="reply"] #ycComposeChip {
+  align-items: flex-start;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--layout-stroke, var(--border));
+}
+#ycPanel #ycComposeDock[data-mode="reply"] .yc-reply-glyph { margin-top: 3px; }
+#ycPanel #ycComposeDock[data-mode="reply"] #ycChipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ycPanel #ycComposeDock[data-mode="reply"] #ycChipText {
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--layout-muted, var(--text-secondary));
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposeChip .x {
   min-height: 27px;
   padding: 3px 9px;
   border-radius: 999px;
@@ -1493,11 +1515,11 @@ body.performance-mode #ycPanel #ycComposeDock[data-mode="edit"] {
   font-weight: 600;
   line-height: 1.3;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycComposeChip .x:is(:hover, :focus-visible) {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposeChip .x:is(:hover, :focus-visible) {
   background: var(--layout-hover, var(--bg-hover));
   color: var(--layout-ink, var(--text-primary));
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycComposer {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposer {
   flex-wrap: wrap;
   gap: 3px 6px;
   align-items: center;
@@ -1507,8 +1529,8 @@ body.performance-mode #ycPanel #ycComposeDock[data-mode="edit"] {
   border-radius: 0;
   background: transparent;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycComposer .yc-composer-inner { display: contents; }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycInput {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposer .yc-composer-inner { display: contents; }
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycInput {
   order: -1;
   flex: 0 0 100%;
   box-sizing: border-box;
@@ -1517,30 +1539,33 @@ body.performance-mode #ycPanel #ycComposeDock[data-mode="edit"] {
   padding: 6px 5px;
   color: inherit;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycEmojiBtn {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposer .yc-attach {
   width: 30px;
   height: 30px;
   border-radius: 999px;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycSendBtn {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycSendBtn {
   width: auto;
   height: 30px;
   margin: 0 0 0 auto;
   padding-inline: 14px;
   border-radius: 999px;
   background: var(--layout-control, var(--accent)) !important;
-  color: var(--layout-control-ink, var(--accent-ink));
+  color: var(--layout-control-ink, var(--accent-ink, #0a0a0f));
   box-shadow: none;
   font-size: 12px;
   transform: none;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] #ycSendBtn:not(:disabled):hover {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycSendBtn:not(:disabled):hover {
   background: var(--layout-control-hover, var(--accent)) !important;
 }
-#ycPanel #ycComposeDock[data-mode="edit"] button:focus-visible {
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) button:focus-visible {
   outline: 2px solid var(--layout-focus, var(--accent)) !important;
   outline-offset: -2px;
 }
+
+#ycPanel #ycComposeDock[data-mode="reply"] #ycInput { padding-top: 8px; }
+#ycPanel #ycComposeDock[data-mode="reply"] #ycComposer { gap: 3px 4px; }
 
 body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status {
   padding: 4px var(--yc-pane-gutter) 7px;
@@ -3224,6 +3249,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <div class="yc-compose-chip" id="ycComposeChip" style="display:none">
           <span class="bar"></span>
           <svg class="yc-edit-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6 4 4M4 20l4.25-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z"/></svg>
+          <svg class="yc-reply-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 10-5 5 5 5M4 15h10a6 6 0 0 0 6-6V4"/></svg>
           <span class="body">
             <span class="lbl" id="ycChipLabel"></span>
             <span class="txt" id="ycChipText"></span>
@@ -3262,6 +3288,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
               <path d="M4 12l16-8-6 16-2.5-6.5z"></path>
             </svg>
             <span class="yc-edit-save">Save</span>
+            <span class="yc-reply-send">Reply</span>
           </button>
         </div>
       </div>
