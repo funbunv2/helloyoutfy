@@ -174,4 +174,50 @@ if (dev) check('avatars follow the last message of each sender group without reb
   assert.equal(rows().at(-2).continues,false);
   assert.equal(rows().at(-1).grouped,false);
 });
-console.log(passed + ' chat regression checks passed');
+async function checkRestoredSession() {
+  const reads = [], writes = [], statuses = [];
+  const data = new Map([['youtify/accountLinks/legacy', 'firebase-user']]);
+  let started = 0;
+  const context = vm.createContext({
+    ROOT: 'youtify', db: {}, sessionStarted: false, console,
+    state: { uid: 'legacy', authUid: 'firebase-user', name: 'Member' },
+    dbfns: {
+      ref: (_, path) => path,
+      async get(path) { reads.push(path); return { val: () => data.get(path) ?? null }; },
+      async set(path, value) { writes.push([path, value]); data.set(path, value); }
+    },
+    startSession() {
+      assert.equal(data.get('youtify/authMap/firebase-user'), 'legacy');
+      started++;
+    },
+    status(message) { statuses.push(message); },
+    markLoaded() {}
+  });
+  vm.runInContext(section('let pendingChatSession = null;', 'function endSessionLocal()'), context);
+  const pending = context.ensureSession();
+  assert.equal(pending, context.ensureSession());
+  await pending;
+  assert.deepEqual(reads, ['youtify/accountLinks/legacy', 'youtify/authMap/firebase-user']);
+  assert.deepEqual(writes, [['youtify/authMap/firebase-user', 'legacy']]);
+  assert.equal(started, 1);
+
+  context.sessionStarted = false;
+  await context.ensureSession();
+  assert.equal(started, 2);
+  assert.equal(writes.length, 1);
+
+  context.sessionStarted = false;
+  data.set('youtify/accountLinks/legacy', 'different-account');
+  await context.ensureSession();
+  assert.equal(started, 2);
+  assert.equal(writes.length, 1);
+  assert.match(statuses.at(-1), /verification/);
+  console.log('PASS restored chat waits for a verified reverse account link');
+}
+
+checkRestoredSession().then(() => {
+  console.log(passed + 1 + ' chat regression checks passed');
+}).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

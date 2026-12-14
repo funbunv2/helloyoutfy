@@ -13696,13 +13696,52 @@ function trackSession(x) { if (x) sessionTeardown.push(x); return x; }
 function trackInterval(id) { sessionTeardown.push(() => clearInterval(id)); return id; }
 function trackTimeout(id)  { sessionTeardown.push(() => clearTimeout(id));  return id; }
 
+let pendingChatSession = null;
+
 function ensureSession() {
-  if (sessionStarted || !state.authUid || !state.name || !db) return;
-  sessionStarted = true;
-  startSession();
+  if (sessionStarted || !state.authUid || !state.uid || !state.name || !db) return;
+  const { uid, authUid } = state;
+  if (pendingChatSession?.authUid === authUid && pendingChatSession.uid === uid) {
+    return pendingChatSession.ready;
+  }
+  const attempt = { uid, authUid };
+  pendingChatSession = attempt;
+  const isCurrent = () => pendingChatSession === attempt && state.authUid === authUid && state.uid === uid;
+
+  attempt.ready = (async () => {
+    const { ref, get, set } = dbfns;
+    try {
+      const owner = await get(ref(db, ROOT + "/accountLinks/" + uid));
+      if (!isCurrent()) return;
+      if (owner.val() !== authUid) {
+        status("chat account link needs verification", "", "bad");
+        markLoaded();
+        return;
+      }
+      const reverseLink = ref(db, ROOT + "/authMap/" + authUid);
+      const mapped = await get(reverseLink);
+      if (!isCurrent()) return;
+      if (mapped.val() !== uid) await set(reverseLink, uid);
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.warn("[chat] couldn't verify the account link", error?.code);
+      status("couldn't verify chat access", "", "bad");
+      markLoaded();
+      return;
+    }
+    if (!isCurrent()) return;
+    // Thread reads depend on the verified reverse link, including after a reload.
+    sessionStarted = true;
+    startSession();
+  })().finally(() => {
+    if (pendingChatSession === attempt) pendingChatSession = null;
+  });
+
+  return attempt.ready;
 }
 
 function endSessionLocal() {
+  pendingChatSession = null;
   if (!sessionStarted) return;
   sessionStarted = false;
   try { if (jam.id && jam.host) endJam(); else if (jam.id) leaveJam(); } catch (e) {}
@@ -19132,19 +19171,6 @@ async function gateSubmit() {
       localStorage.setItem("yc_uid", state.uid);
       localStorage.setItem("yc_name", state.name);
 
-      // Restore the reverse link only after confirming the existing account binding.
-      try {
-        const authUid = auth.currentUser && auth.currentUser.uid;
-        if (authUid) {
-          const linkRef = ref(db, `${ROOT}/accountLinks/${state.uid}`);
-          const cur = await get(linkRef);
-          if (cur.val() === authUid) {
-            await dbSet(ref(db, `${ROOT}/authMap/${authUid}`), state.uid);
-          }
-        }
-      } catch (e) {
-        console.warn("[chat] couldn't refresh the account link", e);
-      }
     } else {
       // signup, or securing a legacy local name — first make sure nobody already owns it
       const snap = await get(ref(db, `${ROOT}/usernames/${key}`));
@@ -19206,7 +19232,7 @@ async function gateSubmit() {
     if ($("ycPass2Input")) $("ycPass2Input").value = "";
     // Start chat after both identity links are ready.
     state.authUid = auth.currentUser?.uid || null;
-    ensureSession();
+    await ensureSession();
     if (sessionStarted) showView("room");
   } catch (err) {
     console.error("[chat] auth failed", err);
