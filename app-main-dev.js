@@ -264,7 +264,7 @@ const AppNotifications = (() => {
     '#ynStack,#ynCenter{position:fixed;z-index:24000;right:max(16px,env(safe-area-inset-right));width:min(370px,calc(100vw - 32px));color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.45}',
     '#ynStack{bottom:max(94px,calc(env(safe-area-inset-bottom) + 84px));display:flex;flex-direction:column;gap:8px;pointer-events:none}',
     '.yn-card,#ynCenter{background:var(--bg-elevated);background:color-mix(in srgb,var(--bg-elevated) 94%,transparent);border:1px solid var(--border-hover);border-radius:var(--radius-lg,16px);box-shadow:0 8px 24px #0003}',
-    '.yn-card{display:flex;align-items:flex-start;gap:10px;padding:12px;pointer-events:auto;animation:ynIn .2s cubic-bezier(.2,.75,.2,1) both;min-width:0}',
+    '.yn-card{display:flex;align-items:flex-start;gap:10px;padding:12px;pointer-events:auto;animation:ynIn 240ms cubic-bezier(.22,1,.36,1);min-width:0}',
     '.yn-icon{width:29px;height:29px;display:grid;place-items:center;flex:none;border-radius:10px;color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}',
     '.yn-icon svg{width:17px;height:17px}.yn-content{flex:1;min-width:0;overflow-wrap:anywhere}.yn-message{font-weight:600;white-space:pre-wrap}.yn-meta{color:var(--text-secondary);font-size:11px;margin-top:3px}',
     '#ynCenter button,#ynStack button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;border-radius:8px;padding:5px 8px;flex:none}',
@@ -545,7 +545,16 @@ const AppNotifications = (() => {
     return content;
   }
   function makeIcon(entry) {
-    const node = el('span','yn-icon'); node.innerHTML = chatIcons[entry?.icon] || icon; return node;
+    const node = el('span','yn-icon');
+    node.setAttribute('aria-hidden', 'true');
+    if (entry.icon === 'success') {
+      node.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="ym-success-check" pathLength="1" d="m5 12 4 4L19 6"/></svg>';
+    } else if (entry.icon === 'favorite') {
+      node.innerHTML = '<svg class="ym-favorite-heart" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.7 13a5.2 5.2 0 0 1 7.4-7.4l.9.9.9-.9a5.2 5.2 0 0 1 7.4 7.4Z"/></svg>';
+    } else {
+      node.innerHTML = chatIcons[entry.icon] || icon;
+    }
+    return node;
   }
   function renderHistory() {
     if (!ui || ui.center.hidden) return;
@@ -597,7 +606,11 @@ const AppNotifications = (() => {
     // No separate cleanup timer: Web Animations owns the short exit, or remove immediately.
     if (!immediate && node.animate && !document.body.classList.contains('performance-mode') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       node.style.pointerEvents = 'none'; node.inert = true;
-      const anim = node.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(6px)'}],{duration:130,fill:'forwards'});
+      const style = getComputedStyle(node);
+      const anim = node.animate([
+        { opacity: style.opacity, transform: style.transform },
+        { opacity: 0, transform: 'translateY(5px) scale(.98)' }
+      ], { duration: 130, easing: 'ease-in', fill: 'forwards' });
       anim.finished.then(() => node.remove(),() => node.remove());
     } else node.remove();
     if (reschedule) schedule();
@@ -4162,8 +4175,15 @@ function updateGlassHomeHero(track) {
   updateFavoriteNowButton();
 }
 
-function setPlayerText(node, value) {
-  if (node && node.textContent !== value) node.textContent = value;
+function setPlayerText(node, value, animate = false) {
+  if (!node || node.textContent === value) return;
+  node.textContent = value;
+  if (!animate || !devMotionEnabled() || !node.animate) return;
+  node.devTextAnimation?.cancel();
+  node.devTextAnimation = node.animate([
+    { opacity: .4, translate: '0 4px' },
+    { opacity: 1, translate: 'none' }
+  ], { duration: 190, easing: 'ease-out' });
 }
 function setPlayerArtwork(node, value) {
   if (node && node.getAttribute('src') !== value) node.setAttribute('src', value);
@@ -4182,8 +4202,8 @@ function updatePlayerMediaMetadata(track) {
 }
 function updatePlayerUIWithoutAAB(track) {
   if (!track) return;
-  setPlayerText(document.getElementById('playerTitle'), track.title || 'Unknown Track');
-  setPlayerText(document.getElementById('playerArtist'), track.artist || 'Unknown Artist');
+  setPlayerText(document.getElementById('playerTitle'), track.title || 'Unknown Track', true);
+  setPlayerText(document.getElementById('playerArtist'), track.artist || 'Unknown Artist', true);
   setPlayerArtwork(document.getElementById('playerImg'), track.albumArt || '');
   updateGlassHomeHero(track);
   updateMiniPlayer(track);
@@ -5523,9 +5543,9 @@ class PlaylistManager {
   }
 
   static newPlaylist() {
-    PlaylistManager.promptName({ title: 'New playlist', initial: '', confirmText: 'Create' }, name => {
+    PlaylistManager.promptName({ title: 'New playlist', initial: '', confirmText: 'Create', celebrate: true }, name => {
       const pl = PlaylistManager.create(name);
-      toast(`Created ${pl.name}`);
+      toast(`Created ${pl.name}`, 3000, { icon: 'success' });
       PlaylistManager.showDetail(pl.id);
     });
   }
@@ -5547,7 +5567,7 @@ class PlaylistManager {
   }
 
   // ---------- dialogs ----------
-  static promptName({ title, initial = '', confirmText = 'OK' }, onDone) {
+  static promptName({ title, initial = '', confirmText = 'OK', celebrate = false }, onDone) {
     const modal = Utils.createModal(title);
     modal.body.innerHTML = `
       <div class="dialog-card">
@@ -5559,18 +5579,22 @@ class PlaylistManager {
         </div>
       </div>`;
     const input = modal.body.querySelector('input');
+    const confirm = modal.body.querySelector('.pl-ok');
     const submit = () => {
       const name = input.value.trim();
-      if (!name) { input.focus(); return; }
+      if (!name) { showDevInputError(input, 'Enter a playlist name.'); return; }
+      const origin = celebrate && devMotionEnabled() ? confirm.getBoundingClientRect() : null;
       modal.close();
       onDone(name);
+      if (origin) playDevConfetti(origin);
     };
-    modal.body.querySelector('.pl-ok').addEventListener('click', submit);
+    confirm.addEventListener('click', submit);
     modal.body.querySelector('.pl-cancel').addEventListener('click', modal.close);
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); submit(); }
     });
-    setTimeout(() => { input.focus(); input.select(); }, 30);
+    input.focus({ preventScroll: true });
+    input.select();
   }
 
   // "Add to playlist" picker. Takes an array of library tracks.
@@ -5595,16 +5619,19 @@ class PlaylistManager {
 
     const input = modal.body.querySelector('input');
     const listEl = modal.body.querySelector('.pl-pick-list');
+    const createButton = modal.body.querySelector('.pl-create');
 
     const create = () => {
       const name = input.value.trim();
-      if (!name) { input.focus(); return; }
+      if (!name) { showDevInputError(input, 'Enter a playlist name.'); return; }
+      const origin = devMotionEnabled() ? createButton.getBoundingClientRect() : null;
       const pl = PlaylistManager.create(name, list);
       modal.close();
-      toast(`Created ${pl.name} with ${pl.items.length} song${pl.items.length === 1 ? '' : 's'}`);
+      toast(`Created ${pl.name} with ${pl.items.length} song${pl.items.length === 1 ? '' : 's'}`, 3000, { icon: 'success' });
+      if (origin) playDevConfetti(origin);
       if (currentView === 'playlists') PlaylistManager.refresh();
     };
-    modal.body.querySelector('.pl-create').addEventListener('click', create);
+    createButton.addEventListener('click', create);
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); create(); } });
 
     const pls = PlaylistManager.all().slice().sort((a, b) => (b.updated || 0) - (a.updated || 0));
@@ -5626,7 +5653,7 @@ class PlaylistManager {
       });
       listEl.appendChild(row);
     });
-    setTimeout(() => input.focus(), 30);
+    input.focus({ preventScroll: true });
   }
 
   // Add-songs picker: search the library, tick a bunch, add them all at once.
@@ -5653,7 +5680,7 @@ class PlaylistManager {
         <div class="pl-lib-list"></div>
         <div class="dialog-actions">
           <button class="btn secondary pl-lib-cancel">Cancel</button>
-          <button class="btn primary pl-lib-add" disabled>Add</button>
+          <button class="btn primary pl-lib-add" disabled><span>Add</span></button>
         </div>
       </section>`;
     const search = modal.body.querySelector('.pl-lib-search');
@@ -5662,7 +5689,7 @@ class PlaylistManager {
 
     const paintCount = () => {
       addBtn.disabled = picked.size === 0;
-      addBtn.textContent = picked.size ? `Add ${picked.size} song${picked.size === 1 ? '' : 's'}` : 'Add';
+      setPlayerText(addBtn.firstElementChild, picked.size ? `Add ${picked.size} song${picked.size === 1 ? '' : 's'}` : 'Add', true);
     };
 
     const render = () => {
@@ -5679,7 +5706,10 @@ class PlaylistManager {
         const row = document.createElement('label');
         row.className = 'pl-lib-row' + (inPl ? ' in-pl' : '');
         row.innerHTML = `
-          <input type="checkbox" ${inPl || picked.has(key) ? 'checked' : ''} ${inPl ? 'disabled' : ''}>
+          <span class="ym-checkbox">
+            <input type="checkbox" ${inPl || picked.has(key) ? 'checked' : ''} ${inPl ? 'disabled' : ''}>
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path pathLength="1" d="m4 8 2.5 2.5L12 5"/></svg>
+          </span>
           <div class="pl-meta">
             <div class="pl-title">${PlaylistManager.esc(t.title || 'Unknown Track')}</div>
             <div class="pl-artist">${PlaylistManager.esc(t.artist || 'Unknown Artist')}${inPl ? ' • already in playlist' : ''}</div>
@@ -5713,7 +5743,7 @@ class PlaylistManager {
       PlaylistManager.refresh();
     });
     render();
-    setTimeout(() => search.focus(), 30);
+    search.focus({ preventScroll: true });
   }
 
   // ---------- playback ----------
@@ -5804,7 +5834,7 @@ class PlaylistManager {
       const secs = PlaylistManager.totalSeconds(resolved.map(r => r.track).filter(Boolean));
       const sub = `${pl.items.length} song${pl.items.length === 1 ? '' : 's'}${secs > 0 ? ' • ' + Utils.formatDuration(secs) : ''}${loaded < pl.items.length ? ' • ' + (pl.items.length - loaded) + ' not loaded' : ''}`;
       return `<div class="album-card" onclick="PlaylistManager.showDetail('${pl.id}')">
-        ${PlaylistManager.coverHTML(pl, resolved, 'sm')}
+        <div class="ym-playlist-art${pl.items.length > 1 ? ' ym-playlist-stack' : ''}">${PlaylistManager.coverHTML(pl, resolved, 'sm')}</div>
         <h4>${PlaylistManager.esc(pl.name)}</h4>
         <p>${PlaylistManager.esc(sub)}</p>
       </div>`;
@@ -5863,7 +5893,7 @@ class PlaylistManager {
 
     const circle = 'border-radius:50%;width:56px;height:56px;font-size:20px;display:flex;align-items:center;justify-content:center;';
     main.innerHTML = `
-      <div class="header"><div class="search-container"><button class="btn secondary" onclick="PlaylistManager.show()" style="margin-right:12px;">← Back to Playlists</button></div><div class="user-profile"></div></div>
+      <div class="header"><div class="search-container"><button class="btn secondary" onclick="PlaylistManager.show()" style="margin-right:12px;"><span class="ym-back-arrow" aria-hidden="true">←</span> Back to Playlists</button></div><div class="user-profile"></div></div>
       <div class="layout-playlist-hero" style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:32px;padding:24px;background:linear-gradient(to bottom,var(--bg-tertiary),transparent);border-radius:12px;">
         ${PlaylistManager.coverHTML(pl, resolved, 'lg')}
         <div style="display:flex;flex-direction:column;justify-content:flex-end;min-width:0;">
@@ -6003,7 +6033,7 @@ const addCurrentTrackToPlaylist = () => PlaylistManager.addCurrent();
     .pl-lib-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:6px;cursor:pointer;}
     .pl-lib-row:hover{background:var(--bg-hover);}
     .pl-lib-row.in-pl{opacity:.5;cursor:default;}
-    .pl-lib-row input{flex-shrink:0;width:16px;height:16px;accent-color:var(--accent);}
+    .pl-lib-row input{flex-shrink:0;accent-color:var(--accent);}
     .pl-pick-empty{color:var(--text-muted);font-size:14px;padding:12px 4px;}
   `;
   const inject = () => Utils.addGlobalCSS(css);
@@ -6572,18 +6602,23 @@ let lastSearchVideos       = [];
 
 let youtubeSearchToken = 0;
 let youtubeSearchAbort = null;
+const youtubeSearchLoading = `
+  <div class="search-feedback ym-search-status" role="status">Searching YouTube…</div>
+  <div class="ym-search-skeleton" aria-hidden="true">
+    ${'<div class="ym-search-placeholder"><span></span><div><span></span><span></span></div></div>'.repeat(3)}
+  </div>`;
+
 async function searchYouTube() {
   const query = document.getElementById('ytSearchInput')?.value.trim();
-  if (!query) return;
+  const results = document.getElementById('searchResults');
+  if (!query || !results) return;
   if (!apiKey) { toast('Please set your API key in settings first'); return; }
   youtubeSearchAbort?.abort();
   const controller = youtubeSearchAbort = new AbortController();
   const token = ++youtubeSearchToken;
   lastYouTubeSearchQuery = query;
-  const results = document.getElementById('searchResults');
-  if (!results) return;
   results.setAttribute('aria-busy', 'true');
-  results.innerHTML = '<div class="search-feedback" role="status">Searching YouTube…</div>';
+  results.innerHTML = youtubeSearchLoading;
   try {
     const data = await youtubeAPI.search(query, controller.signal);
     if (token !== youtubeSearchToken) return;
@@ -6609,10 +6644,23 @@ async function searchYouTube() {
     results.innerHTML = '<div class="search-feedback" role="status">Search failed. Check your connection or API key, then try again.</div><button class="btn secondary" onclick="searchYouTube()">Try again</button>';
   } finally {
     if (token === youtubeSearchToken) {
+      youtubeSearchAbort = null;
       results.setAttribute('aria-busy', 'false');
       lastYouTubeSearchHTML = results.innerHTML;
       const visibleResults = document.getElementById('searchResults');
-      if (visibleResults && visibleResults !== results) { visibleResults.innerHTML = lastYouTubeSearchHTML; visibleResults.setAttribute('aria-busy', 'false'); }
+      if (visibleResults && visibleResults !== results) {
+        visibleResults.innerHTML = lastYouTubeSearchHTML;
+        visibleResults.setAttribute('aria-busy', 'false');
+      }
+      if (visibleResults && devMotionEnabled()) {
+        Array.from(visibleResults.children).slice(0, 6).forEach((item, i) => {
+          if (!item.matches('.result-item') || !item.animate) return;
+          item.animate([
+            { opacity: 0, translate: '0 6px' },
+            { opacity: 1, translate: 'none' }
+          ], { duration: 210, delay: i * 26, easing: 'ease-out', fill: 'backwards' });
+        });
+      }
     }
   }
 }
@@ -6885,9 +6933,12 @@ class ViewManager {
       const ytSearchInputEl = document.getElementById('ytSearchInput');
       if (ytSearchInputEl) ytSearchInputEl.value = lastYouTubeSearchQuery;
     }
-    if (lastYouTubeSearchHTML) {
-      const searchResultsEl = document.getElementById('searchResults');
-      if (searchResultsEl) searchResultsEl.innerHTML = lastYouTubeSearchHTML;
+    const searchResultsEl = document.getElementById('searchResults');
+    if (searchResultsEl && youtubeSearchAbort) {
+      searchResultsEl.setAttribute('aria-busy', 'true');
+      searchResultsEl.innerHTML = youtubeSearchLoading;
+    } else if (searchResultsEl && lastYouTubeSearchHTML) {
+      searchResultsEl.innerHTML = lastYouTubeSearchHTML;
     }
   }
 
@@ -11087,6 +11138,7 @@ function placePlayerQuickControls() {
 function clearQueueSearch() {
   const input = document.getElementById('searchInput');
   if (!input) return;
+  playDevInputDissolve(input);
   input.value = '';
   QueueManager.render();
   input.focus();
@@ -11253,9 +11305,9 @@ function toggleFavoriteCurrentTrack() {
   if (wasFavorite) favoriteTracks.delete(currentTrack.uid);
   else favoriteTracks.add(currentTrack.uid);
   saveFavoriteTracks();
-  const btn = document.getElementById('favoriteNowBtn');
-  if (btn) btn.textContent = wasFavorite ? 'Favorite current track' : 'Remove from favorites';
-  toast(`${wasFavorite ? 'Removed from' : 'Added to'} favorites: ${currentTrack.title || 'current track'}`);
+  updateFavoriteNowButton();
+  toast(`${wasFavorite ? 'Removed from' : 'Added to'} favorites: ${currentTrack.title || 'current track'}`,
+    3000, { icon: wasFavorite ? '' : 'favorite' });
 }
 
 function updateFavoriteNowButton() {
@@ -15748,6 +15800,12 @@ function refreshThreadHead() {
   if (isGroupId(uid)) { paintGroupHead(uid); return; }
   const p = state.people[uid];
   $("ycThreadSub").textContent = p ? (p.track || "online") : "offline";
+  const avatar = $("ycThreadAv");
+  if (avatar?.classList.contains('ym-group-avatars')) {
+    avatar.classList.remove('ym-group-avatars');
+    avatar.replaceChildren();
+    delete avatar.dataset.members;
+  }
   paintAvatarInto("ycThreadAv", uid, nm);
 
   const head = $("ycViewThread").querySelector(".yc-thread-head .yc-row-main");
@@ -16228,6 +16286,13 @@ function toggleShare() {
   closeEmoji();
   paintSharePop(pop);
   setDevMotionMenuOpen(pop, true);
+  const button = $("ycShareBtn");
+  if (button && devMotionEnabled()) {
+    const trigger = button.getBoundingClientRect();
+    const menu = pop.getBoundingClientRect();
+    const x = Math.max(0, Math.min(menu.width, trigger.left + trigger.width / 2 - menu.left));
+    pop.style.setProperty('--ym-menu-origin', x + 'px');
+  }
 }
 
 (function injectCardStyles() {
@@ -17597,7 +17662,16 @@ function paintGroupHead(gid) {
   const sub = $("ycThreadSub");
   if (sub) sub.textContent = n ? (n + " members \u00B7 tap for info") : "group chat";
   const av = $("ycThreadAv");
-  if (av) { av.innerHTML = ""; av.textContent = "\u{1F465}"; }
+  if (av) {
+    const members = Object.entries(g?.members || {}).filter(([uid]) => uid !== state.uid).slice(0, 3);
+    const key = JSON.stringify(members.map(([uid, name]) => [uid, name, pfpFor(uid)]));
+    if (av.dataset.members !== key) {
+      av.dataset.members = key;
+      av.classList.toggle('ym-group-avatars', members.length > 1);
+      av.replaceChildren(...members.map(([uid, name]) => avatarEl(uid, name, 'ym-group-avatar')));
+      if (!members.length) av.textContent = "\u{1F465}";
+    }
+  }
   const open = () => openGroupInfo(gid);
   const head = $("ycViewThread").querySelector(".yc-thread-head .yc-row-main");
   if (head) { head.style.cursor = "pointer"; head.title = "Group info"; head.onclick = open; }
@@ -20990,31 +21064,131 @@ function animateDevLibraryHeading(main, key, selector) {
   const heading = main.querySelector(selector);
   if (!heading || typeof heading.animate !== 'function') return;
   // Animate the text inside detail heroes rather than the artwork or tracklist.
-  const target = heading.matches('.album-hero, .layout-playlist-hero')
-    ? heading.querySelector('h1') : heading;
-  target?.animate?.([
-    { opacity: .55, translate: '0 6px' },
+  const hero = heading.matches('.album-hero, .layout-playlist-hero');
+  const title = hero ? heading.querySelector('h1') : heading;
+  const subtitle = hero ? title?.nextElementSibling : null;
+  [title, subtitle].forEach((target, i) => target?.animate?.([
+    { opacity: .22, translate: '0 6px' },
     { opacity: 1, translate: '0 0' }
-  ], { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+  ], { duration: 245, delay: i * 40, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }));
 }
 
 
-/* Keep badge rendering idempotent. Only newly increased visible counts get
-   a brief pulse; reading messages or background refreshes never replay it. */
+function devMotionEnabled() {
+  return !document.body.classList.contains('performance-mode') &&
+    window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+}
+
+/* Keep unchanged digits still and preserve textContent for badge readers. */
 function updateDevCountBadge(badge, value) {
   if (!badge) return;
   const next = String(value);
-  const previous = badge.textContent;
+  const previous = badge.textContent || '';
   if (previous === next) return;
-  badge.textContent = next;
-  const numeric = text => text.endsWith('+') ? (Number.parseInt(text, 10) || 0) + 1 : (Number(text) || 0);
-  if (numeric(next) <= numeric(previous) ||
-      document.body.classList.contains('performance-mode') ||
-      !window.matchMedia('(prefers-reduced-motion: no-preference)').matches ||
-      typeof badge.animate !== 'function') return;
-  // No layout measurements, timers, or changes to notification counts.
-  badge.animate([{ scale: '.82' }, { scale: '1.12', offset: .58 }, { scale: '1' }],
-    { duration: 240, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+  const count = Number.parseInt(next, 10);
+  const previousCount = Number.parseInt(previous, 10) || 0;
+  if (!(count > previousCount) || !badge.animate || !devMotionEnabled()) {
+    badge.textContent = next;
+    return;
+  }
+  const isDigit = char => /\p{Nd}/u.test(char);
+  const oldDigits = [...previous].filter(isDigit);
+  const newDigits = [...next].filter(isDigit);
+  let digitIndex = oldDigits.length - newDigits.length;
+  const fragment = document.createDocumentFragment();
+  const animated = [];
+  for (const char of next) {
+    if (!isDigit(char) || char === oldDigits[digitIndex++]) {
+      fragment.append(char);
+      continue;
+    }
+    const digit = document.createElement('span');
+    digit.className = 'ym-count-digit';
+    digit.textContent = char;
+    fragment.append(digit);
+    animated.push(digit);
+  }
+  const digits = document.createElement('span');
+  digits.className = 'ym-count';
+  digits.append(fragment);
+  badge.replaceChildren(digits);
+  animated.forEach((digit, i) => {
+    digit.animate([
+      { opacity: .2, translate: '0 50%', scale: '.82' },
+      { opacity: 1, translate: '0 -8%', scale: '1.08', offset: .68 },
+      { opacity: 1, translate: 'none', scale: '1' }
+    ], { duration: 245, delay: i * 28, easing: 'ease-out', fill: 'backwards' });
+  });
+}
+
+function showDevInputError(input, message) {
+  if (!input.validity.customError) {
+    input.setAttribute('aria-invalid', 'true');
+    input.addEventListener('input', () => {
+      input.setCustomValidity('');
+      input.removeAttribute('aria-invalid');
+    }, { once: true });
+  }
+  input.setCustomValidity(message);
+  input.focus();
+  input.reportValidity();
+  if (!devMotionEnabled() || !input.animate) return;
+  input.devShake?.cancel();
+  input.devShake = input.animate([
+    { translate: '0' }, { translate: '-5px' }, { translate: '4px' },
+    { translate: '-2px' }, { translate: '0' }
+  ], { duration: 240 });
+}
+
+function playDevConfetti(origin) {
+  const burst = document.createElement('div');
+  burst.className = 'ym-confetti';
+  burst.setAttribute('aria-hidden', 'true');
+  burst.style.left = origin.left + origin.width / 2 + 'px';
+  burst.style.top = origin.top + origin.height / 2 + 'px';
+  document.body.querySelector('.ym-confetti')?.remove();
+  document.body.append(burst);
+  const colors = ['var(--accent)', '#74d7bd', '#ffd58a', '#a8a6ff', '#ff9cb5'];
+  const animations = Array.from({ length: 12 }, (_, i) => {
+    const piece = document.createElement('span');
+    const x = (i - 5.5) * 13;
+    const y = -34 - (i % 5) * 12;
+    piece.style.backgroundColor = colors[i % colors.length];
+    burst.append(piece);
+    return piece.animate([
+      { translate: '0 0', rotate: '0deg', opacity: 1 },
+      { translate: `${x * .75}px ${y}px`, rotate: `${x * 2}deg`, opacity: 1, offset: .44 },
+      { translate: `${x}px ${y + 62}px`, rotate: `${x * 4}deg`, opacity: 0 }
+    ], { duration: 540 + (i % 3) * 45, easing: 'ease-out' });
+  });
+  Promise.allSettled(animations.map(animation => animation.finished)).then(() => burst.remove());
+}
+
+function playDevInputDissolve(input) {
+  if (!input.value || !devMotionEnabled() || !input.animate) return;
+  const bounds = input.getBoundingClientRect();
+  if (!bounds.width) return;
+  const style = getComputedStyle(input);
+  const left = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+  const right = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+  const ghost = document.createElement('span');
+  ghost.className = 'ym-input-ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  Object.assign(ghost.style, {
+    top: bounds.top + 'px', left: bounds.left + left + 'px', height: bounds.height + 'px',
+    width: Math.max(0, bounds.width - left - right) + 'px', font: style.font,
+    color: style.color, letterSpacing: style.letterSpacing, direction: style.direction
+  });
+  document.body.querySelector('.ym-input-ghost')?.remove();
+  const text = document.createElement('span');
+  text.textContent = input.value;
+  text.style.translate = -input.scrollLeft + 'px';
+  ghost.append(text);
+  document.body.append(ghost);
+  ghost.animate([
+    { opacity: 1, filter: 'blur(0)', translate: '0 0' },
+    { opacity: 0, filter: 'blur(3px)', translate: '0 -3px' }
+  ], { duration: 190, easing: 'ease-out' }).finished.then(() => ghost.remove(), () => ghost.remove());
 }
 
 /* Close interactions immediately, even when CSS retains a visual exit frame. */

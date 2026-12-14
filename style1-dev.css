@@ -8438,3 +8438,234 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     transition: opacity 180ms var(--ym-settle), visibility 0s;
   }
 }
+
+/* Feedback for changes to the library, search and chat. */
+.ym-count { white-space: nowrap; }
+.ym-count-digit { display: inline-block; }
+
+.ym-confetti,
+.ym-input-ghost {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+.ym-confetti > span {
+  position: absolute;
+  width: 4px;
+  height: 8px;
+  border-radius: 2px;
+}
+.ym-confetti > span:nth-child(3n) { height: 4px; }
+.ym-input-ghost {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.ym-search-status { padding: 0 0 4px; }
+.ym-search-skeleton { display: grid; gap: 10px; }
+.ym-search-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--layout-inset-surface, var(--bg-secondary));
+}
+.ym-search-placeholder > span { flex: 0 0 min(100px, 28%); height: 70px; }
+.ym-search-placeholder div { flex: 1; display: grid; gap: 8px; }
+.ym-search-placeholder div span:first-child { width: 64%; height: 13px; }
+.ym-search-placeholder div span:last-child { width: 40%; height: 10px; }
+.ym-search-placeholder span {
+  position: relative;
+  display: block;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--layout-ink, var(--text-primary)) 11%, transparent);
+}
+
+#ycThreadAv.ym-group-avatars {
+  display: flex;
+  justify-content: center;
+  width: 75px;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+#ycThreadAv .ym-group-avatar {
+  width: 25px;
+  height: 25px;
+  font-size: 10px;
+  border: 2px solid var(--layout-surface, var(--bg-primary));
+  background-color: var(--bg-secondary);
+}
+#ycThreadAv .ym-group-avatar:not(:first-child) { margin-inline-start: -6px; }
+
+.ym-checkbox {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.ym-checkbox input[type="checkbox"] {
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 1px solid var(--border-hover, var(--border));
+  border-radius: 5px;
+  cursor: inherit;
+}
+.ym-checkbox input:checked { background: var(--accent); border-color: var(--accent); }
+.ym-checkbox input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ym-checkbox input:disabled { opacity: .6; }
+.ym-checkbox svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--accent-ink, var(--bg-primary));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ym-checkbox path { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.ym-checkbox input:checked + svg path { stroke-dashoffset: 0; }
+
+@media (forced-colors: active) {
+  .ym-checkbox input[type="checkbox"] { appearance: auto; }
+  .ym-checkbox svg { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ym-loading-sweep {
+    from { translate: -105% 0; }
+    to { translate: 105% 0; }
+  }
+  body:not(.performance-mode) .ym-search-placeholder span::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, #ffffff38 0%, #ffffff17 39%, transparent 72%);
+    animation: ym-loading-sweep 1.3s ease-in-out 4 both;
+  }
+  @supports (background-clip: text) {
+    @keyframes ym-text-shimmer {
+      from { background-position: 100% 50%; }
+      to { background-position: 0 50%; }
+    }
+    body:not(.performance-mode) .ym-search-status {
+      width: fit-content;
+      background-image: linear-gradient(105deg, currentColor 40%,
+        var(--text-primary) 50%, currentColor 60%);
+      background-clip: text;
+      background-size: 230% 100%;
+      -webkit-text-fill-color: transparent;
+      animation: ym-text-shimmer 1.3s linear 3;
+    }
+  }
+
+  body:not(.performance-mode) .ym-checkbox path {
+    transition: stroke-dashoffset 180ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .ym-checkbox input { transition: background-color 130ms ease; }
+
+  @keyframes ym-draw-check {
+    0% { stroke-dashoffset: 1; opacity: .5; filter: blur(1px); }
+    70% { filter: blur(0); }
+    100% { stroke-dashoffset: 0; opacity: 1; }
+  }
+  @keyframes ym-favorite-pop {
+    0% { scale: .55; rotate: -12deg; }
+    55% { scale: 1.27; rotate: 8deg; }
+    78% { scale: .94; rotate: -3deg; }
+    100% { scale: 1; rotate: 0deg; }
+  }
+  body:not(.performance-mode) #ynStack .ym-success-check {
+    stroke-dasharray: 1;
+    animation: ym-draw-check 310ms 50ms var(--ym-settle) backwards;
+  }
+  body:not(.performance-mode) #ynStack .ym-favorite-heart {
+    animation: ym-favorite-pop 330ms var(--ym-settle);
+  }
+
+  body:not(.performance-mode) #ycSharePop {
+    transform-origin: var(--ym-menu-origin, 36px) bottom;
+  }
+  @supports (transition-behavior: allow-discrete) {
+    body:not(.performance-mode) #ycSharePop:not(.open) { scale: .9 .82; }
+    body:not(.performance-mode) #ycSharePop.open {
+      transition: opacity 135ms ease, scale 245ms var(--ym-spring), display 245ms allow-discrete;
+    }
+    @starting-style {
+      body:not(.performance-mode) #ycSharePop.open { scale: .84 .69; }
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) .ym-playlist-stack { position: relative; isolation: isolate; }
+    body:not(.performance-mode) .ym-playlist-stack::before,
+    body:not(.performance-mode) .ym-playlist-stack::after {
+      content: '';
+      position: absolute;
+      inset: 6px 5px;
+      z-index: -1;
+      border: 1px solid var(--layout-edge, var(--border));
+      border-radius: 8px;
+      background: var(--bg-secondary);
+      transition: translate 280ms var(--ym-spring), rotate 280ms var(--ym-spring);
+    }
+    body:not(.performance-mode) .album-card:hover .ym-playlist-stack::before {
+      translate: -3px -4px;
+      rotate: -5deg;
+    }
+    body:not(.performance-mode) .album-card:hover .ym-playlist-stack::after {
+      translate: 3px -4px;
+      rotate: 5deg;
+    }
+    body:not(.performance-mode) .album-card .ym-playlist-art .pl-cover {
+      transition: scale 260ms var(--ym-spring), translate 260ms var(--ym-spring);
+    }
+    body:not(.performance-mode) .album-card:hover .ym-playlist-art .pl-cover {
+      scale: .965;
+      translate: 0 3px;
+    }
+
+    body:not(.performance-mode) #ycThreadAv .ym-group-avatar {
+      transition: translate 250ms var(--ym-spring), scale 250ms var(--ym-spring);
+    }
+    body:not(.performance-mode) .yc-thread-head:hover #ycThreadAv.ym-group-avatars > :first-child {
+      translate: -5px;
+      scale: 1.06;
+    }
+    body:not(.performance-mode) .yc-thread-head:hover #ycThreadAv.ym-group-avatars > :last-child {
+      translate: 5px;
+      scale: 1.06;
+    }
+  }
+
+  body:not(.performance-mode) .ym-back-arrow {
+    display: inline-block;
+    transition: translate 220ms var(--ym-spring), scale 220ms var(--ym-spring);
+    transform-origin: right;
+  }
+  body:not(.performance-mode) button:is(:hover, :focus-visible) > .ym-back-arrow {
+    translate: -3px;
+    scale: 1.18 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ym-confetti, .ym-input-ghost { display: none; }
+}
+body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
+
+@media (forced-colors: active) {
+  body:not(.performance-mode) .ym-search-status { -webkit-text-fill-color: currentColor; }
+}

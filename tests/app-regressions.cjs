@@ -17,6 +17,11 @@ const audio={currentTime:20,duration:100,volume:1,paused:false,play:async functi
 const audio2={...audio,paused:true};
 const context={console,constrainedHardware:false,requestAnimationFrame:setImmediate,syncLayoutVolume(){},document,URL,AbortSignal,AbortController,Map,Set,Date,Math,Number,Promise,setTimeout,clearTimeout,queue:[],currentTrackIndex:-1,userQueue:[],currentVolume:1,isMuted:false,previousVolume:1,isPlaying1:false,isPlaying2:false,audio,audio2,audioContext:{state:'running'},AudioEngine:{},localStorage:{setItem:(k,v)=>store.set(k,v)},lyricsManager:null,toast(){},uqRender(){},currentView:'home',getQueueSearchQuery:()=>elements.get('searchInput').value,playTrackAtIndex(){},crossfadeTickHandle:null,isCrossfading:false,confirm:()=>true,apiKey:'key'};
 vm.createContext(context);
+if (dev) {
+ context.document.body = {classList: {contains: () => false}};
+ context.window = {matchMedia: () => ({matches: false})};
+ vm.runInContext(section('function devMotionEnabled()', '/* Keep unchanged digits'), context);
+}
 for(const [a,b,name] of [['class Utils {','// Expose globally','Utils'],['class YouTubeAPI {','const youtubeAPI =','YouTubeAPI'],['class PlayerController {','// Legacy global wrappers','PlayerController'],['class QueueManager {','let dragSrcIndex','QueueManager'],['class UnifiedLyricsManager {','// LYRICS SETTINGS UI','UnifiedLyricsManager']]){
  vm.runInContext(section(a,b)+`\nthis.${name}=${name};`,context);
 }

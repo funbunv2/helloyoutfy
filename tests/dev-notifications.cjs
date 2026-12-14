@@ -82,6 +82,7 @@ function fixture() {
   });
   for (const [from, to] of [
     ['const AppNotifications =', 'window.YoutifyNotificationLayout ='],
+    ['function devMotionEnabled()', 'function showDevInputError('],
     ['function isGroupId(', 'function localUid()'],
     ['const _sched =', 'const ROOM_LIMIT'],
     ['function channelReadKey(', '/* ============================ LISTENING JAMS'],
