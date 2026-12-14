@@ -5221,6 +5221,7 @@ class AlbumManager {
         }).join('')}
       </div>`;
     document.querySelectorAll('.nav-item').forEach(i => i.classList.toggle('active', i.dataset.view === 'albums'));
+    animateDevLibraryHeading(main, 'albums', ':scope > .section-title');
   }
 
   static showDetail(albumTitle, albumArtist) {
@@ -5293,6 +5294,7 @@ class AlbumManager {
           </div>`;
         }).join('')}
       </div>`;
+    animateDevLibraryHeading(main, JSON.stringify(['album', albumTitle, albumArtist]), '.album-hero');
   }
 
   static filter(query) {
@@ -5820,6 +5822,7 @@ class PlaylistManager {
           <div class="empty-title">No playlists yet</div>
           <div class="empty-subtitle">Make one here, or right click a song and pick "Add to playlist"</div>
         </div>` : `<div class="album-grid" id="playlistGrid">${cards}</div>`}`;
+    animateDevLibraryHeading(main, 'playlists', ':scope > div > .section-title');
   }
 
   static showDetail(id) {
@@ -5887,6 +5890,7 @@ class PlaylistManager {
       </div>`;
 
     PlaylistManager.bindDrag(id);
+    animateDevLibraryHeading(main, JSON.stringify(['playlist', id]), '.layout-playlist-hero');
   }
 
   static bindDrag(id) {
@@ -6909,6 +6913,7 @@ class ViewManager {
 
       document.querySelectorAll('.nav-item').forEach(i => i.classList.toggle('active', i.dataset.view === 'home'));
       QueueManager.render();
+      animateDevLibraryHeading(main, 'home', '#homeView .hero-now-meta');
       return;
     }
 
@@ -6922,6 +6927,9 @@ class ViewManager {
     if (place === 'stats') renderStatsView();
     if (place === 'album') AlbumManager.show();
     if (place === 'playlists') PlaylistManager.show();
+    if (['search', 'downloads', 'stats'].includes(place)) {
+      animateDevLibraryHeading(main, place, '#' + place + 'View .search-panel > h2');
+    }
   }
 }
 
@@ -20962,3 +20970,22 @@ function prepareDevTabMotion(previous, next) {
   next.style.setProperty('--ym-tab-y', y + 'px');
 }
 
+
+
+/* Animate only small headings on a real library view change. Re-rendering a
+   playlist after a reorder, download progress and search typing stay instant. */
+function animateDevLibraryHeading(main, key, selector) {
+  if (!main || main.dataset.ymLibraryView === key) return;
+  main.dataset.ymLibraryView = key;
+  if (document.body.classList.contains('performance-mode') ||
+      !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+  const heading = main.querySelector(selector);
+  if (!heading || typeof heading.animate !== 'function') return;
+  // Animate the text inside detail heroes rather than the artwork or tracklist.
+  const target = heading.matches('.album-hero, .layout-playlist-hero')
+    ? heading.querySelector('h1') : heading;
+  target?.animate?.([
+    { opacity: .55, translate: '0 6px' },
+    { opacity: 1, translate: '0 0' }
+  ], { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+}
