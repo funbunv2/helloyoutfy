@@ -16287,7 +16287,11 @@ function renderCard(bub, card) {
 }
 
 /* ---------- share menu (the music-note button in the composer) ---------- */
-function closeShare() { const p = $("ycSharePop"); if (p) setDevMotionMenuOpen(p, false); }
+function closeShare() {
+  const p = $("ycSharePop");
+  if (p) setDevMotionMenuOpen(p, false);
+  $("ycShareBtn")?.setAttribute("aria-expanded", "false");
+}
 
 function shareCard(kind, data) {
   if (!data) return;
@@ -16300,13 +16304,37 @@ function paintSharePop(pop) {
   const P = window.YoutifyPlayer || {};
   pop.textContent = "";
 
+  const icon = (path) => {
+    const host = mk("span", "yc-share-icon");
+    host.setAttribute("aria-hidden", "true");
+    host.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>';
+    return host;
+  };
+  const arrow = () => icon('<path d="M7 17 17 7M7 7h10v10"/>');
+
+  const head = mk("div", "yc-share-head");
+  head.append(mk("div", "yc-share-title", "Share"), mk("div", "yc-share-caption", "Songs and themes"));
+  pop.appendChild(head);
+
   const track = P.shareableTrack ? P.shareableTrack() : null;
-  const songBtn = mk("button", "yc-share-item");
+  pop.appendChild(mk("div", "yc-share-label", "Now playing"));
+  const songBtn = mk("button", "yc-share-item yc-share-track");
   songBtn.type = "button";
   const meta = mk("span", "meta");
-  meta.append(mk("div", "t", track ? "Share what's playing" : "Nothing playing"),
-              mk("div", "s", track ? track.title + (track.artist ? " — " + track.artist : "") : "Play a song first"));
-  songBtn.append(mk("span", "ico", "🎵"), meta);
+  meta.append(mk("span", "t", track ? track.title : "Nothing playing"),
+              mk("span", "s", track ? (track.artist || "Unknown artist") : "Play a song to share it"));
+  const art = mk("span", "yc-share-art");
+  art.appendChild(icon('<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>'));
+  if (track && /^[\w-]{11}$/.test(track.id || "")) {
+    const img = mk("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => img.remove();
+    img.src = "https://i.ytimg.com/vi/" + track.id + "/hqdefault.jpg";
+    art.appendChild(img);
+  }
+  songBtn.append(art, meta, arrow());
   songBtn.disabled = !track;
   songBtn.onclick = (e) => {
     e.stopPropagation();
@@ -16318,24 +16346,37 @@ function paintSharePop(pop) {
   };
   pop.appendChild(songBtn);
 
-  pop.appendChild(mk("div", "yc-share-label", "Share a theme"));
   const themes = (P.listCustomThemes ? P.listCustomThemes() : [])
     .map((t) => (P.sanitizeTheme ? P.sanitizeTheme(t) : null))
     .filter(Boolean);
+  const label = mk("div", "yc-share-label yc-share-themes-label");
+  label.append(mk("span", "", "Your themes"), mk("span", "yc-share-count", String(themes.length)));
+  pop.appendChild(label);
+  const list = mk("div", "yc-share-list");
   if (!themes.length) {
-    pop.appendChild(mk("div", "yc-share-empty", "No custom themes yet — make one in Settings"));
+    const empty = mk("div", "yc-share-empty");
+    empty.append(mk("span", "t", "No custom themes yet"),
+                 mk("span", "s", "Create a theme in Settings to share it here."));
+    list.appendChild(empty);
   }
   themes.forEach((t) => {
-    const row = mk("button", "yc-share-item");
+    const row = mk("button", "yc-share-item yc-share-theme");
     row.type = "button";
-    const dot = mk("span", "yc-share-dot");
-    dot.style.background = "linear-gradient(135deg," + t.theme[0] + " 50%," + t.theme[6] + " 50%)";
+    const preview = mk("span", "yc-share-preview");
+    preview.style.backgroundColor = t.theme[0];
+    preview.setAttribute("aria-hidden", "true");
+    [["rail", 2], ["line", 4], ["control", 6], ["accent", 7]].forEach(([cls, i]) => {
+      const part = mk("i", cls);
+      part.style.backgroundColor = t.theme[i];
+      preview.appendChild(part);
+    });
     const m2 = mk("span", "meta");
-    m2.append(mk("div", "t", t.name));
-    row.append(dot, m2);
+    m2.append(mk("span", "t", t.name), mk("span", "s", "Custom theme"));
+    row.append(preview, m2, arrow());
     row.onclick = (e) => { e.stopPropagation(); closeShare(); shareCard("theme", t); };
-    pop.appendChild(row);
+    list.appendChild(row);
   });
+  pop.appendChild(list);
 }
 
 /* Adds the share button + menu if the page doesn't have them yet, so an older
@@ -16347,7 +16388,10 @@ function ensureShareUi() {
       const b = document.createElement("button");
       b.className = "yc-attach";
       b.id = "ycShareBtn";
+      b.type = "button";
       b.title = "Share a song or theme";
+      b.setAttribute("aria-controls", "ycSharePop");
+      b.setAttribute("aria-expanded", "false");
       b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>';
       b.onclick = (e) => toggleShare(e);
       if (anchor.id === "ycPictureBtn") anchor.after(b);
@@ -16357,6 +16401,9 @@ function ensureShareUi() {
   if (!$("ycSharePop")) {
     const pop = mk("div", "yc-share-pop");
     pop.id = "ycSharePop";
+    pop.setAttribute("role", "group");
+    pop.setAttribute("aria-label", "Share songs and themes");
+    pop.inert = true;
     const emoji = $("ycEmojiPop"), comp = $("ycComposeDock") || $("ycComposer");
     if (emoji && emoji.parentNode) emoji.after(pop);
     else if (comp && comp.parentNode) comp.before(pop);
@@ -16368,9 +16415,11 @@ function toggleShare() {
   if (!pop) return;
   if (pop.classList.contains("open")) { closeShare(); return; }
   closeEmoji();
+  closeMentionPop();
   paintSharePop(pop);
   setDevMotionMenuOpen(pop, true);
   const button = $("ycShareBtn");
+  button?.setAttribute("aria-expanded", "true");
   if (button && devMotionEnabled()) {
     const trigger = button.getBoundingClientRect();
     const menu = pop.getBoundingClientRect();
@@ -16418,27 +16467,78 @@ function toggleShare() {
 .yc-card-note { margin-top: 5px; font-size: 11.5px; color: var(--text-muted); }
 .yc-share-pop {
   display: none; position: absolute; z-index: 40; left: 12px; right: 12px; bottom: 76px;
-  background: var(--bg-secondary); border: 1px solid var(--border-hover, var(--border));
-  border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,0.55); padding: 6px;
-  max-height: 300px; overflow-y: auto;
+  max-height: min(340px, calc(100% - 86px)); box-sizing: border-box;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
 }
 .yc-share-pop.open { display: block; }
-.yc-share-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; border: none;
-  color: var(--text-primary); font: inherit; font-size: 13.5px; text-align: left;
-  padding: 8px 10px; border-radius: 10px; cursor: pointer;
+#ycPanel #ycSharePop {
+  padding: 8px;
+  background: var(--layout-solid, var(--bg-secondary));
+  color: var(--layout-ink, var(--text-primary));
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: 0 10px 28px rgba(0,0,0,.24);
 }
-.yc-share-item:hover:not(:disabled) { background: rgba(255,255,255,0.07); }
-.yc-share-item:disabled { opacity: .5; cursor: default; }
-.yc-share-item .ico, .yc-share-dot {
-  width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; display: grid; place-items: center;
-  background: rgba(255,255,255,0.07); font-size: 15px; border: 1px solid rgba(255,255,255,0.12); box-sizing: border-box;
+body.performance-mode #ycPanel #ycSharePop { box-shadow: none; }
+.yc-share-head { padding: 5px 7px 9px; }
+.yc-share-title { font-size: 16px; font-weight: 650; line-height: 1.35; }
+.yc-share-caption { font-size: 12px; color: var(--layout-muted, var(--text-secondary)); }
+.yc-share-label {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 7px; font-size: 12px; font-weight: 600;
+  color: var(--layout-muted, var(--text-secondary));
 }
-.yc-share-item .meta { min-width: 0; flex: 1; }
-.yc-share-item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yc-share-item .s { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yc-share-label { padding: 8px 10px 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
-.yc-share-empty { padding: 6px 10px 8px; font-size: 12.5px; color: var(--text-muted); }
+.yc-share-themes-label {
+  margin-top: 9px; padding-top: 9px;
+  border-top: 1px solid var(--layout-stroke, var(--border));
+}
+.yc-share-count { font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 500; }
+.yc-share-list { display: grid; gap: 2px; }
+#ycPanel #ycSharePop .yc-share-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0;
+  box-sizing: border-box; text-align: start; background: transparent; border: 1px solid transparent;
+  color: inherit; font: inherit; padding: 6px;
+  border-radius: 10px; cursor: pointer;
+}
+#ycPanel #ycSharePop .yc-share-track {
+  background: var(--layout-inset-surface, var(--bg-tertiary));
+  border-color: var(--layout-stroke, var(--border));
+}
+#ycPanel #ycSharePop .yc-share-item:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--layout-hover, var(--bg-hover));
+  border-color: var(--layout-edge, var(--border));
+}
+#ycPanel #ycSharePop .yc-share-item:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px;
+}
+.yc-share-item:disabled { opacity: .55; cursor: default; }
+.yc-share-item .meta { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.yc-share-item .t, .yc-share-item .s { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.yc-share-item .t { font-size: 13px; font-weight: 600; }
+.yc-share-item .s { font-size: 11.5px; color: var(--layout-muted, var(--text-secondary)); }
+.yc-share-icon { display: grid; place-items: center; flex: none; color: var(--layout-muted, var(--text-secondary)); }
+.yc-share-icon svg { width: 15px; height: 15px; }
+.yc-share-item:disabled > .yc-share-icon { visibility: hidden; }
+.yc-share-art, .yc-share-preview {
+  position: relative; flex: none; width: 40px; height: 40px; overflow: hidden;
+  border-radius: 8px; border: 1px solid var(--layout-edge, var(--border)); box-sizing: border-box;
+}
+.yc-share-art { display: grid; place-items: center; background: var(--layout-inset-surface, var(--bg-tertiary)); }
+.yc-share-art .yc-share-icon svg { width: 19px; height: 19px; }
+.yc-share-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.yc-share-preview i { position: absolute; display: block; border-radius: 3px; }
+.yc-share-preview .rail { inset: 5px auto 5px 5px; width: 8px; }
+.yc-share-preview .line { top: 7px; left: 17px; right: 5px; height: 4px; }
+.yc-share-preview .control { left: 17px; right: 5px; bottom: 6px; height: 10px; }
+.yc-share-preview .accent { top: 16px; left: 17px; width: 11px; height: 4px; }
+.yc-share-empty { display: grid; gap: 3px; padding: 7px 8px 9px; font-size: 12px; }
+.yc-share-empty .t { font-weight: 600; }
+.yc-share-empty .s { color: var(--layout-muted, var(--text-secondary)); line-height: 1.4; }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) #ycPanel #ycSharePop .yc-share-item {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+}
 `;
   document.head.appendChild(s);
 })();
@@ -18058,7 +18158,7 @@ function showView(v) {
     state.openThread = null;
     threadPage = null;
   }
-  if (v !== state.view) { cancelCompose(); closeMentionPop(); closeEmoji(); }
+  if (v !== state.view) { cancelCompose(); closeMentionPop(); closeEmoji(); closeShare(); }
   closeReactPicker();
   if (v !== "me" && v !== "profile") state.lastView = v;
   state.view = v;
@@ -18474,6 +18574,7 @@ function startEdit(m) {
   if (!m || m.uid !== state.uid) return;
   if (imageSrcOf(m)) { say("Pictures can't be edited — delete and resend."); return; }
   if (cardOf(m)) { say("Cards can't be edited — delete and resend."); return; }
+  closeShare();
   compose.mode = "edit";
   compose.target = m;
   paintComposeChip();

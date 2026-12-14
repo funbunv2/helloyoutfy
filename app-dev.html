@@ -3211,7 +3211,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         </div>
       </div>
 
-      <div class="yc-share-pop" id="ycSharePop"></div>
+      <div class="yc-share-pop" id="ycSharePop" role="group" aria-label="Share songs and themes" inert></div>
 
       <div class="yc-mention-pop" id="ycMentionPop"></div>
 
@@ -3248,7 +3248,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
                 <path d="M21 15l-5-5L5 21"></path>
               </svg>
             </button>
-            <button class="yc-attach" id="ycShareBtn" onclick="YoutifyChat.toggleShare(event)" title="Share a song or theme">
+            <button type="button" class="yc-attach" id="ycShareBtn" onclick="YoutifyChat.toggleShare(event)" title="Share a song or theme" aria-controls="ycSharePop" aria-expanded="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M9 18V5l12-2v13"></path>
                 <circle cx="6" cy="18" r="3"></circle>
