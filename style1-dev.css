@@ -6839,18 +6839,39 @@ body.effects-open .player-right .effects-toggle-btn {
 body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important; }
 
 .yc-react-picker {
-  display: none; position: absolute; z-index: 30;
-  background: var(--bg-secondary); border: 1px solid var(--border-hover);
-  border-radius: 999px; padding: 5px 7px; gap: 2px;
-  box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+  display: none; position: absolute; z-index: 41;
+  box-sizing: border-box; width: max-content; max-width: calc(100% - 16px);
+  flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px;
 }
+#ycPanel #ycReactPicker {
+  --yc-reaction-surface: var(--layout-solid, var(--bg-secondary, #252832));
+  --yc-reaction-base: var(--bg-primary, #15171d);
+  background: linear-gradient(var(--yc-reaction-surface), var(--yc-reaction-surface)),
+    linear-gradient(var(--yc-reaction-base), var(--yc-reaction-base)), #15171d !important;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 12px; box-shadow: 0 8px 24px #0004;
+  color: var(--layout-ink, var(--text-primary));
+}
+body.performance-mode #ycPanel #ycReactPicker { box-shadow: none; }
 .yc-react-picker.open { display: flex; }
-.yc-react-picker button {
-  background: none; border: none; cursor: pointer; font-size: 18px;
-  line-height: 1; padding: 4px 5px; border-radius: 8px;
+#ycPanel #ycReactPicker button {
+  display: grid; place-items: center; flex: none; box-sizing: border-box;
+  width: 28px; height: 28px; padding: 0; border-radius: 7px;
+  background: transparent; border: 1px solid transparent; cursor: pointer;
+  font: inherit; font-size: 16px; line-height: 1; color: inherit;
 }
-.yc-react-picker button:hover { background: rgba(255,255,255,0.12); transform: scale(1.15); }
-.yc-react-picker button.mine { background: rgba(var(--shadow-glow), 0.22); }
+#ycPanel #ycReactPicker button .yc-twemoji { display: block; width: 17px; height: 17px; margin: 0; }
+#ycPanel #ycReactPicker button:is(:hover, :focus-visible) {
+  background: var(--layout-hover, var(--bg-hover)) !important;
+  border-color: var(--layout-edge, var(--border)); transform: none;
+}
+#ycPanel #ycReactPicker button.mine {
+  background: color-mix(in srgb, var(--accent) 15%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--layout-edge, var(--border)));
+}
+#ycPanel #ycReactPicker button:focus-visible { outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px; }
+#ycPanel #ycReactPicker .yc-react-more { color: var(--layout-muted, var(--text-secondary)); }
+#ycPanel #ycReactPicker .yc-react-more svg { display: block; width: 16px; height: 16px; }
 
 .yc-jam {
   display: none; align-items: center; gap: 9px;
@@ -6911,22 +6932,43 @@ body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important
 }
 .yc-receipt.seen { color: var(--accent); font-weight: 600; }
 
-.yc-reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.yc-reacts {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px;
+  margin: 0; min-width: 0; max-width: 100%;
+}
 .yc-msg.mine .yc-reacts { justify-content: flex-end; }
-.yc-react {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: rgba(255,255,255,0.07); border: 1px solid var(--border);
-  border-radius: 999px; padding: 2px 8px; cursor: pointer;
-  font-size: 12.5px; line-height: 1.5; font-family: inherit;
-  color: var(--text-secondary); transition: var(--transition);
+#ycPanel .yc-react {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  flex: none; box-sizing: border-box; height: 23px; min-width: 32px;
+  padding: 0 6px; border-radius: 999px; cursor: pointer;
+  background: var(--layout-inset-surface, var(--bg-tertiary)) !important;
+  border: 1px solid var(--layout-stroke, var(--border));
+  color: var(--layout-muted, var(--text-secondary));
+  font: inherit; font-size: 12px; line-height: 1;
+  box-shadow: none;
 }
-.yc-react:hover { background: rgba(255,255,255,0.14); border-color: var(--border-hover); }
-.yc-react.mine {
-  background: rgba(var(--shadow-glow), 0.18);
-  border-color: var(--accent);
-  color: var(--text-primary);
+#ycPanel .yc-react:is(:hover, :focus-visible) {
+  background: var(--layout-hover, var(--bg-hover)) !important;
+  border-color: var(--layout-edge, var(--border-hover));
+  color: var(--layout-ink, var(--text-primary));
 }
-.yc-react .n { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#ycPanel .yc-react.mine {
+  background: color-mix(in srgb, var(--accent) 13%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--layout-edge, var(--border)));
+  color: var(--layout-ink, var(--text-primary));
+}
+#ycPanel .yc-react.mine:hover {
+  background: color-mix(in srgb, var(--accent) 23%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
+}
+#ycPanel .yc-react:focus-visible { outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: 1px; }
+.yc-react .n { font-size: 10px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+#ycPanel .yc-react .yc-reaction-emoji {
+  display: grid; place-items: center; flex: none;
+  width: 14px; height: 14px; font-size: 13px; line-height: 1;
+}
+#ycPanel .yc-react .yc-twemoji {
+  display: block; width: 14px; height: 14px; margin: 0; object-fit: contain;
+}
 
 .yc-emoji-fallback { cursor: help; }
 .yc-twemoji {
@@ -6934,7 +6976,7 @@ body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important
   vertical-align: baseline; display: inline-block; object-fit: contain;
 }
 .yc-msg-bubble.jumbo .yc-twemoji { height: 1.05em; width: 1.05em; margin-bottom: -0.12em; }
-.yc-react .yc-twemoji, .yc-emoji-cell .yc-twemoji { height: 1.15em; width: 1.15em; margin-bottom: -0.2em; }
+.yc-emoji-cell .yc-twemoji { height: 1.15em; width: 1.15em; margin-bottom: -0.2em; }
 .yc-mention { color: var(--accent); font-weight: 700; }
 .yc-msg.mine .yc-msg-bubble .yc-mention { color: var(--accent-ink, #0a0a0f); text-decoration: underline; }
 .yc-mention.me {

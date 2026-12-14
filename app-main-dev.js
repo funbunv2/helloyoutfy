@@ -17317,8 +17317,16 @@ function buildMessageRow(m, ctx) {
         const users = reactorsOf(m, emoji);
         if (!users.length) return;
         const chip = document.createElement("button");
-        chip.className = "yc-react" + (users.includes(state.uid) ? " mine" : "");
-        appendWithEmoji(chip, emoji);
+        const reacted = users.includes(state.uid);
+        chip.className = "yc-react" + (reacted ? " mine" : "");
+        chip.type = "button";
+        chip.setAttribute("aria-pressed", String(reacted));
+        chip.setAttribute("aria-label", (reacted ? "Remove" : "Add") + " reaction " + emoji + ", " + users.length);
+        const glyph = document.createElement("span");
+        glyph.className = "yc-reaction-emoji";
+        glyph.setAttribute("aria-hidden", "true");
+        appendWithEmoji(glyph, emoji);
+        chip.appendChild(glyph);
         const n = document.createElement("span");
         n.className = "n";
         n.textContent = String(users.length);
@@ -19015,15 +19023,22 @@ function openReactPicker(m, anchor) {
   pop.innerHTML = "";
   REACTION_SET.forEach((emoji) => {
     const b = document.createElement("button");
+    b.type = "button";
     setEmoji(b, emoji);
     b.title = emoji;
-    if (reactorsOf(m, emoji).includes(state.uid)) b.classList.add("mine");
+    b.setAttribute("aria-label", "React " + emoji);
+    const reacted = reactorsOf(m, emoji).includes(state.uid);
+    b.setAttribute("aria-pressed", String(reacted));
+    if (reacted) b.classList.add("mine");
     b.onclick = (e) => { e.stopPropagation(); closeReactPicker(); toggleReaction(m, emoji); };
     pop.appendChild(b);
   });
   const more = document.createElement("button");
-  more.textContent = "\u2795";
+  more.type = "button";
+  more.className = "yc-react-more";
+  more.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   more.title = "More emoji";
+  more.setAttribute("aria-label", "More emoji");
   more.onclick = (e) => {
     e.stopPropagation();
     closeReactPicker();
@@ -19036,11 +19051,13 @@ function openReactPicker(m, anchor) {
   const a = anchor.getBoundingClientRect();
   const p = panel.getBoundingClientRect();
   const w = pop.offsetWidth || 240;
+  const h = pop.offsetHeight || 38;
   let left = a.left - p.left + a.width / 2 - w / 2;
   left = Math.max(8, Math.min(left, p.width - w - 8));
-  let top = a.top - p.top - (pop.offsetHeight || 46) - 8;
+  let top = a.top - p.top - h - 6;
   const below = top < 8;
-  if (below) top = a.bottom - p.top + 8;
+  if (below) top = a.bottom - p.top + 6;
+  top = Math.max(8, Math.min(top, p.height - h - 8));
   pop.style.left = left + "px";
   pop.style.top = top + "px";
   if (devMotionEnabled()) {
