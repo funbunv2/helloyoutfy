@@ -1690,8 +1690,8 @@ function uqRender() {
   for (const list of document.querySelectorAll('#uqList, #uqEmbedList, [data-widget="queue"] .uq-embed-list')) list.innerHTML = html;
   const badge = document.getElementById('uqBadge');
   if (badge) {
-    badge.textContent = userQueue.length > 99 ? '99+' : userQueue.length;
     badge.classList.toggle('show', userQueue.length > 0);
+    updateDevCountBadge(badge, userQueue.length > 99 ? '99+' : String(userQueue.length));
   }
   ['uqCount', 'uqEmbedCount'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = userQueue.length; });
   uqRenderNow();
@@ -15724,10 +15724,10 @@ function recountUnread() {
   state.unreadNews = news;
   state.unread = dms + room + news;
 
-  const b = $("ycDmBadge");    if (b) b.textContent = dms  ? String(dms)  : "";
-  const r = $("ycRoomBadge");  if (r) r.textContent = room ? (room > 99 ? "99+" : String(room)) : "";
-  const nw = $("ycNewsBadge"); if (nw) nw.textContent = news ? (news > 99 ? "99+" : String(news)) : "";
-  const pip = $("ycNavPip");   if (pip) pip.textContent = state.unread ? String(state.unread) : "";
+  updateDevCountBadge($("ycDmBadge"), dms ? String(dms) : "");
+  updateDevCountBadge($("ycRoomBadge"), room ? (room > 99 ? "99+" : String(room)) : "");
+  updateDevCountBadge($("ycNewsBadge"), news ? (news > 99 ? "99+" : String(news)) : "");
+  updateDevCountBadge($("ycNavPip"), state.unread ? String(state.unread) : "");
 
   updateTitleUnread(threads, room + news);
 }
@@ -20988,4 +20988,23 @@ function animateDevLibraryHeading(main, key, selector) {
     { opacity: .55, translate: '0 6px' },
     { opacity: 1, translate: '0 0' }
   ], { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+}
+
+
+/* Keep badge rendering idempotent. Only newly increased visible counts get
+   a brief pulse; reading messages or background refreshes never replay it. */
+function updateDevCountBadge(badge, value) {
+  if (!badge) return;
+  const next = String(value);
+  const previous = badge.textContent;
+  if (previous === next) return;
+  badge.textContent = next;
+  const numeric = text => text.endsWith('+') ? (Number.parseInt(text, 10) || 0) + 1 : (Number(text) || 0);
+  if (numeric(next) <= numeric(previous) ||
+      document.body.classList.contains('performance-mode') ||
+      !window.matchMedia('(prefers-reduced-motion: no-preference)').matches ||
+      typeof badge.animate !== 'function') return;
+  // No layout measurements, timers, or changes to notification counts.
+  badge.animate([{ scale: '.82' }, { scale: '1.12', offset: .58 }, { scale: '1' }],
+    { duration: 240, easing: 'cubic-bezier(.22, 1, .36, 1)' });
 }
