@@ -19051,17 +19051,18 @@ function openReactPicker(m, anchor) {
   const a = anchor.getBoundingClientRect();
   const p = panel.getBoundingClientRect();
   const available = Math.max(0, p.width - 16);
-  const size = 40, gap = 5, chrome = 18;
+  const size = 34, gap = 2, chrome = 12;
   const fit = Math.max(1, Math.floor((available - chrome + gap) / (size + gap)));
   const total = REACTION_SET.length + 1;
   const cols = fit >= total ? total : Math.min(fit, Math.ceil(total / Math.ceil(total / fit)));
   pop.style.setProperty("--yc-reaction-cols", String(cols));
+  pop.style.setProperty("--yc-reaction-radius", cols === total ? "999px" : "20px");
   // Only exceptionally narrow panels need smaller targets.
   pop.style.setProperty("--yc-reaction-size", Math.min(size, Math.max(1, available - chrome)) + "px");
   setDevMotionMenuOpen(pop, true);
   // Anchor to the button, then nudge it back inside the panel.
   const w = pop.offsetWidth || 240;
-  const h = pop.offsetHeight || 56;
+  const h = pop.offsetHeight || 46;
   let left = a.left - p.left + a.width / 2 - w / 2;
   left = Math.max(8, Math.min(left, p.width - w - 8));
   let top = a.top - p.top - h - 6;

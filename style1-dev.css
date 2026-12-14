@@ -6840,53 +6840,55 @@ body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important
 
 .yc-react-picker {
   --yc-reaction-cols: 9;
-  --yc-reaction-size: 40px;
+  --yc-reaction-size: 34px;
+  --yc-reaction-radius: 999px;
   display: none; position: absolute; z-index: 41;
   box-sizing: border-box; width: max-content; max-width: calc(100% - 16px);
   grid-template-columns: repeat(var(--yc-reaction-cols), var(--yc-reaction-size));
-  align-items: center; justify-content: center; gap: 5px; padding: 8px;
+  align-items: center; justify-content: center; gap: 2px; padding: 5px;
 }
+/* The reaction picker is an extension of the message-action toolbar,
+   not a separate rectangular menu. Use the same surface and circular controls. */
 #ycPanel #ycReactPicker {
-  --yc-reaction-surface: var(--layout-solid, var(--bg-secondary, #252832));
-  --yc-reaction-base: var(--bg-primary, #15171d);
-  background: linear-gradient(var(--yc-reaction-surface), var(--yc-reaction-surface)),
-    linear-gradient(var(--yc-reaction-base), var(--yc-reaction-base)), #15171d !important;
+  background: var(--yc-action-surface, var(--bg-elevated, var(--bg-secondary))) !important;
   border: 1px solid var(--layout-edge, var(--border));
-  border-radius: var(--radius-md, 16px);
-  box-shadow: 0 10px 28px #0004;
+  border-radius: var(--yc-reaction-radius);
   color: var(--layout-ink, var(--text-primary));
+  box-shadow: 0 4px 12px #0003;
+  backdrop-filter: blur(14px) saturate(115%);
+  -webkit-backdrop-filter: blur(14px) saturate(115%);
 }
-body.performance-mode #ycPanel #ycReactPicker { box-shadow: none; }
+body.performance-mode #ycPanel #ycReactPicker {
+  background: var(--bg-secondary) !important;
+  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
 .yc-react-picker.open { display: grid; }
 #ycPanel #ycReactPicker button {
   display: grid; place-items: center; box-sizing: border-box;
   width: var(--yc-reaction-size); height: var(--yc-reaction-size);
-  padding: 0; border-radius: 11px;
-  background: transparent; border: 1px solid transparent; cursor: pointer;
-  font: inherit; font-size: 23px; line-height: 1; color: inherit;
+  padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer;
+  font: inherit; font-size: 20px; line-height: 1; color: inherit;
 }
 #ycPanel #ycReactPicker button .yc-twemoji {
-  display: block; width: 24px; height: 24px; margin: 0; object-fit: contain;
+  display: block; width: 20px; height: 20px; margin: 0; object-fit: contain;
 }
 #ycPanel #ycReactPicker button:is(:hover, :focus-visible) {
   background: var(--layout-hover, var(--bg-hover)) !important;
-  border-color: var(--layout-edge, var(--border));
   transform: none;
 }
 #ycPanel #ycReactPicker button.mine {
-  background: color-mix(in srgb, var(--accent) 18%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--layout-edge, var(--border)));
+  background: var(--layout-active, var(--bg-hover)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
 }
 #ycPanel #ycReactPicker button:focus-visible {
   outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px;
 }
 #ycPanel #ycReactPicker .yc-react-more {
-  background: var(--layout-inset-surface, var(--bg-tertiary)) !important;
   color: var(--layout-muted, var(--text-secondary));
-  border-color: var(--layout-stroke, var(--border));
 }
 #ycPanel #ycReactPicker .yc-react-more:hover { color: var(--layout-ink, var(--text-primary)); }
-#ycPanel #ycReactPicker .yc-react-more svg { display: block; width: 20px; height: 20px; }
+#ycPanel #ycReactPicker .yc-react-more svg { display: block; width: 17px; height: 17px; }
 
 
 .yc-jam {
@@ -7144,6 +7146,10 @@ body.performance-mode #ycPanel #ycReactPicker { box-shadow: none; }
 .yc-msg.mine .yc-msg-line { flex-direction: row-reverse; }
 .yc-msg-line > .yc-msg-bubble { min-width: 0; }
 
+/* Shared glass surface for message actions and their reaction picker. */
+#ycPanel {
+  --yc-action-surface: color-mix(in srgb, var(--layout-solid, var(--bg-secondary)) 78%, transparent);
+}
 /* Reserve the same space before and after showing the actions. */
 .yc-msg-actions {
   --yc-actions-enter: -3px;
@@ -7155,7 +7161,7 @@ body.performance-mode #ycPanel #ycReactPicker { box-shadow: none; }
   border: 1px solid var(--layout-edge, var(--border));
   border-radius: 999px;
   background: var(--bg-elevated, var(--bg-secondary));
-  background: color-mix(in srgb, var(--layout-solid, var(--bg-secondary)) 78%, transparent);
+  background: var(--yc-action-surface, var(--bg-elevated, var(--bg-secondary)));
   opacity: 0;
   pointer-events: none;
 }
