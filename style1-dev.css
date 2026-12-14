@@ -8385,3 +8385,56 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     transition-duration: 80ms;
   }
 }
+
+/* ===== Dev motion studies, pass 7: reversible menu transitions ===== */
+/* Progressive enhancement: unsupported browsers keep the one-shot entrances
+   from earlier passes. Closing never delays the actual menu state or focus. */
+@supports (transition-behavior: allow-discrete) {
+  @media (prefers-reduced-motion: no-preference) {
+    body:not(.performance-mode) :is(.queue-overflow-menu, .track-context-menu,
+      .yc-emoji-pop, .yc-share-pop, .yc-react-picker) {
+      animation: none;
+      opacity: 0;
+      scale: .975;
+      pointer-events: none;
+      transition: opacity 135ms ease, scale 150ms var(--ym-settle),
+        display 150ms allow-discrete;
+    }
+    body:not(.performance-mode) :is(.queue-overflow-menu.open, .track-context-menu.open,
+      .yc-emoji-pop.open, .yc-share-pop.open, .yc-react-picker.open) {
+      animation: none;
+      opacity: 1;
+      scale: 1;
+      pointer-events: auto;
+      transition: opacity 160ms ease, scale 200ms var(--ym-settle),
+        display 200ms allow-discrete;
+    }
+    @starting-style {
+      body:not(.performance-mode) :is(.queue-overflow-menu.open, .track-context-menu.open,
+        .yc-emoji-pop.open, .yc-share-pop.open, .yc-react-picker.open) {
+        opacity: 0;
+        scale: .975;
+      }
+    }
+    body:not(.performance-mode) :is(.queue-overflow-menu, .track-context-menu) {
+      transform-origin: top left;
+    }
+    body:not(.performance-mode) .queue-overflow-menu { transform-origin: top right; }
+    body:not(.performance-mode) :is(.yc-emoji-pop, .yc-share-pop) {
+      transform-origin: bottom left;
+    }
+  }
+}
+
+/* Fade outgoing EQ/queue faces only; lyrics never become a large animated
+   layer. Inactive faces remain inert from the synchronous switching logic. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) #player #playerEmbedStage
+    :is(.player-embed-eq, .player-embed-queue) {
+    transition: opacity 150ms var(--ym-settle), visibility 0s linear 150ms;
+  }
+  body:not(.performance-mode) #player #playerEmbedStage.flipped:not(.show-queue) .player-embed-eq,
+  body:not(.performance-mode) #player #playerEmbedStage.show-queue .player-embed-queue {
+    transition: opacity 180ms var(--ym-settle), visibility 0s;
+  }
+}
