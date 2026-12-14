@@ -14372,6 +14372,7 @@ async function boot() {
   authfns.onAuthStateChanged(auth, (user) => {
     state.authUid = user ? user.uid : null;
     if (!user) endSessionLocal();
+    if (user && gateBusy) return;
     if (user && state.name) {
       // either a fresh login/signup, or Firebase quietly restoring a
       // session it remembered from last time — either way we're good.
@@ -14503,6 +14504,16 @@ function startSession() {
   const listeners = new AbortController();
   trackSession(() => listeners.abort());
   const listenerOptions = { signal: listeners.signal };
+
+  const setMessageDeletionEnabled = enabled => {
+    if (state.ownMessageDeletion === enabled) return;
+    state.ownMessageDeletion = enabled;
+    refreshVisible();
+  };
+  trackSession(onValue(ref(db, ROOT + "/features/ownMessageDeletion"), snapshot => {
+    setMessageDeletionEnabled(snapshot.val() === true);
+  }, () => setMessageDeletionEnabled(false)));
+  trackSession(() => { state.ownMessageDeletion = false; });
 
   meRef = ref(db, `${ROOT}/presence/${state.uid}`);
 
@@ -15667,7 +15678,7 @@ function countUnreadSnapshot(snap, uid, read) {
   let count = 0;
   snap.forEach(child => {
     const m = child.val();
-    if (m && m.uid !== uid && (Number(m.ts) || 0) > read) count++;
+    if (m && m.kind !== "deleted" && m.uid !== uid && (Number(m.ts) || 0) > read) count++;
   });
   return count;
 }
@@ -15773,7 +15784,7 @@ function recountUnread() {
   let dms = 0;
   Object.entries(threads).forEach(([other, t]) => {
     const read = readStamp(readKey(other));
-    if (t.lastFrom !== state.uid && (t.lastTs || 0) > read) dms++;
+    if (!t.lastDeleted && t.lastFrom !== state.uid && (t.lastTs || 0) > read) dms++;
   });
 
   let room = 0;
@@ -15887,9 +15898,11 @@ async function cacheWrite(tid, msgs, rev) {
 
 /* Written by whoever changes a thread, so everyone else can tell at a glance
    whether their copy is current. Deliberately tiny. */
-function bumpThreadMeta(tid, newestKey) {
+function bumpThreadMeta(tid, newestKey, deletedKey) {
   if (!db || !tid) return;
-  try { dbfns.set(dbfns.ref(db, `${metaPath(tid)}`), { k: newestKey || "", r: Date.now() }).catch(() => {}); }
+  const fields = { k: newestKey || "", r: Date.now() };
+  if (deletedKey) fields.deletedKey = deletedKey;
+  try { return dbfns.update(dbfns.ref(db, metaPath(tid)), fields).catch(() => {}); }
   catch (e) {}
 }
 
@@ -15903,7 +15916,10 @@ function mergeThreadPages() {
      already had on disk. */
   const by = new Map();
   for (const m of threadPage.older) if (m && m.key) by.set(m.key, m);
-  for (const m of threadPage.live)  if (m && m.key) by.set(m.key, m);
+  for (const [key, message] of threadPage.deleted || []) {
+    if (by.has(key)) by.set(key, message);
+  }
+  for (const m of threadPage.live) if (m && m.key) by.set(m.key, threadPage.deleted?.get(m.key) || m);
   return [...by.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
 }
 
@@ -15993,7 +16009,7 @@ function openThread(uid, name) {
      200 messages, GIFs and all — on the heaviest thread that was tens of MB
      per open, and it's what ran the download bill into gigabytes. Older pages
      are fetched once, on demand, when you scroll up. */
-  threadPage = { tid, uid, older: [], live: [], loading: false, hasMore: true };
+  threadPage = { tid, uid, older: [], live: [], deleted: new Map(), loading: false, hasMore: true };
   openThreadSynced(tid, uid);
   showView("thread");
 }
@@ -16003,30 +16019,26 @@ async function openThreadSynced(tid, uid) {
   const { ref, query, limitToLast, startAfter, orderByKey, onChildAdded, onChildChanged, onChildRemoved, get } = dbfns;
   const tp = threadPage;
 
-  // 1. paint what we already have, before touching the network
+  // A cached page can contain a message deleted beyond the live query's window.
   const cached = await cacheRead(tid);
   if (threadPage !== tp) return;
-  if (cached && cached.msgs && cached.msgs.length) {
+  let fresh = false;
+  if (cached?.msgs?.length && cached.newestKey && startAfter && orderByKey &&
+      Date.now() - (cached.savedAt || 0) < CACHE_MAX_AGE) {
+    try {
+      const meta = await get(ref(db, metaPath(tid)));
+      const revision = meta.val()?.r;
+      fresh = !!revision && revision === cached.rev;
+    } catch (e) { fresh = false; }
+  }
+  if (threadPage !== tp) return;
+  if (fresh) {
     tp.older = cached.msgs;
     lastThreadMsgs = mergeThreadPages();
     renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
     paintThreadTop();
   }
 
-  // 2. has anything changed since we cached it?
-  let fresh = false;
-  if (cached && cached.newestKey && startAfter && orderByKey) {
-    try {
-      const meta = await get(ref(db, `${metaPath(tid)}`));
-      const v = meta && meta.val();
-      const young = Date.now() - (cached.savedAt || 0) < CACHE_MAX_AGE;
-      fresh = !!(v && v.r && v.r === cached.rev && young);
-    } catch (e) { fresh = false; }
-  }
-  if (threadPage !== tp) return;
-  tp.fresh = fresh;
-
-  // 3. listen
   const q = fresh
     ? query(ref(db, `${msgsPath(tid)}`), orderByKey(), startAfter(cached.newestKey))
     : query(ref(db, `${msgsPath(tid)}`), limitToLast(THREAD_PAGE));
@@ -16054,12 +16066,32 @@ async function openThreadSynced(tid, uid) {
     cacheThread(tid, lastThreadMsgs);
   };
   const kick = () => schedule("thread", apply);
-  const put = (s) => { liveMap.set(s.key, { key: s.key, ...s.val() }); kick(); };
+  const put = snapshot => {
+    const message = { ...snapshot.val(), key: snapshot.key };
+    liveMap.set(snapshot.key, message);
+    if (message.kind === "deleted") tp.deleted.set(snapshot.key, message);
+    kick();
+  };
 
+  let observedDeletion;
   const offs = [
     onChildAdded(q, put),
     onChildChanged(q, put),
-    onChildRemoved(q, (s) => { liveMap.delete(s.key); kick(); })
+    onChildRemoved(q, (s) => { liveMap.delete(s.key); kick(); }),
+    dbfns.onValue(ref(db, metaPath(tid)), async snapshot => {
+      const key = snapshot.val()?.deletedKey;
+      if (threadPage !== tp || !isFirebaseMessageKey(key) || key === observedDeletion) return;
+      observedDeletion = key;
+      if (tp.deleted.has(key) || (!tp.loading && !mergeThreadPages().some(message => message.key === key))) return;
+      try {
+        const deleted = (await get(ref(db, msgsPath(tid) + "/" + key))).val();
+        if (threadPage !== tp || deleted?.kind !== "deleted") return;
+        tp.deleted.set(key, { ...deleted, key });
+        kick();
+      } catch (error) {
+        console.debug("[chat] message deletion update unavailable", error?.code);
+      }
+    }, error => console.debug("[chat] thread metadata unavailable", error?.code))
   ];
   const emptyTimer = setTimeout(kick, 1200); // empty thread never fires a child event
   state.unsubThread = () => {
@@ -16987,7 +17019,7 @@ function buildMessageRow(m, ctx) {
       const who = document.createElement("span"); who.className = "who";
       who.textContent = m.replyTo.uid === state.uid ? "you" : (m.replyTo.name || "someone");
       const txt = document.createElement("span"); txt.className = "txt";
-      richPreview(txt, m.replyTo.text || "");
+      richPreview(txt, ctx.replyDeleted ? DELETED_MESSAGE_TEXT : (m.replyTo.text || ""));
       body.append(who, txt);
       q.append(bar, body);
       // sits ABOVE the bubble, so the bubble only ever sizes to its own content
@@ -17125,6 +17157,19 @@ function buildMessageRow(m, ctx) {
         edit.onclick = (e) => { e.stopPropagation(); startEdit(m); };
         acts.appendChild(edit);
       }
+      if (canDeleteOwnMessage(m, box.id)) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.title = "Delete message";
+        remove.setAttribute("aria-label", "Delete message");
+        remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M9 7V4h6v3m3 0-1 13H7L6 7"/></svg>';
+        const peer = box.id === "ycThreadScroll" ? state.openThread?.uid : null;
+        remove.onclick = event => {
+          event.stopPropagation();
+          void deleteOwnMessage(m, box.id, peer, remove);
+        };
+        acts.appendChild(remove);
+      }
       wrap.appendChild(acts);
     }
 
@@ -17207,6 +17252,7 @@ function renderMessages(box, msgs, emptyText, force) {
   tomorrow.setDate(tomorrow.getDate() + 1);
   let prev = null;
   let prevDay;
+  const deletedKeys = new Set(msgs.filter(message => message.kind === "deleted").map(message => message.key));
 
   msgs.forEach((m, idx) => {
     const day = dayLabel(m.ts, today, yesterday, tomorrow);
@@ -17239,13 +17285,15 @@ function renderMessages(box, msgs, emptyText, force) {
     const receiptLabel = showReceipt ? receiptFor(m) : null;
 
     const key = "msg\u0001" + (m.key || ("idx" + idx));
-    const sig = msgSignature(m, grouped, pinged, receiptLabel, continues);
+    const deleteAvailable = state.ownMessageDeletion === true && !state.kicked;
+    const replyDeleted = deletedKeys.has(m.replyTo?.key);
+    const sig = msgSignature(m, grouped, pinged, receiptLabel, continues) + Number(deleteAvailable) + Number(replyDeleted);
     const avatar = !isSystem && !continues ? pfpFor(m.uid) : null;
     const name = !isSystem && (!grouped || !continues) ? (mine ? state.name : m.name || nameFor(m.uid)) : null;
 
     let entry = cache.get(key);
     if (!entry || entry.sig !== sig || entry.avatar !== avatar || entry.name !== name) {
-      const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, quiet: first || !!entry });
+      const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, replyDeleted, quiet: first || !!entry });
       entry = { el, sig, avatar, name };
       cache.set(key, entry);
     }
@@ -17503,7 +17551,7 @@ function renderThreads() {
   entries.forEach((t) => {
     const isGroup = !!t.group;
     const online = !isGroup && !!state.people[t.uid];
-    const unread = t.lastFrom !== state.uid && (t.lastTs || 0) > readStamp(readKey(t.uid));
+    const unread = !t.lastDeleted && t.lastFrom !== state.uid && (t.lastTs || 0) > readStamp(readKey(t.uid));
     const name = nameFor(t.uid, t.name);
     const who = t.lastFrom === state.uid ? "you: " : (isGroup && t.lastName ? t.lastName + ": " : "");
     const fields = [name, isGroup, online, unread, who, t.lastText, t.lastTs, isGroup ? null : pfpFor(t.uid)];
@@ -17594,7 +17642,7 @@ function groupEntries() {
     out[gid] = {
       uid: gid, name: g.name, group: true,
       lastText: l.text || "", lastTs: l.ts || 0,
-      lastFrom: l.from || null, lastName: l.name || ""
+      lastFrom: l.from || null, lastName: l.name || "", lastDeleted: l.deleted === true
     };
   });
   return out;
@@ -17665,7 +17713,7 @@ function groupGone(gid) {
 /* newest-message preview shown in everyone's list */
 function touchGroup(gid, preview, ts) {
   return dbfns.update(dbfns.ref(db, `${ROOT}/groups/${gid}/info/last`), {
-    text: preview, ts, from: state.uid, name: state.name
+    text: preview, ts, from: state.uid, name: state.name, deleted: null
   });
 }
 
@@ -18228,10 +18276,10 @@ async function handlePictureFile(file) {
         await touchGroup(target.uid, preview, payload.ts);
       } else {
         await update(ref(db, `${ROOT}/dmIndex/${state.uid}/${target.uid}`), {
-          name: target.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: target.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
         await update(ref(db, `${ROOT}/dmIndex/${target.uid}/${state.uid}`), {
-          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
       }
       markThreadRead(target.uid, payload.ts);
@@ -18257,6 +18305,88 @@ function msgPath(key) {
     return `${msgsPath(threadId(state.uid, state.openThread.uid))}/${key}`;
   }
   return `${ROOT}/room/${key}`;
+}
+
+function isFirebaseMessageKey(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
+function canDeleteOwnMessage(message, boxId) {
+  return state.ownMessageDeletion === true && sessionStarted && !!state.authUid && !!state.uid && !state.kicked &&
+    (boxId === "ycRoomScroll" || boxId === "ycThreadScroll") &&
+    isFirebaseMessageKey(message?.key) && message.uid === state.uid && !message.system && message.kind !== "deleted";
+}
+
+const DELETED_MESSAGE_TEXT = "Message deleted.";
+
+async function deleteOwnMessage(message, boxId, peer, button) {
+  if (!canDeleteOwnMessage(message, boxId) || button.disabled) return;
+  const isThread = boxId === "ycThreadScroll";
+  if (isThread && (!isFirebaseMessageKey(peer) || state.view !== "thread" || peer !== state.openThread?.uid)) return;
+  if (!isThread && state.view !== "room") return;
+  if (!window.confirm("Delete this message for everyone?")) return;
+
+  const owner = state.uid;
+  const authUid = state.authUid;
+  const tid = isThread ? threadId(owner, peer) : null;
+  const path = tid ? msgsPath(tid) : ROOT + "/room";
+  const { ref, get, set } = dbfns;
+
+  button.disabled = true;
+  try {
+    const location = ref(db, path + "/" + message.key);
+    const current = (await get(location)).val();
+    if (state.authUid !== authUid || !canDeleteOwnMessage(message, boxId)) return;
+    if (!current || current.uid !== owner || current.system || current.kind === "deleted") {
+      say("That message can no longer be deleted.");
+      return;
+    }
+    // The rules verify ownership at the write. Keep the key for pagination
+    // and reply links while removing the original text and attachments.
+    const deleted = { uid: owner, ts: current.ts, system: true, kind: "deleted", text: DELETED_MESSAGE_TEXT };
+    await set(location, deleted);
+    if (state.authUid !== authUid || state.uid !== owner) return;
+    if (tid) {
+      if (threadPage?.tid === tid) {
+        threadPage.deleted.set(message.key, { ...deleted, key: message.key });
+        lastThreadMsgs = mergeThreadPages();
+        renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+      }
+      await bumpThreadMeta(tid, "", message.key);
+      if (state.authUid === authUid && state.uid === owner) {
+        if (threadPage?.tid === tid) cacheThread(tid, mergeThreadPages());
+        await updateDeletedMessagePreview(owner, peer, current.ts);
+      }
+    }
+    if (compose.target?.key === message.key) cancelCompose();
+  } catch (error) {
+    console.error("[chat] message deletion failed", error);
+    say("Couldn't delete that message.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function updateDeletedMessagePreview(owner, peer, timestamp) {
+  const { ref, get, runTransaction } = dbfns;
+  const group = isGroupId(peer);
+  const indexes = group ? [ROOT + "/groups/" + peer + "/info/last"] :
+    [ROOT + "/dmIndex/" + owner + "/" + peer, ROOT + "/dmIndex/" + peer + "/" + owner];
+  const matches = group
+    ? entry => entry?.from === owner && entry.ts === timestamp
+    : entry => entry?.lastFrom === owner && entry.lastTs === timestamp;
+  const results = await Promise.allSettled(indexes.map(async path => {
+    const index = ref(db, path);
+    if (!matches((await get(index)).val())) return;
+    await runTransaction(index, entry => {
+      if (!matches(entry)) return;
+      return group ? { ...entry, text: DELETED_MESSAGE_TEXT, deleted: true } :
+        { ...entry, lastText: DELETED_MESSAGE_TEXT, lastDeleted: true };
+    }, { applyLocally: false });
+  }));
+  for (const result of results) {
+    if (result.status === "rejected") console.debug("[chat] message preview update unavailable", result.reason?.code);
+  }
 }
 
 function excerptOf(m) {
@@ -18995,10 +19125,10 @@ async function send(override) {
         await touchGroup(other, preview, payload.ts);
       } else {
         await update(ref(db, `${ROOT}/dmIndex/${state.uid}/${other}`), {
-          name: state.openThread.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: state.openThread.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
         await update(ref(db, `${ROOT}/dmIndex/${other}/${state.uid}`), {
-          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
       }
       markThreadRead(other, payload.ts);
@@ -20338,17 +20468,15 @@ async function gateSubmit() {
       localStorage.setItem("yc_uid", state.uid);
       localStorage.setItem("yc_name", state.name);
 
-      /* Re-assert who owns this chat uid. If someone registered twice from the
-         same browser, the second account inherited the first one's uid while
-         accountLinks still pointed at the first — and any rule that checks the
-         link against auth.uid then rejects every message they send. Writing it
-         on login lets the account they actually use take ownership. */
+      // Restore the reverse link only after confirming the existing account binding.
       try {
         const authUid = auth.currentUser && auth.currentUser.uid;
         if (authUid) {
           const linkRef = ref(db, `${ROOT}/accountLinks/${state.uid}`);
           const cur = await get(linkRef);
-          if (cur.val() !== authUid) await dbSet(linkRef, authUid);
+          if (cur.val() === authUid) {
+            await dbSet(ref(db, `${ROOT}/authMap/${authUid}`), state.uid);
+          }
         }
       } catch (e) {
         console.warn("[chat] couldn't refresh the account link", e);
@@ -20402,15 +20530,18 @@ async function gateSubmit() {
         throw err;
       }
       const authUid = cred.user.uid;
+      state.uid = authUid;
+      localStorage.setItem("yc_uid", state.uid);
 
       await dbSet(ref(db, `${ROOT}/usernames/${key}`), { uid: state.uid, name: state.name, authUid, ts: Date.now() });
       await dbSet(ref(db, `${ROOT}/accountLinks/${state.uid}`), authUid);
+      await dbSet(ref(db, `${ROOT}/authMap/${authUid}`), state.uid);
     }
 
     $("ycPassInput").value = "";
     if ($("ycPass2Input")) $("ycPass2Input").value = "";
-    // the observer normally gets here first; this covers the case where it
-    // fired before the name was in place
+    // Start chat after both identity links are ready.
+    state.authUid = auth.currentUser?.uid || null;
     ensureSession();
     if (sessionStarted) showView("room");
   } catch (err) {

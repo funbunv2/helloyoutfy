@@ -13607,6 +13607,7 @@ async function boot() {
   authfns.onAuthStateChanged(auth, (user) => {
     state.authUid = user ? user.uid : null;
     if (!user) endSessionLocal();
+    if (user && gateBusy) return;
     if (user && state.name) {
       // either a fresh login/signup, or Firebase quietly restoring a
       // session it remembered from last time — either way we're good.
@@ -16572,7 +16573,7 @@ function groupGone(gid) {
 /* newest-message preview shown in everyone's list */
 function touchGroup(gid, preview, ts) {
   return dbfns.update(dbfns.ref(db, `${ROOT}/groups/${gid}/info/last`), {
-    text: preview, ts, from: state.uid, name: state.name
+    text: preview, ts, from: state.uid, name: state.name, deleted: null
   });
 }
 
@@ -17121,10 +17122,10 @@ async function handlePictureFile(file) {
         await touchGroup(target.uid, preview, payload.ts);
       } else {
         await update(ref(db, `${ROOT}/dmIndex/${state.uid}/${target.uid}`), {
-          name: target.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: target.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
         await update(ref(db, `${ROOT}/dmIndex/${target.uid}/${state.uid}`), {
-          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
       }
       markThreadRead(target.uid, payload.ts);
@@ -17802,10 +17803,10 @@ async function send(override) {
         await touchGroup(other, preview, payload.ts);
       } else {
         await update(ref(db, `${ROOT}/dmIndex/${state.uid}/${other}`), {
-          name: state.openThread.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: state.openThread.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
         await update(ref(db, `${ROOT}/dmIndex/${other}/${state.uid}`), {
-          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid
+          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
         });
       }
       markThreadRead(other, payload.ts);
@@ -19131,17 +19132,15 @@ async function gateSubmit() {
       localStorage.setItem("yc_uid", state.uid);
       localStorage.setItem("yc_name", state.name);
 
-      /* Re-assert who owns this chat uid. If someone registered twice from the
-         same browser, the second account inherited the first one's uid while
-         accountLinks still pointed at the first — and any rule that checks the
-         link against auth.uid then rejects every message they send. Writing it
-         on login lets the account they actually use take ownership. */
+      // Restore the reverse link only after confirming the existing account binding.
       try {
         const authUid = auth.currentUser && auth.currentUser.uid;
         if (authUid) {
           const linkRef = ref(db, `${ROOT}/accountLinks/${state.uid}`);
           const cur = await get(linkRef);
-          if (cur.val() !== authUid) await dbSet(linkRef, authUid);
+          if (cur.val() === authUid) {
+            await dbSet(ref(db, `${ROOT}/authMap/${authUid}`), state.uid);
+          }
         }
       } catch (e) {
         console.warn("[chat] couldn't refresh the account link", e);
@@ -19195,15 +19194,18 @@ async function gateSubmit() {
         throw err;
       }
       const authUid = cred.user.uid;
+      state.uid = authUid;
+      localStorage.setItem("yc_uid", state.uid);
 
       await dbSet(ref(db, `${ROOT}/usernames/${key}`), { uid: state.uid, name: state.name, authUid, ts: Date.now() });
       await dbSet(ref(db, `${ROOT}/accountLinks/${state.uid}`), authUid);
+      await dbSet(ref(db, `${ROOT}/authMap/${authUid}`), state.uid);
     }
 
     $("ycPassInput").value = "";
     if ($("ycPass2Input")) $("ycPass2Input").value = "";
-    // the observer normally gets here first; this covers the case where it
-    // fired before the name was in place
+    // Start chat after both identity links are ready.
+    state.authUid = auth.currentUser?.uid || null;
     ensureSession();
     if (sessionStarted) showView("room");
   } catch (err) {

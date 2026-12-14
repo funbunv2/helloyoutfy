@@ -159,7 +159,9 @@ async function submit(ev) {
         const authUid = auth.currentUser && auth.currentUser.uid;
         if (authUid) {
           const linkRef = ref(db, `${ROOT}/accountLinks/${uid}`);
-          if ((await get(linkRef)).val() !== authUid) await set(linkRef, authUid);
+          if ((await get(linkRef)).val() === authUid) {
+            await set(ref(db, `${ROOT}/authMap/${authUid}`), uid);
+          }
         }
       } catch (e) { console.warn("[gate] couldn't refresh account link", e); }
     } else {
@@ -175,10 +177,12 @@ async function submit(ev) {
       } catch (e) { /* can't tell — don't lock people out */ }
 
       const cred = await authfns.createUserWithEmailAndPassword(auth, pseudoEmail(key), pass);
+      uid = cred.user.uid;
       localStorage.setItem("yc_uid", uid);
       localStorage.setItem("yc_name", name);
       await set(ref(db, `${ROOT}/usernames/${key}`), { uid, name, authUid: cred.user.uid, ts: Date.now() });
       await set(ref(db, `${ROOT}/accountLinks/${uid}`), cred.user.uid);
+      await set(ref(db, `${ROOT}/authMap/${cred.user.uid}`), uid);
     }
 
     $("gPass").value = ""; $("gPass2").value = "";
