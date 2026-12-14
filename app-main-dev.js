@@ -4627,7 +4627,7 @@ window.YoutifyPlayer = {
     const t = queue[currentTrackIndex];
     if (!t) return null;
     const id = (typeof t.id === 'string' && /^[\w-]{11}$/.test(t.id)) ? t.id : null;
-    return { id, title: t.title || 'Unknown', artist: t.artist || '' };
+    return { id, title: t.title || 'Unknown', artist: t.artist || '', albumArt: t.albumArt || '' };
   },
   /* 'have' | 'downloading' | 'missing' for a track somebody shared */
   trackStatus(info) {
@@ -16324,14 +16324,26 @@ function paintSharePop(pop) {
   meta.append(mk("span", "t", track ? track.title : "Nothing playing"),
               mk("span", "s", track ? (track.artist || "Unknown artist") : "Play a song to share it"));
   const art = mk("span", "yc-share-art");
-  art.appendChild(icon('<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>'));
-  if (track && /^[\w-]{11}$/.test(track.id || "")) {
+  const fallback = icon('<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>');
+  art.appendChild(fallback);
+  const youtubeArt = track && /^[\w-]{11}$/.test(track.id || "")
+    ? "https://i.ytimg.com/vi/" + track.id + "/hqdefault.jpg" : "";
+  const albumArt = typeof track?.albumArt === "string" ? track.albumArt.trim() : "";
+  const artwork = albumArt || youtubeArt;
+  if (artwork) {
     const img = mk("img");
     img.alt = "";
-    img.loading = "lazy";
     img.referrerPolicy = "no-referrer";
-    img.onerror = () => img.remove();
-    img.src = "https://i.ytimg.com/vi/" + track.id + "/hqdefault.jpg";
+    img.onload = () => { fallback.style.visibility = "hidden"; };
+    let triedYoutube = artwork === youtubeArt;
+    img.onerror = () => {
+      fallback.style.visibility = "";
+      if (!triedYoutube && youtubeArt) {
+        triedYoutube = true;
+        img.src = youtubeArt;
+      } else img.remove();
+    };
+    img.src = artwork;
     art.appendChild(img);
   }
   songBtn.append(art, meta, arrow());
