@@ -7856,3 +7856,123 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     .winter-snake canvas {display:block;width:min(100%,52dvh);height:auto;aspect-ratio:1;margin:0 auto;border:1px solid #345b42;border-radius:12px;touch-action:none;background:#061610;}
     .snake-note {color:#b8cdbd;font-size:12px;line-height:1.5;margin:10px 0}.snake-status {min-height:20px;color:#f5d38e;margin:8px 0;text-align:center;}
     .snake-pad {display:grid;grid-template-columns:repeat(3,38px);grid-template-rows:repeat(2,34px);gap:4px;justify-content:center;margin-top:10px}.snake-pad button{padding:3px}.snake-pad [data-dir=up]{grid-column:2}.snake-pad [data-dir=left]{grid-column:1;grid-row:2}.snake-pad [data-dir=down]{grid-column:2;grid-row:2}.snake-pad [data-dir=right]{grid-column:3;grid-row:2}
+
+/* ===== Dev motion studies: flat, interaction-driven microanimations =====
+   Keep the existing layout, hit targets, artwork and audio-clock rendering.
+   No continuous animation, 3D transforms, animated blur or layout transitions. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) {
+    --ym-spring: cubic-bezier(.22, 1.35, .36, 1);
+    --ym-settle: cubic-bezier(.22, 1, .36, 1);
+    --ym-fast: 140ms;
+    --ym-normal: 240ms;
+  }
+
+  /* The hit target stays in place; only its icon compresses and rebounds. */
+  body:not(.performance-mode) :is(.player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .lyrics-toggle-btn, .effects-toggle-btn, .yc-attach,
+    .yc-send, .app-dialog-close, .sidecar-icon-button, .nav-item, .nav-item-click,
+    .settings-tab, .yc-tab, .yc-me-btn) > :is(svg, .nav-icon, .yc-exp-tab-icon) {
+    transition: scale var(--ym-normal) var(--ym-spring),
+      opacity var(--ym-fast) ease, color var(--ym-fast) ease;
+  }
+  body:not(.performance-mode) :is(.player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .lyrics-toggle-btn, .effects-toggle-btn, .yc-attach,
+    .yc-send, .app-dialog-close, .sidecar-icon-button, .nav-item, .nav-item-click,
+    .settings-tab, .yc-tab, .yc-me-btn):not(:disabled):not([aria-disabled="true"]):active
+    > :is(svg, .nav-icon, .yc-exp-tab-icon) {
+    scale: .83;
+    transition-duration: 80ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Soft tactile feedback on standalone buttons; keep menus and rows anchored. */
+  body:not(.performance-mode) :is(.btn, .player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .yc-send, .yc-attach, .app-dialog-close, .sidecar-icon-button) {
+    transition-property: scale, transform, opacity, color, background-color, border-color;
+    transition-duration: var(--ym-normal), var(--ym-normal), var(--ym-fast),
+      var(--ym-fast), var(--ym-fast), var(--ym-fast);
+    transition-timing-function: var(--ym-spring), var(--ym-settle), ease, ease, ease, ease;
+  }
+  body:not(.performance-mode) :is(.btn, .player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .yc-send, .yc-attach, .app-dialog-close, .sidecar-icon-button)
+    :where(svg) { transform-origin: center; }
+  body:not(.performance-mode) :is(.btn, .player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .yc-send, .yc-attach, .app-dialog-close, .sidecar-icon-button):not(:disabled):not([aria-disabled="true"]):active {
+    scale: .96;
+    transition-duration: 80ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Navigation changes are a restrained color/ink transition, not moving rows. */
+  body:not(.performance-mode) :is(#app .nav-item, #app .nav-item-click,
+    #settingsModal .settings-tab, #ycWorkspace #ycPanel .yc-tab, #ycPanel .yc-tab) {
+    transition: background-color 180ms ease, border-color 180ms ease, color 140ms ease;
+  }
+
+  /* Springy switch thumb using the existing checked state and travel distance. */
+  body:not(.performance-mode) .toggle-slider {
+    transition: background-color 180ms ease, border-color 180ms ease;
+  }
+  body:not(.performance-mode) .toggle-slider .slider-thumb {
+    transition: transform 280ms var(--ym-spring), scale 200ms var(--ym-spring),
+      background-color 140ms ease;
+    transform-origin: center;
+  }
+  body:not(.performance-mode) .toggle-slider:not(:disabled):active .slider-thumb {
+    scale: 1.13 .88;
+    transition-duration: 90ms;
+  }
+
+  /* Existing open states drive one-shot entrances, with no JS timers or reflow. */
+  @keyframes ym-dialog-in {
+    from { opacity: 0; translate: 0 9px; scale: .975; }
+    70% { opacity: 1; translate: 0 -1px; scale: 1.005; }
+    to { opacity: 1; translate: 0 0; scale: 1; }
+  }
+  @keyframes ym-popover-in {
+    from { opacity: 0; scale: .96; }
+    to { opacity: 1; scale: 1; }
+  }
+  body:not(.performance-mode) :is(.app-dialog-overlay.active > .app-dialog,
+    dialog.app-dialog[open], .modal-overlay.active > .modal) {
+    animation: ym-dialog-in 270ms var(--ym-settle) both;
+  }
+  body:not(.performance-mode) :is(.yc-emoji-pop.open, .yc-mention-pop.open,
+    .yc-react-picker.open, .queue-overflow-menu.open) {
+    animation: ym-popover-in 180ms var(--ym-settle) both;
+  }
+  body:not(.performance-mode) :is(.yc-emoji-pop.open, .yc-mention-pop.open) {
+    transform-origin: bottom left;
+  }
+  body:not(.performance-mode) .queue-overflow-menu.open {
+    transform-origin: top right;
+  }
+
+  /* Do not animate virtualized emoji positions or keyboard navigation. */
+  body:not(.performance-mode) .yc-emoji-cats button {
+    transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  }
+  body:not(.performance-mode) .yc-emoji-cell > .yc-twemoji {
+    transition: scale 200ms var(--ym-spring);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) .yc-emoji-cell:hover > .yc-twemoji { scale: 1.12; }
+  }
+  body:not(.performance-mode) .yc-emoji-cell:active > .yc-twemoji {
+    scale: .88;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) .yc-emoji-search {
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  /* Keep toast centering and visibility behavior; refine only the travel curve. */
+  body:not(.performance-mode) .toast {
+    transition: transform 300ms var(--ym-spring), opacity 180ms ease,
+      visibility 0s linear 300ms;
+  }
+  body:not(.performance-mode) .toast.show {
+    transition: transform 300ms var(--ym-spring), opacity 180ms ease, visibility 0s;
+  }
+}
