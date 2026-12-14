@@ -4550,10 +4550,10 @@ function toggleQueueSort(event) {
   if (!menu) return;
   const open = menu.classList.contains("open");
   closeQueueSort();
-  if (!open) { menu.classList.add("open"); btn.setAttribute("aria-expanded", "true"); }
+  if (!open) { setDevMotionMenuOpen(menu, true); btn.setAttribute("aria-expanded", "true"); }
 }
 function closeQueueSort() {
-  document.querySelectorAll(".queue-sort-menu.open").forEach((m) => m.classList.remove("open"));
+  document.querySelectorAll(".queue-sort-menu.open").forEach((m) => setDevMotionMenuOpen(m, false));
   document.querySelectorAll(".queue-sort-toggle").forEach((b) => b.setAttribute("aria-expanded", "false"));
 }
 document.addEventListener("click", (e) => {
@@ -11097,14 +11097,15 @@ function toggleQueueOverflow(event) {
   const menu = document.getElementById('queueOverflowMenu');
   const toggle = document.getElementById('queueOverflowToggle');
   if (!menu || !toggle) return;
-  const isOpen = menu.classList.toggle('open');
+  const isOpen = !menu.classList.contains('open');
+  setDevMotionMenuOpen(menu, isOpen);
   toggle.setAttribute('aria-expanded', String(isOpen));
 }
 
 function closeQueueOverflow() {
   const menu = document.getElementById('queueOverflowMenu');
   const toggle = document.getElementById('queueOverflowToggle');
-  if (menu) menu.classList.remove('open');
+  if (menu) setDevMotionMenuOpen(menu, false);
   if (toggle) toggle.setAttribute('aria-expanded', 'false');
 }
 
@@ -11124,7 +11125,7 @@ function openTrackContextMenu(event, index) {
   const menu = document.getElementById('trackContextMenu');
   if (!menu) return;
   contextTrackIndex = index;
-  menu.classList.add('open');
+  setDevMotionMenuOpen(menu, true);
   menu.setAttribute('aria-hidden', 'false');
   const margin = 8;
   const left = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - margin);
@@ -11136,7 +11137,7 @@ function openTrackContextMenu(event, index) {
 function closeTrackContextMenu() {
   const menu = document.getElementById('trackContextMenu');
   if (menu) {
-    menu.classList.remove('open');
+    setDevMotionMenuOpen(menu, false);
     menu.setAttribute('aria-hidden', 'true');
   }
   contextTrackIndex = -1;
@@ -16144,7 +16145,7 @@ function renderCard(bub, card) {
 }
 
 /* ---------- share menu (the music-note button in the composer) ---------- */
-function closeShare() { const p = $("ycSharePop"); if (p) p.classList.remove("open"); }
+function closeShare() { const p = $("ycSharePop"); if (p) setDevMotionMenuOpen(p, false); }
 
 function shareCard(kind, data) {
   if (!data) return;
@@ -16226,7 +16227,7 @@ function toggleShare() {
   if (pop.classList.contains("open")) { closeShare(); return; }
   closeEmoji();
   paintSharePop(pop);
-  pop.classList.add("open");
+  setDevMotionMenuOpen(pop, true);
 }
 
 (function injectCardStyles() {
@@ -18534,7 +18535,7 @@ function openEmoji(onPick) {
   const si = $("ycEmojiSearch");
   if (si) si.value = "";
   if (emojiState.cat === "recent" && !emojiRecents().length) emojiState.cat = "smileys";
-  pop.classList.add("open");
+  setDevMotionMenuOpen(pop, true);
   $("ycEmojiBtn")?.setAttribute("aria-expanded", "true");
   emojiSetView();
   if (si) setTimeout(() => {
@@ -18544,7 +18545,7 @@ function openEmoji(onPick) {
 function closeEmoji() {
   const pop = $("ycEmojiPop");
   if (pop?.classList.contains("open")) {
-    pop.classList.remove("open");
+    setDevMotionMenuOpen(pop, false);
     $("ycEmojiBtn")?.setAttribute("aria-expanded", "false");
   }
   emojiState.onPick = null;
@@ -18598,7 +18599,7 @@ async function toggleReaction(m, emoji) {
 
 function closeReactPicker() {
   const p = $("ycReactPicker");
-  if (p) p.classList.remove("open");
+  if (p) setDevMotionMenuOpen(p, false);
 }
 
 function openReactPicker(m, anchor) {
@@ -18625,7 +18626,7 @@ function openReactPicker(m, anchor) {
   };
   pop.appendChild(more);
 
-  pop.classList.add("open");
+  setDevMotionMenuOpen(pop, true);
   // anchor it to the button, then nudge it back inside the panel
   const a = anchor.getBoundingClientRect();
   const p = panel.getBoundingClientRect();
@@ -21014,4 +21015,11 @@ function updateDevCountBadge(badge, value) {
   // No layout measurements, timers, or changes to notification counts.
   badge.animate([{ scale: '.82' }, { scale: '1.12', offset: .58 }, { scale: '1' }],
     { duration: 240, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+}
+
+/* Close interactions immediately, even when CSS retains a visual exit frame. */
+function setDevMotionMenuOpen(menu, open) {
+  if (!menu) return;
+  if (menu.inert !== !open) menu.inert = !open;
+  if (menu.classList.contains('open') !== open) menu.classList.toggle('open', open);
 }
