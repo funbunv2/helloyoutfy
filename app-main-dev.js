@@ -16357,7 +16357,7 @@ function ensureShareUi() {
   if (!$("ycSharePop")) {
     const pop = mk("div", "yc-share-pop");
     pop.id = "ycSharePop";
-    const emoji = $("ycEmojiPop"), comp = $("ycComposer");
+    const emoji = $("ycEmojiPop"), comp = $("ycComposeDock") || $("ycComposer");
     if (emoji && emoji.parentNode) emoji.after(pop);
     else if (comp && comp.parentNode) comp.before(pop);
   }
@@ -18440,12 +18440,27 @@ function excerptOf(m) {
 function paintComposeChip() {
   const chip = $("ycComposeChip");
   if (!chip) return;
+  const editing = compose.mode === "edit";
+  const dock = $("ycComposeDock");
+  if (dock) {
+    if (editing) dock.dataset.mode = "edit";
+    else delete dock.dataset.mode;
+  }
+  const input = $("ycInput");
+  const submit = $("ycSendBtn");
+  input?.setAttribute("aria-label", editing ? "Edit message" : "Message");
+  if (submit) {
+    submit.title = editing ? "Save edit" : "Send";
+    submit.setAttribute("aria-label", submit.title);
+  }
   if (!compose.mode) { chip.style.display = "none"; return; }
   chip.style.display = "flex";
-  $("ycChipLabel").textContent = compose.mode === "edit"
-    ? "Editing your message"
+  $("ycChipLabel").textContent = editing
+    ? "Editing message"
     : "Replying to " + (compose.target.name || nameFor(compose.target.uid));
-  richPreview($("ycChipText"), excerptOf(compose.target));
+  const preview = $("ycChipText");
+  if (editing && dock) preview.textContent = "";
+  else richPreview(preview, excerptOf(compose.target));
 }
 
 function startReply(m) {
