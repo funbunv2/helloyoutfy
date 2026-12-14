@@ -6452,6 +6452,7 @@ class SettingsManager {
 
   static selectSection(tab, modal) {
     if (tab.getAttribute('aria-selected') === 'true') return;
+    prepareDevTabMotion(modal.querySelector('.settings-tab[aria-selected="true"]'), tab);
     modal.querySelectorAll('.settings-tab').forEach(item => {
       const selected = item === tab;
       item.setAttribute('aria-selected', String(selected));
@@ -17880,9 +17881,14 @@ function showView(v) {
     if (el) el.style.display = k === v ? "flex" : "none";
   });
 
-  document.querySelectorAll(".yc-tab").forEach((t) => {
+  const chatTabs = [...document.querySelectorAll(".yc-tab")];
+  const isActiveChatTab = (t) => {
     const key = t.dataset.tab;
-    const active = key === v || (key === "dms" && ["thread", "group", "newgroup"].includes(v)) || (key === "people" && v === "profile");
+    return key === v || (key === "dms" && ["thread", "group", "newgroup"].includes(v)) || (key === "people" && v === "profile");
+  };
+  prepareDevTabMotion(chatTabs.find(t => t.classList.contains("active")), chatTabs.find(isActiveChatTab));
+  chatTabs.forEach((t) => {
+    const active = isActiveChatTab(t);
     t.classList.toggle("active", active);
     if (active) t.setAttribute("aria-current", "true");
     else t.removeAttribute("aria-current");
@@ -20937,3 +20943,22 @@ class WinterSnakeGame {
     });
   }
 })();
+
+// Dev motion: measure only on an actual tab change, never while typing or playing.
+function prepareDevTabMotion(previous, next) {
+  if (!next || previous === next) return;
+  if (document.body.classList.contains('performance-mode') ||
+      !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+  let x = 0, y = 0;
+  if (previous && previous.parentElement === next.parentElement) {
+    const from = previous.getBoundingClientRect();
+    const to = next.getBoundingClientRect();
+    if (from.width && from.height && to.width && to.height) {
+      x = from.left + from.width / 2 - to.left - to.width / 2;
+      y = from.bottom - to.bottom;
+    }
+  }
+  next.style.setProperty('--ym-tab-x', x + 'px');
+  next.style.setProperty('--ym-tab-y', y + 'px');
+}
+
