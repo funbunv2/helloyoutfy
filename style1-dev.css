@@ -6839,9 +6839,12 @@ body.effects-open .player-right .effects-toggle-btn {
 body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important; }
 
 .yc-react-picker {
+  --yc-reaction-cols: 9;
+  --yc-reaction-size: 40px;
   display: none; position: absolute; z-index: 41;
   box-sizing: border-box; width: max-content; max-width: calc(100% - 16px);
-  flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px;
+  grid-template-columns: repeat(var(--yc-reaction-cols), var(--yc-reaction-size));
+  align-items: center; justify-content: center; gap: 5px; padding: 8px;
 }
 #ycPanel #ycReactPicker {
   --yc-reaction-surface: var(--layout-solid, var(--bg-secondary, #252832));
@@ -6849,29 +6852,42 @@ body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important
   background: linear-gradient(var(--yc-reaction-surface), var(--yc-reaction-surface)),
     linear-gradient(var(--yc-reaction-base), var(--yc-reaction-base)), #15171d !important;
   border: 1px solid var(--layout-edge, var(--border));
-  border-radius: 12px; box-shadow: 0 8px 24px #0004;
+  border-radius: var(--radius-md, 16px);
+  box-shadow: 0 10px 28px #0004;
   color: var(--layout-ink, var(--text-primary));
 }
 body.performance-mode #ycPanel #ycReactPicker { box-shadow: none; }
-.yc-react-picker.open { display: flex; }
+.yc-react-picker.open { display: grid; }
 #ycPanel #ycReactPicker button {
-  display: grid; place-items: center; flex: none; box-sizing: border-box;
-  width: 28px; height: 28px; padding: 0; border-radius: 7px;
+  display: grid; place-items: center; box-sizing: border-box;
+  width: var(--yc-reaction-size); height: var(--yc-reaction-size);
+  padding: 0; border-radius: 11px;
   background: transparent; border: 1px solid transparent; cursor: pointer;
-  font: inherit; font-size: 16px; line-height: 1; color: inherit;
+  font: inherit; font-size: 23px; line-height: 1; color: inherit;
 }
-#ycPanel #ycReactPicker button .yc-twemoji { display: block; width: 17px; height: 17px; margin: 0; }
+#ycPanel #ycReactPicker button .yc-twemoji {
+  display: block; width: 24px; height: 24px; margin: 0; object-fit: contain;
+}
 #ycPanel #ycReactPicker button:is(:hover, :focus-visible) {
   background: var(--layout-hover, var(--bg-hover)) !important;
-  border-color: var(--layout-edge, var(--border)); transform: none;
+  border-color: var(--layout-edge, var(--border));
+  transform: none;
 }
 #ycPanel #ycReactPicker button.mine {
-  background: color-mix(in srgb, var(--accent) 15%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
+  background: color-mix(in srgb, var(--accent) 18%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
   border-color: color-mix(in srgb, var(--accent) 42%, var(--layout-edge, var(--border)));
 }
-#ycPanel #ycReactPicker button:focus-visible { outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px; }
-#ycPanel #ycReactPicker .yc-react-more { color: var(--layout-muted, var(--text-secondary)); }
-#ycPanel #ycReactPicker .yc-react-more svg { display: block; width: 16px; height: 16px; }
+#ycPanel #ycReactPicker button:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px;
+}
+#ycPanel #ycReactPicker .yc-react-more {
+  background: var(--layout-inset-surface, var(--bg-tertiary)) !important;
+  color: var(--layout-muted, var(--text-secondary));
+  border-color: var(--layout-stroke, var(--border));
+}
+#ycPanel #ycReactPicker .yc-react-more:hover { color: var(--layout-ink, var(--text-primary)); }
+#ycPanel #ycReactPicker .yc-react-more svg { display: block; width: 20px; height: 20px; }
+
 
 .yc-jam {
   display: none; align-items: center; gap: 9px;
