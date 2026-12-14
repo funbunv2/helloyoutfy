@@ -8669,3 +8669,71 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 @media (forced-colors: active) {
   body:not(.performance-mode) .ym-search-status { -webkit-text-fill-color: currentColor; }
 }
+
+/* Motion for opening controls and committing a selection. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ym-control-reveal {
+    from { opacity: 0; translate: 0 var(--ym-reveal-y, 5px); scale: var(--ym-reveal-scale, .94); }
+    to { opacity: 1; translate: none; scale: 1; }
+  }
+
+  @keyframes ym-menu-bloom {
+    from { opacity: 0; scale: var(--ym-menu-start, .86 .70); }
+    to { opacity: 1; scale: 1; }
+  }
+
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu) {
+    transform-origin: calc(100% - 20px) top;
+  }
+  body:not(.performance-mode) #ycReactPicker {
+    --ym-menu-start: .73 .62;
+    transform-origin: var(--ym-reaction-origin, 50% bottom);
+  }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open {
+    animation: ym-menu-bloom 240ms var(--ym-spring);
+  }
+
+  @supports (transition-behavior: allow-discrete) {
+    body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker):not(.open) {
+      scale: .96 .88;
+    }
+    body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open {
+      animation: none;
+      transition: opacity 160ms ease, scale 240ms var(--ym-spring), display 240ms allow-discrete;
+    }
+    @starting-style {
+      body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open {
+        scale: var(--ym-menu-start, .86 .70);
+      }
+    }
+  }
+
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open
+    > button:not(:focus-visible),
+  body:not(.performance-mode) .ym-playlist-name-form > :not(:focus-visible) {
+    animation: ym-control-reveal 200ms var(--ym-settle) var(--ym-reveal-delay, 18ms) backwards;
+  }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu).open > button {
+    --ym-reveal-y: -5px;
+    --ym-reveal-scale: .99;
+  }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(2),
+  body:not(.performance-mode) .ym-playlist-name-form > :nth-child(2) { --ym-reveal-delay: 34ms; }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(3),
+  body:not(.performance-mode) .ym-playlist-name-form > :nth-child(3) { --ym-reveal-delay: 50ms; }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(4) { --ym-reveal-delay: 66ms; }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(n + 5) { --ym-reveal-delay: 82ms; }
+
+  body:not(.performance-mode) #queueOverflowToggle > span {
+    display: inline-block;
+    transition: rotate 230ms var(--ym-spring), scale 230ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #queueOverflowToggle[aria-expanded="true"] > span {
+    rotate: 90deg;
+    scale: .85;
+  }
+}

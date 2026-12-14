@@ -4186,8 +4186,19 @@ function setPlayerText(node, value, animate = false) {
   ], { duration: 190, easing: 'ease-out' });
 }
 function setPlayerArtwork(node, value) {
-  if (node && node.getAttribute('src') !== value) node.setAttribute('src', value);
+  if (!node || node.getAttribute('src') === value) return;
+  node.devCoverAnimation?.cancel();
+  node.setAttribute('src', value);
 }
+
+document.getElementById('playerImg')?.addEventListener('load', ({ currentTarget: cover }) => {
+  if (!cover.naturalWidth || !cover.animate || !devMotionEnabled()) return;
+  cover.devCoverAnimation?.cancel();
+  cover.devCoverAnimation = cover.animate([
+    { opacity: .42, scale: '.95' },
+    { opacity: 1, scale: '1' }
+  ], { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+});
 let lastMediaSessionTrack = null;
 function updatePlayerMediaMetadata(track) {
   if (!navigator.mediaSession || typeof MediaMetadata !== 'function') return;
@@ -5570,7 +5581,7 @@ class PlaylistManager {
   static promptName({ title, initial = '', confirmText = 'OK', celebrate = false }, onDone) {
     const modal = Utils.createModal(title);
     modal.body.innerHTML = `
-      <div class="dialog-card">
+      <div class="dialog-card ym-playlist-name-form">
         <label class="form-label" for="playlist-dialog-name">Playlist name</label>
         <input id="playlist-dialog-name" type="text" class="form-input" maxlength="60" value="${PlaylistManager.esc(initial)}">
         <div class="dialog-actions">
@@ -5733,7 +5744,9 @@ class PlaylistManager {
     search.addEventListener('input', render);
     modal.body.querySelector('.pl-lib-all').addEventListener('click', () => {
       shown.forEach(({ key }) => { if (!have.has(key)) picked.add(key); });
-      render(); paintCount();
+      const checkboxes = listEl.querySelectorAll('input[type="checkbox"]:enabled:not(:checked)');
+      checkboxes.forEach(checkbox => { checkbox.checked = true; });
+      paintCount();
     });
     modal.body.querySelector('.pl-lib-cancel').addEventListener('click', modal.close);
     addBtn.addEventListener('click', () => {
@@ -18708,9 +18721,14 @@ function openReactPicker(m, anchor) {
   let left = a.left - p.left + a.width / 2 - w / 2;
   left = Math.max(8, Math.min(left, p.width - w - 8));
   let top = a.top - p.top - (pop.offsetHeight || 46) - 8;
-  if (top < 8) top = a.bottom - p.top + 8;
+  const below = top < 8;
+  if (below) top = a.bottom - p.top + 8;
   pop.style.left = left + "px";
   pop.style.top = top + "px";
+  if (devMotionEnabled()) {
+    const pivot = Math.max(0, Math.min(w, a.left + a.width / 2 - p.left - left));
+    pop.style.setProperty('--ym-reaction-origin', pivot + 'px ' + (below ? 'top' : 'bottom'));
+  }
 }
 
 /* ---------- @ mentions / "/" commands (same popup, same keys) ---------- */
