@@ -8150,3 +8150,82 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     transition-duration: 80ms;
   }
 }
+
+/* ===== Dev motion studies, pass 4: library interactions ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep cards and list rows stationary. Animate only the cover and existing
+     affordances, and never start animations when search results are rebuilt. */
+  body:not(.performance-mode) #mainContent .album-card {
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+  body:not(.performance-mode) #mainContent .album-card:is(:hover, :active) {
+    transform: none;
+  }
+  body:not(.performance-mode) #mainContent .album-card::before {
+    transition: opacity 150ms ease;
+  }
+  body:not(.performance-mode) #mainContent .album-card :is(img, .pl-cover) {
+    transition: scale 240ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body:not(.performance-mode) #mainContent .album-card:hover img {
+    transform: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) #mainContent .album-card:hover > :is(img, .pl-cover) {
+      scale: 1.025;
+    }
+  }
+  body:not(.performance-mode) #mainContent .album-card:active > :is(img, .pl-cover) {
+    scale: .97;
+    transition-duration: 90ms;
+  }
+
+  /* No transition on row layout, positioning, drag state or artwork filters. */
+  body:not(.performance-mode) #mainContent :is(.queue-item, .result-item,
+    .top-track-item, .saved-track-item, .tracklist-row, .pl-row) {
+    transition-property: background-color, border-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease;
+  }
+  body:not(.performance-mode) #mainContent :is(.queue-item, .top-track-item)
+    :is(.queue-img, img) {
+    transition: scale 220ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #mainContent .queue-item:hover .queue-img {
+    transform: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) #mainContent :is(.queue-item, .top-track-item):hover
+      :is(.queue-img, img) { scale: 1.035; }
+  }
+
+  /* Focus feedback on the existing inputs, with no change to width or position. */
+  body:not(.performance-mode) #mainContent :is(.search-input, .search-panel-input) {
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  }
+  body:not(.performance-mode) #mainContent .search-icon > svg {
+    transition: scale 220ms var(--ym-spring), opacity 140ms ease;
+  }
+  body:not(.performance-mode) #mainContent .search-input:focus + .search-icon > svg {
+    scale: 1.09;
+  }
+
+  body:not(.performance-mode) #mainContent :is(.album-actions, .layout-playlist-actions)
+    button > svg,
+  body:not(.performance-mode) #mainContent .pl-icon-btn > svg {
+    transition: scale 220ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #mainContent :is(.album-actions, .layout-playlist-actions)
+    button:not(:disabled):active > svg,
+  body:not(.performance-mode) #mainContent .pl-icon-btn:not(:disabled):active > svg {
+    scale: .8;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #mainContent .pl-icon-btn {
+    transition: background-color 140ms ease, color 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #mainContent .pl-icon-btn:not(:disabled):active {
+    scale: .93;
+  }
+}
