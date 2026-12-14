@@ -16313,7 +16313,7 @@ function paintSharePop(pop) {
   const arrow = () => icon('<path d="M7 17 17 7M7 7h10v10"/>');
 
   const head = mk("div", "yc-share-head");
-  head.append(mk("div", "yc-share-title", "Share"), mk("div", "yc-share-caption", "Songs and themes"));
+  head.append(mk("div", "yc-share-title", "Share"), mk("span", "yc-share-caption", "Song or theme"));
   pop.appendChild(head);
 
   const track = P.shareableTrack ? P.shareableTrack() : null;
@@ -16383,7 +16383,7 @@ function paintSharePop(pop) {
       preview.appendChild(part);
     });
     const m2 = mk("span", "meta");
-    m2.append(mk("span", "t", t.name), mk("span", "s", "Custom theme"));
+    m2.append(mk("span", "t", t.name));
     row.append(preview, m2, arrow());
     row.onclick = (e) => { e.stopPropagation(); closeShare(); shareCard("theme", t); };
     list.appendChild(row);
@@ -16481,43 +16481,55 @@ function toggleShare() {
   display: none; position: absolute; z-index: 40; left: 12px; right: 12px; bottom: 76px;
   max-height: min(340px, calc(100% - 86px)); box-sizing: border-box;
   overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scroll-padding-block: 8px;
 }
 .yc-share-pop.open { display: block; }
 #ycPanel #ycSharePop {
-  padding: 8px;
-  background: var(--layout-solid, var(--bg-secondary));
+  /* Theme Builder may provide translucent colors even for the "solid" token.
+     Composite them on an opaque backing so chat text never shows through. */
+  --yc-share-base: var(--bg-primary, #15171d);
+  --yc-share-surface: var(--layout-solid, var(--bg-secondary, #252832));
+  padding: 7px;
+  background: linear-gradient(var(--yc-share-surface), var(--yc-share-surface)),
+    linear-gradient(var(--yc-share-base), var(--yc-share-base)), #15171d !important;
   color: var(--layout-ink, var(--text-primary));
   border: 1px solid var(--layout-edge, var(--border));
-  border-radius: var(--radius-lg, 16px);
-  box-shadow: 0 10px 28px rgba(0,0,0,.24);
+  border-radius: 15px;
+  box-shadow: 0 8px 24px #0004;
+  backdrop-filter: none;
+  isolation: isolate;
 }
-body.performance-mode #ycPanel #ycSharePop { box-shadow: none; }
-.yc-share-head { padding: 5px 7px 9px; }
-.yc-share-title { font-size: 16px; font-weight: 650; line-height: 1.35; }
-.yc-share-caption { font-size: 12px; color: var(--layout-muted, var(--text-secondary)); }
+body.performance-mode #ycPanel #ycSharePop {
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.yc-share-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; padding: 4px 6px 6px; }
+.yc-share-title { font-size: 14px; font-weight: 650; line-height: 1.35; }
+.yc-share-caption { font-size: 11px; color: var(--layout-muted, var(--text-secondary)); }
 .yc-share-label {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 5px 7px; font-size: 12px; font-weight: 600;
+  padding: 4px 6px; font-size: 11px; font-weight: 600;
   color: var(--layout-muted, var(--text-secondary));
 }
 .yc-share-themes-label {
-  margin-top: 9px; padding-top: 9px;
+  margin-top: 6px; padding-top: 7px;
   border-top: 1px solid var(--layout-stroke, var(--border));
 }
 .yc-share-count { font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 500; }
-.yc-share-list { display: grid; gap: 2px; }
+.yc-share-list { display: grid; gap: 1px; }
 #ycPanel #ycSharePop .yc-share-item {
   display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0;
   box-sizing: border-box; text-align: start; background: transparent; border: 1px solid transparent;
-  color: inherit; font: inherit; padding: 6px;
-  border-radius: 10px; cursor: pointer;
+  color: inherit; font: inherit; padding: 5px 6px;
+  border-radius: 9px; cursor: pointer;
 }
 #ycPanel #ycSharePop .yc-share-track {
-  background: var(--layout-inset-surface, var(--bg-tertiary));
+  background: var(--layout-inset-surface, var(--bg-tertiary)) !important;
   border-color: var(--layout-stroke, var(--border));
+  padding-block: 6px;
 }
 #ycPanel #ycSharePop .yc-share-item:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--layout-hover, var(--bg-hover));
+  background: var(--layout-hover, var(--bg-hover)) !important;
   border-color: var(--layout-edge, var(--border));
 }
 #ycPanel #ycSharePop .yc-share-item:focus-visible {
@@ -16538,11 +16550,14 @@ body.performance-mode #ycPanel #ycSharePop { box-shadow: none; }
 .yc-share-art { display: grid; place-items: center; background: var(--layout-inset-surface, var(--bg-tertiary)); }
 .yc-share-art .yc-share-icon svg { width: 19px; height: 19px; }
 .yc-share-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.yc-share-preview { width: 34px; height: 34px; border-radius: 7px; }
+.yc-share-theme > .yc-share-icon { opacity: .6; }
+.yc-share-theme:is(:hover, :focus-visible) > .yc-share-icon { opacity: 1; }
 .yc-share-preview i { position: absolute; display: block; border-radius: 3px; }
-.yc-share-preview .rail { inset: 5px auto 5px 5px; width: 8px; }
-.yc-share-preview .line { top: 7px; left: 17px; right: 5px; height: 4px; }
-.yc-share-preview .control { left: 17px; right: 5px; bottom: 6px; height: 10px; }
-.yc-share-preview .accent { top: 16px; left: 17px; width: 11px; height: 4px; }
+.yc-share-preview .rail { inset: 4px auto 4px 4px; width: 7px; }
+.yc-share-preview .line { top: 6px; left: 14px; right: 4px; height: 4px; }
+.yc-share-preview .control { left: 14px; right: 4px; bottom: 5px; height: 8px; }
+.yc-share-preview .accent { top: 13px; left: 14px; width: 9px; height: 3px; }
 .yc-share-empty { display: grid; gap: 3px; padding: 7px 8px 9px; font-size: 12px; }
 .yc-share-empty .t { font-weight: 600; }
 .yc-share-empty .s { color: var(--layout-muted, var(--text-secondary)); line-height: 1.4; }
