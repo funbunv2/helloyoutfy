@@ -7075,7 +7075,18 @@ body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important
 
 .yc-edited { font-size: 10.5px; opacity: .6; margin-left: 5px; }
 
-/* Keep a single surface beside the bubble so showing actions does not reflow it. */
+/* Align the controls to the bubble, independently of quotes and receipts. */
+.yc-msg-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.yc-msg.mine .yc-msg-line { flex-direction: row-reverse; }
+.yc-msg-line > .yc-msg-bubble { min-width: 0; }
+
+/* Reserve the same space before and after showing the actions. */
 .yc-msg-actions {
   --yc-actions-enter: -3px;
   display: flex;

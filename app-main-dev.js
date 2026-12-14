@@ -17144,7 +17144,36 @@ function buildMessageRow(m, ctx) {
     }
 
     if (bub.__quote) { col.appendChild(bub.__quote); bub.__quote = null; }
-    col.appendChild(bub);
+    if (!isSystem && m.key) {
+      const line = document.createElement("div");
+      line.className = "yc-msg-line";
+      const acts = document.createElement("div");
+      acts.className = "yc-msg-actions";
+      acts.setAttribute("role", "group");
+      acts.setAttribute("aria-label", "Message actions");
+
+      const react = messageAction("React", '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01m5.99 0h.01"/>',
+        button => openReactPicker(m, button));
+      const reply = messageAction("Reply", '<path d="m9 10-5 5 5 5m-5-5h11a4 4 0 0 0 0-8h-2"/>',
+        () => startReply(m));
+      acts.append(react, reply);
+
+      if (mine && !src && !card) {
+        acts.append(messageAction("Edit", '<path d="m14 6 4 4M4 20l4.25-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z"/>',
+          () => startEdit(m)));
+      }
+      if (canDeleteOwnMessage(m, box.id)) {
+        const peer = box.id === "ycThreadScroll" ? state.openThread?.uid : null;
+        const remove = messageAction("Delete message", '<path d="M4 7h16m-10 4v6m4-6v6M9 7V4h6v3m3 0-1 13H7L6 7"/>',
+          button => { void deleteOwnMessage(m, box.id, peer, button); });
+        remove.className = "yc-msg-delete";
+        acts.append(remove);
+      }
+      line.append(bub, acts);
+      col.appendChild(line);
+    } else {
+      col.appendChild(bub);
+    }
     if (!isSystem && m.edited) {
       const ed = document.createElement("span");
       ed.className = "yc-edited";
@@ -17185,33 +17214,6 @@ function buildMessageRow(m, ctx) {
     }
 
     wrap.appendChild(col);
-
-    if (!isSystem && m.key) {
-      const acts = document.createElement("div");
-      acts.className = "yc-msg-actions";
-      acts.setAttribute("role", "group");
-      acts.setAttribute("aria-label", "Message actions");
-
-      const react = messageAction("React", '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01m5.99 0h.01"/>',
-        button => openReactPicker(m, button));
-      const reply = messageAction("Reply", '<path d="m9 10-5 5 5 5m-5-5h11a4 4 0 0 0 0-8h-2"/>',
-        () => startReply(m));
-      acts.append(react, reply);
-
-      if (mine && !src && !card) {
-        acts.append(messageAction("Edit", '<path d="m14 6 4 4M4 20l4.25-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z"/>',
-          () => startEdit(m)));
-      }
-      if (canDeleteOwnMessage(m, box.id)) {
-        const peer = box.id === "ycThreadScroll" ? state.openThread?.uid : null;
-        const remove = messageAction("Delete message", '<path d="M4 7h16m-10 4v6m4-6v6M9 7V4h6v3m3 0-1 13H7L6 7"/>',
-          button => { void deleteOwnMessage(m, box.id, peer, button); });
-        remove.className = "yc-msg-delete";
-        acts.append(remove);
-      }
-      wrap.appendChild(acts);
-    }
-
     return wrap;
 }
 
