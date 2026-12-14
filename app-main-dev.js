@@ -12851,8 +12851,8 @@ document.addEventListener('keydown', e => {
 // EMBEDDED PLAYER LYRICS / EQ SWAP (desktop empty-space panel)
 // ============================================================================
 // On desktop widths the empty space under the player controls hosts a
-// two-sided embedded card: lyrics on one face, EQ on the other, swapped
-// with a flip animation. On narrower layouts (embed hidden by CSS) the
+// Embedded card: lyrics, EQ and queue faces use flat transitions.
+// On narrower layouts (embed hidden by CSS) the
 // lyrics/EQ buttons fall back to the original slide-out panels untouched.
 const PlayerEmbed = (function () {
   const embedEl = document.getElementById('playerEmbed');
@@ -13022,6 +13022,13 @@ const PlayerEmbed = (function () {
     document.getElementById('uqBtn')?.classList.toggle('active', face === 'queue');
     stage.classList.toggle('flipped', face === 'eq');
     stage.classList.toggle('show-queue', face === 'queue');
+    // Keep hidden faces mounted but remove them from keyboard and AT navigation.
+    for (const [name, id] of [['lyrics', 'playerEmbedLyricsFace'], ['eq', 'playerEmbedEqFace'], ['queue', 'playerEmbedQueueFace']]) {
+      const panel = document.getElementById(id);
+      if (!panel) continue;
+      panel.inert = name !== face;
+      panel.setAttribute('aria-hidden', String(name !== face));
+    }
     stage.toggleAttribute('data-dev-flat-lyrics', face !== 'eq' && embedLyrics?.hasAttribute('data-dev-big-lyrics'));
     if (face === 'queue' && typeof uqRender === 'function') uqRender();
     if (face === 'lyrics' && lyricsManager?.amEl?.parentElement === embedLyrics) {
