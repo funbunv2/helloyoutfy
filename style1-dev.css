@@ -8229,3 +8229,87 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     scale: .93;
   }
 }
+
+/* ===== Dev motion studies, pass 5: tactile tools and sliders ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* Only the thumb scales; the seek and volume positions remain exact. */
+  body.big-lyrics-layout:not(.performance-mode) #player
+    :is(#progressBar, .player-right .volume-slider)::after {
+    transition: scale 200ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body.big-lyrics-layout:not(.performance-mode) #player
+    :is(#progressBar, .player-right .volume-slider):is(:active, .is-dragging)::after {
+    scale: 1.22;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsProgressFill::after {
+    transition: opacity 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsProgress:is(:active, .is-dragging)
+    #fullLyricsProgressFill::after {
+    scale: 1.2;
+    transition-duration: 80ms;
+  }
+
+  /* Native range controls respond independently of playback and EQ values.
+     Browser-specific thumb rules are kept separate for compatibility. */
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"])::-webkit-slider-thumb {
+    transition: scale 200ms var(--ym-spring), transform 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"]):active::-webkit-slider-thumb {
+    scale: 1.18;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"])::-moz-range-thumb {
+    transition: scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"]):active::-moz-range-thumb {
+    scale: 1.18;
+    transition-duration: 80ms;
+  }
+
+  /* Layout editing: never interpolate element geometry or drag positions. */
+  body:not(.performance-mode) #devLayoutCanvas .dev-editor-tabs span {
+    transition: color 150ms ease, background-color 180ms ease;
+  }
+  body:not(.performance-mode) #devLayoutCanvas .dev-editor-icon > svg {
+    transition: transform 240ms var(--ym-settle), scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #devLayoutCanvas .dev-editor-icon:active > svg {
+    scale: .83;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #devLayoutCanvas:not([data-dragging]) .dev-panel-tools {
+    transition: opacity 180ms ease;
+  }
+  body:not(.performance-mode) #devLayoutCanvas[data-dragging] .dev-panel-tools {
+    transition: none;
+  }
+  body:not(.performance-mode) #devLayoutCanvas .dev-piece > span:first-child {
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  /* Duplicate layout widgets and developer tools share the same feedback. */
+  body:not(.performance-mode) :is(.layout-widget button, #devConsole .console-tool-button,
+    #devConsole .console-window-action, #devConsole .console-run) {
+    transition: scale 210ms var(--ym-spring), color 140ms ease,
+      background-color 140ms ease, border-color 140ms ease;
+  }
+  body:not(.performance-mode) :is(.layout-widget button, #devConsole .console-tool-button,
+    #devConsole .console-window-action, #devConsole .console-run):not(:disabled):active {
+    scale: .95;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) .layout-widget button > svg {
+    transition: scale 210ms var(--ym-spring);
+  }
+  body:not(.performance-mode) .layout-widget button:not(:disabled):active > svg {
+    scale: .84;
+    transition-duration: 80ms;
+  }
+}
