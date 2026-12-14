@@ -5888,7 +5888,7 @@ body.effects-open .player-right .effects-toggle-btn {
     background: var(--glass-bg);
     border: 1px solid var(--border);
     overflow: hidden;
-    perspective: 1400px;
+    perspective: none;
   }
 
   .player-embed-stage {
@@ -5898,12 +5898,11 @@ body.effects-open .player-right .effects-toggle-btn {
       scrollbar-width: none; 
 
     height: 100%;
-    transform-style: preserve-3d;
-    transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    transform-style: flat;
   }
 
   .player-embed-stage.flipped {
-    transform: rotateY(180deg);
+    transform: none;
       scrollbar-width: none; 
 
   }
@@ -5916,8 +5915,8 @@ body.effects-open .player-right .effects-toggle-btn {
     flex-direction: column;
       scrollbar-width: none; 
 
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
+    backface-visibility: visible;
+    -webkit-backface-visibility: visible;
     padding: 14px;
     box-sizing: border-box;
     overflow-y: auto;
@@ -5925,7 +5924,7 @@ body.effects-open .player-right .effects-toggle-btn {
   }
 
   .player-embed-eq {
-    transform: rotateY(180deg);
+    transform: none;
       scrollbar-width: none; 
 
   }
@@ -8310,6 +8309,79 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
   }
   body:not(.performance-mode) .layout-widget button:not(:disabled):active > svg {
     scale: .84;
+    transition-duration: 80ms;
+  }
+}
+
+/* ===== Dev motion studies, pass 6: flat mini-player and remaining tools ===== */
+/* The existing flipped/show-queue classes remain the single source of truth.
+   Keep all three faces mounted for native lyrics, EQ and queue state. */
+#player #playerEmbedStage {
+  transform: none;
+  transform-style: flat;
+}
+#player #playerEmbedStage .player-embed-face {
+  transform: none;
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+#player #playerEmbedStage:not(.flipped):not(.show-queue) .player-embed-lyrics,
+#player #playerEmbedStage.flipped:not(.show-queue) .player-embed-eq,
+#player #playerEmbedStage.show-queue .player-embed-queue {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+/* No large lyric surface is transformed or animated; only its header enters. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) #player #playerEmbedStage .player-embed-face {
+    transition: opacity 160ms var(--ym-settle);
+  }
+  body:not(.performance-mode) #player #playerEmbedStage .player-embed-lyrics {
+    transition: none;
+  }
+  body:not(.performance-mode) #player #playerEmbedStage:not(.flipped):not(.show-queue)
+    .player-embed-lyrics > .player-embed-header {
+    animation: ym-section-in 190ms var(--ym-settle);
+  }
+
+  body:not(.performance-mode) #layoutMobileTools:popover-open {
+    transform-origin: bottom right;
+    animation: ym-popover-in 180ms var(--ym-settle);
+  }
+  body:not(.performance-mode) #layoutMobileTools button {
+    transition: background-color 140ms ease, color 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #layoutMobileTools button:not(:disabled):active {
+    scale: .97;
+    transition-duration: 80ms;
+  }
+
+  body:not(.performance-mode) :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker)
+    :is(.full-lyrics-source-option, .full-lyrics-settings-action) {
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  body:not(.performance-mode) :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker)
+    .full-lyrics-settings-action > svg {
+    transition: scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker)
+    .full-lyrics-settings-action:not(:disabled):active > svg {
+    scale: .83;
+    transition-duration: 80ms;
+  }
+
+  body:not(.performance-mode) .yc-lightbox.show img {
+    animation: ym-dialog-in 230ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .yc-lightbox-bar :is(a, button) {
+    transition: background-color 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) .yc-lightbox-bar :is(a, button):active {
+    scale: .95;
     transition-duration: 80ms;
   }
 }
