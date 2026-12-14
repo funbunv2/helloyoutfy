@@ -3510,7 +3510,15 @@ isPlaying2 = false;
   static updatePlayPauseBtn() {
     const btn = document.getElementById('playPauseBtn');
     if (!btn) return;
-    btn.innerHTML = (isPlaying1 || isPlaying2)
+    const playing = !!(isPlaying1 || isPlaying2);
+    const label = playing ? 'Pause' : 'Play';
+    if (btn.getAttribute('aria-label') !== label) {
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+    // Keep the existing icon when duplicate audio events report the same state.
+    if (btn.querySelector(playing ? 'svg > rect' : 'svg > polygon')) return;
+    btn.innerHTML = playing
       ? `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`
       : `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
   }
