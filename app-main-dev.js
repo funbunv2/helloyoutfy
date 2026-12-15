@@ -15419,21 +15419,11 @@ async function toggleNotifs() {
   if (notifsOn()) say(notifSupported() && Notification.permission === "granted" ? "Chat notifications on." : "In-app chat notifications on. Browser alerts are unavailable.");
 }
 function paintNotifSwitch() {
-  const sw = $("ycNotifSwitch");
-  if (!sw) return;
   const on = notifsOn();
-  sw.classList.toggle("on", on);
-  const row = $("ycNotifRow");
-  row?.setAttribute("aria-pressed", String(on));
+  $("ycNotifSwitch")?.setAttribute("aria-checked", String(on));
   const note = $("ycNotifNote");
-  if (note) {
-    const label = note.closest('.yc-toggle-s');
-    if (label && !label.dataset.ynUpdated) {
-      label.dataset.ynUpdated = "1";
-      label.replaceChildren(document.createTextNode("DMs, group messages, mentions and announcements when you're not viewing them. "), note);
-    }
-    note.textContent = !on ? "" : !notifSupported() || Notification.permission !== "granted" ? "In-app alerts only." : "Browser alerts on when you're away.";
-  }
+  if (note) note.textContent = !on ? "" : !notifSupported() || Notification.permission !== "granted"
+    ? "In-app alerts only." : "Browser alerts on when you're away.";
 }
 
 /* keyed so the same message can't notify twice across re-renders */
@@ -15669,10 +15659,7 @@ function toggleReceipts() {
   say(on ? "Read receipts on." : "Read receipts off — you won't see theirs either.");
 }
 function paintReceiptSwitch() {
-  const sw = $("ycReceiptSwitch");
-  const on = receiptsOn();
-  if (sw) sw.classList.toggle("on", on);
-  $("ycReceiptRow")?.setAttribute("aria-pressed", String(on));
+  $("ycReceiptSwitch")?.setAttribute("aria-checked", String(receiptsOn()));
 }
 
 function markRoomRead() {
@@ -17319,7 +17306,7 @@ function buildMessageRow(m, ctx) {
       (grouped ? " grouped" : "") +
       (continues ? " continues" : "") +
       (pinged ? " pinged" : "") +
-      (ctx.quiet ? " noanim" : "");
+      (ctx.quiet ? " noanim" : "") + (isNews ? " dialog-card changelog-release" : "");
     if (m.key) wrap.dataset.key = m.key;
 
     const src = isSystem ? null : imageSrcOf(m);
@@ -17343,7 +17330,7 @@ function buildMessageRow(m, ctx) {
 
     if (isNews) {
       const nm = document.createElement("header");
-      nm.className = "yc-news-meta";
+      nm.className = "yc-news-meta changelog-version";
       const who = document.createElement("b");
       who.textContent = m.name || "Youtify";
       const when = document.createElement("time");
@@ -17712,7 +17699,7 @@ function reuseChatRow(previous, rows, key, values, build) {
 
 function personRow(person, status) {
   const row = document.createElement("div");
-  row.className = "yc-person-row";
+  row.className = "yc-person-row" + (person.track ? " listening" : "");
   const profile = document.createElement("button");
   profile.type = "button";
   profile.className = "yc-person-profile";
@@ -17723,12 +17710,21 @@ function personRow(person, status) {
   const details = document.createElement("span");
   details.className = "yc-person-details";
   const name = document.createElement("span");
-  name.className = "yc-person-name";
+  name.className = "yc-person-name queue-track-title";
   name.textContent = person.name;
   const sub = document.createElement("span");
-  sub.className = "yc-person-status";
-  sub.textContent = status;
-  if (person.track) sub.title = status;
+  sub.className = "yc-person-status queue-track-artist";
+  const statusText = document.createElement("span");
+  statusText.textContent = status;
+  if (person.track) {
+    const wave = document.createElement("span");
+    wave.className = "yc-eq";
+    wave.setAttribute("aria-hidden", "true");
+    wave.innerHTML = "<i></i><i></i><i></i>";
+    sub.appendChild(wave);
+    sub.title = status;
+  }
+  sub.appendChild(statusText);
 
   details.append(name, sub);
   profile.append(avatar, details);
@@ -17771,7 +17767,7 @@ function renderPeople() {
         ? person.track || "Not playing anything"
         : person.lastSeen ? "Last seen " + ago(person.lastSeen) : "Offline";
       return reuseChatRow(box.__peopleRows, rows, person.uid,
-        [person.name, person.online, status, pfpFor(person.uid)], () => personRow(person, status));
+        [person.name, person.online, person.track, status, pfpFor(person.uid)], () => personRow(person, status));
     }));
   }
   $("ycPeopleEmpty").hidden = !!people.length;
@@ -18372,6 +18368,7 @@ function showView(v) {
     const el = $(id);
     if (el) el.style.display = k === v ? "flex" : "none";
   });
+  $("ycPanel")?.classList.toggle("yc-secondary-open", ["announce", "people", "me", "profile"].includes(v));
 
   const chatTabs = [...document.querySelectorAll(".yc-tab")];
   const isActiveChatTab = (t) => {
@@ -20486,10 +20483,7 @@ function toggleShareStats() {
   say(on ? "Your stats are visible to everyone now." : "Your stats are hidden.");
 }
 function paintShareSwitch() {
-  const sw = $("ycShareSwitch");
-  const on = sharingStats();
-  if (sw) sw.classList.toggle("on", on);
-  $("ycShareRow")?.setAttribute("aria-pressed", String(on));
+  $("ycShareSwitch")?.setAttribute("aria-checked", String(sharingStats()));
 }
 
 /* ---------- viewing someone's profile ---------- */
@@ -20512,9 +20506,9 @@ function dmFromProfile() {
 
 function statCard(label, value, wide) {
   const c = document.createElement("div");
-  c.className = "yc-stat-card" + (wide ? " wide" : "");
-  const v = document.createElement("div"); v.className = "v"; v.textContent = value;
-  const k = document.createElement("div"); k.className = "k"; k.textContent = label;
+  c.className = "stats-card yc-stat-card" + (wide ? " wide" : "");
+  const v = document.createElement("h4"); v.textContent = value;
+  const k = document.createElement("p"); k.textContent = label;
   c.append(v, k);
   return c;
 }
@@ -20547,9 +20541,9 @@ function trackRow(rank, title, sub, right) {
 
 function profileSection(title, className) {
   const section = document.createElement("section");
-  section.className = "yc-page-card " + className;
+  section.className = className;
   const heading = document.createElement("h3");
-  heading.className = "yc-card-title";
+  heading.className = "dialog-card-title";
   heading.textContent = title;
   section.appendChild(heading);
   return section;
@@ -20572,7 +20566,7 @@ function renderProfile(uid) {
   const details = document.createElement("div");
   details.className = "yc-identity-text";
   const displayName = document.createElement("h3");
-  displayName.className = "yc-identity-name";
+  displayName.className = "yc-identity-name app-dialog-title";
   displayName.textContent = name;
   const handle = document.createElement("p");
   handle.className = "yc-identity-handle";
@@ -20586,7 +20580,7 @@ function renderProfile(uid) {
   actions.className = "yc-identity-actions";
   const action = document.createElement("button");
   action.type = "button";
-  action.className = "yc-view-button accent";
+  action.className = "btn primary";
   action.textContent = mine ? "Edit profile" : "Message";
   action.onclick = mine ? () => showView("me") : dmFromProfile;
   actions.appendChild(action);
@@ -20602,7 +20596,7 @@ function renderProfile(uid) {
     about.appendChild(section);
   }
   if (presence?.track) {
-    const listening = profileSection("Now playing", "yc-profile-listening");
+    const listening = profileSection("Now playing", "dialog-card yc-profile-listening");
     const track = document.createElement("div");
     track.className = "yc-profile-track";
     const eq = document.createElement("span");
