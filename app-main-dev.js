@@ -14909,41 +14909,7 @@ const NEWS_LIMIT = 100;
 
 /* Styled from here (ID selectors) so the channel looks right no matter which
    stylesheet build the page ends up loading. */
-(function injectNewsStyle() {
-  if (document.getElementById("ycNewsStyle")) return;
-  const st = document.createElement("style");
-  st.id = "ycNewsStyle";
-  st.textContent = `
-#ycViewNews .yc-news-intro {
-  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
-  padding: 11px 16px; font-size: 13px;
-  border-bottom: 1px solid rgba(255,255,255,0.08);
-}
-#ycViewNews .yc-news-intro b { font-size: 14px; font-weight: 700; }
-#ycViewNews .yc-news-intro span { margin-left: auto; font-size: 11px; opacity: .55; }
-#ycNewsScroll { gap: 10px; padding: 14px; }
-#ycNewsScroll .yc-msg.system { align-self: stretch; width: 100%; max-width: 100%; }
-#ycNewsScroll .yc-msg.system .yc-msg-col { width: 100%; align-items: stretch; gap: 0; }
-#ycNewsScroll .yc-news-meta {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  margin: 0 2px 6px; font-size: 12px;
-}
-#ycNewsScroll .yc-news-meta b { color: var(--accent, #1db954); font-weight: 700; }
-#ycNewsScroll .yc-news-meta .when { opacity: .5; font-size: 11px; }
-#ycNewsScroll .yc-msg.system .yc-msg-bubble,
-#ycNewsScroll .yc-msg.system.announce .yc-msg-bubble {
-  box-sizing: border-box; width: 100%;
-  text-align: center; font-size: 14px; line-height: 1.5;
-  color: var(--text-primary, #fff);
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
-  border-top: 3px solid var(--accent, #1db954);
-  border-radius: 12px; padding: 12px 16px;
-  white-space: pre-wrap; overflow-wrap: anywhere;
-}`;
-  st.textContent += "\n";
-  document.head.appendChild(st);
-})();
+// Announcement view styling is shared with the other secondary chat views in style1-dev.css.
 const NEWS_UNREAD_WINDOW = 7 * 24 * 60 * 60 * 1000;   // don't badge a new account with ancient history
 
 function listenNews() {
@@ -15702,7 +15668,9 @@ function toggleReceipts() {
 }
 function paintReceiptSwitch() {
   const sw = $("ycReceiptSwitch");
-  if (sw) sw.classList.toggle("on", receiptsOn());
+  const on = receiptsOn();
+  if (sw) sw.classList.toggle("on", on);
+  $("ycReceiptRow")?.setAttribute("aria-pressed", String(on));
 }
 
 function markRoomRead() {
@@ -17739,9 +17707,13 @@ function reuseChatRow(previous, rows, key, values, build) {
 
 function personRow(p, status) {
   const row = document.createElement("div");
-  row.className = "yc-row" + (p.online ? "" : " offline");
-  row.title = "See their profile";
-  row.onclick = () => { state.profileFrom = "people"; openProfile(p.uid); };
+  row.className = "yc-row yc-person-row" + (p.online ? "" : " offline");
+  const profile = document.createElement("button");
+  profile.type = "button";
+  profile.className = "yc-person-profile";
+  profile.title = "See their profile";
+  profile.setAttribute("aria-label", "View " + p.name + "'s profile");
+  profile.onclick = () => { state.profileFrom = "people"; openProfile(p.uid); };
 
   const avWrap = document.createElement("span");
   avWrap.className = "yc-av-wrap";
@@ -17763,7 +17735,8 @@ function personRow(p, status) {
   sub.textContent = status;
 
   main.append(nm, sub);
-  row.append(avWrap, main, dmIconBtn(p.uid, p.name));
+  profile.append(avWrap, main);
+  row.append(profile, dmIconBtn(p.uid, p.name));
   return row;
 }
 
@@ -20538,7 +20511,9 @@ function toggleShareStats() {
 }
 function paintShareSwitch() {
   const sw = $("ycShareSwitch");
-  if (sw) sw.classList.toggle("on", sharingStats());
+  const on = sharingStats();
+  if (sw) sw.classList.toggle("on", on);
+  $("ycShareRow")?.setAttribute("aria-pressed", String(on));
 }
 
 /* ---------- viewing someone's profile ---------- */
@@ -20614,17 +20589,27 @@ function renderProfile(uid) {
   /* ---- hero ---- */
   const hero = document.createElement("div");
   hero.className = "yc-hero";
-  hero.appendChild(avatarEl(uid, nm));
+  const identity = document.createElement("div");
+  identity.className = "yc-profile-identity";
+  identity.appendChild(avatarEl(uid, nm));
+  const details = document.createElement("div");
+  details.className = "yc-profile-identity-main";
 
   const name = document.createElement("div");
   name.className = "yc-hero-name";
   name.textContent = nm;
-  hero.appendChild(name);
+  details.appendChild(name);
 
   const handle = document.createElement("div");
   handle.className = "yc-hero-handle";
   handle.textContent = "@" + handleOf(uid);
-  hero.appendChild(handle);
+  details.appendChild(handle);
+  const presence = document.createElement("div");
+  presence.className = "yc-profile-presence" + (pres ? " online" : "");
+  presence.textContent = pres ? "Online" : "Offline";
+  details.appendChild(presence);
+  identity.appendChild(details);
+  hero.appendChild(identity);
 
   const bioEl = document.createElement("div");
   bioEl.className = "yc-hero-bio" + (bio ? "" : " empty");
@@ -20645,19 +20630,29 @@ function renderProfile(uid) {
     t.textContent = pres ? "not playing anything" : "offline";
     chip.append(t);
   }
-  hero.appendChild(chip);
+  if (track) {
+    const listening = document.createElement("div");
+    listening.className = "yc-profile-listening";
+    const label = document.createElement("div");
+    label.className = "yc-view-section-title";
+    label.textContent = "Now playing";
+    listening.append(label, chip);
+    hero.appendChild(listening);
+  }
 
   const actions = document.createElement("div");
   actions.className = "yc-hero-actions";
   if (mine) {
     const edit = document.createElement("button");
-    edit.className = "accent";
+    edit.type = "button";
+    edit.className = "yc-view-button accent";
     edit.textContent = "Edit profile";
     edit.onclick = () => showView("me");
     actions.appendChild(edit);
   } else {
     const msg = document.createElement("button");
-    msg.className = "accent";
+    msg.type = "button";
+    msg.className = "yc-view-button accent";
     msg.textContent = "Message";
     msg.onclick = () => openThread(uid, nm);
     actions.appendChild(msg);
@@ -20671,10 +20666,10 @@ function renderProfile(uid) {
   if (!data) {
     const e = document.createElement("div");
     e.className = "yc-empty";
-    e.style.margin = "22px auto";
-    e.innerHTML = mine
-      ? "No listening stats yet.<br>Play some music and they'll show up here."
-      : "<b>" + nm + "</b> isn't sharing their stats.";
+    e.classList.add("yc-profile-empty");
+    e.textContent = mine
+      ? "No listening stats yet. Play some music and they'll show up here."
+      : nm + " isn't sharing their stats.";
     box.appendChild(e);
     return;
   }
@@ -20697,23 +20692,32 @@ function renderProfile(uid) {
 
   if (data.tracks && data.tracks.length) {
     box.appendChild(sectionTitle("Top tracks"));
+    const list = document.createElement("div");
+    list.className = "yc-profile-track-list";
     data.tracks.forEach((t, i) => {
-      box.appendChild(trackRow(i + 1, t.t, t.a, (t.p || 0) + (t.p === 1 ? " play" : " plays")));
+      list.appendChild(trackRow(i + 1, t.t, t.a, (t.p || 0) + (t.p === 1 ? " play" : " plays")));
     });
+    box.appendChild(list);
   }
 
   if (data.artists && data.artists.length > 1) {
     box.appendChild(sectionTitle("Top artists"));
+    const list = document.createElement("div");
+    list.className = "yc-profile-track-list";
     data.artists.forEach((a, i) => {
-      box.appendChild(trackRow(i + 1, a.a, null, (a.p || 0) + (a.p === 1 ? " play" : " plays")));
+      list.appendChild(trackRow(i + 1, a.a, null, (a.p || 0) + (a.p === 1 ? " play" : " plays")));
     });
+    box.appendChild(list);
   }
 
   if (data.recent && data.recent.length) {
     box.appendChild(sectionTitle("Recently played"));
+    const list = document.createElement("div");
+    list.className = "yc-profile-track-list";
     data.recent.forEach((r) => {
-      box.appendChild(trackRow(null, r.t, r.a, r.ts ? { muted: ago(r.ts) } : null));
+      list.appendChild(trackRow(null, r.t, r.a, r.ts ? { muted: ago(r.ts) } : null));
     });
+    box.appendChild(list);
   }
 
   const foot = document.createElement("div");
@@ -20726,7 +20730,9 @@ function renderProfile(uid) {
 function dmIconBtn(uid, name) {
   const b = document.createElement("button");
   b.className = "yc-statbtn";
+  b.type = "button";
   b.title = "Message them";
+  b.setAttribute("aria-label", "Message " + name);
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.9-.9L3 21l2-4.9A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"></path></svg>';
   b.onclick = (e) => { e.stopPropagation(); openThread(uid, name); };
   return b;

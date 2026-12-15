@@ -3068,68 +3068,93 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         </div>
 
         <!-- your profile -->
-        <div class="yc-view" id="ycViewMe" style="display:none">
-          <div class="yc-thread-head">
-            <button class="yc-back" onclick="YoutifyChat.tab('room')" title="Back">←</button>
+        <div class="yc-view yc-secondary-view" id="ycViewMe" style="display:none">
+          <header class="yc-thread-head yc-secondary-head">
+            <button type="button" class="yc-back" onclick="YoutifyChat.tab('room')" title="Back" aria-label="Back to room"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
             <div class="yc-row-main">
               <div class="yc-row-name">Your profile</div>
               <div class="yc-row-sub" id="ycMeSub"></div>
             </div>
-          </div>
-          <div class="yc-gate">
-            <button class="yc-pfp-pick" onclick="YoutifyChat.pickAvatar()" title="Change profile picture">
-              <span class="yc-av" id="ycMeBigAv">?</span>
-              <span class="yc-pfp-edit">Change</span>
-              <span class="yc-cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></span>
-            </button>
-            <input id="ycMeName" placeholder="your name" maxlength="24" autocomplete="off">
-            <div class="yc-handle-wrap">
-              <span class="at">@</span>
-              <input id="ycMeHandle" placeholder="handle" maxlength="16" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="yc-handle-note" id="ycHandleNote"></div>
-            <div class="yc-bio-wrap">
-              <textarea id="ycMeBio" placeholder="write a short bio…" maxlength="160" rows="3"></textarea>
-              <span class="yc-bio-count" id="ycMeBioCount">0/160</span>
-            </div>
-            <button class="primary" onclick="YoutifyChat.saveProfile()">Save</button>
-            <button class="ghost" id="ycPreviewProfile" onclick="YoutifyChat.previewProfile()">Preview my profile</button>
-            <button class="ghost" id="ycRemovePhoto" onclick="YoutifyChat.removeAvatar()">Remove photo</button>
-            <button class="ghost" id="ycLogOut" onclick="YoutifyChat.logOut()">Log out</button>
-            <div class="yc-note" id="ycMeNote">Pictures get resized before sending, so they stay small.</div>
-            <button class="yc-toggle-row" id="ycNotifRow" onclick="YoutifyChat.toggleNotifs()">
+          </header>
+          <div class="yc-scroll yc-account-page">
+            <section class="yc-account-section" aria-label="Profile details">
+              <div class="yc-account-photo">
+                <button type="button" class="yc-pfp-pick" onclick="YoutifyChat.pickAvatar()" title="Change profile picture" aria-label="Change profile picture">
+                  <span class="yc-av" id="ycMeBigAv">?</span>
+                  <span class="yc-cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3"/></svg></span>
+                </button>
+                <div class="yc-account-photo-main">
+                  <h3>Profile picture</h3>
+                  <p>Make your profile your own.</p>
+                  <div class="yc-account-photo-actions">
+                    <button type="button" class="yc-view-button" onclick="YoutifyChat.pickAvatar()">Change photo</button>
+                    <button type="button" class="yc-view-button quiet" id="ycRemovePhoto" onclick="YoutifyChat.removeAvatar()">Remove</button>
+                  </div>
+                </div>
+              </div>
+              <div class="yc-account-fields">
+                <label for="ycMeName">Display name</label>
+                <input id="ycMeName" placeholder="Your name" maxlength="24" autocomplete="off">
+                <label for="ycMeHandle">Username</label>
+                <div class="yc-handle-wrap">
+                  <span class="at" aria-hidden="true">@</span>
+                  <input id="ycMeHandle" placeholder="handle" maxlength="16" autocomplete="off" spellcheck="false" aria-describedby="ycHandleNote">
+                </div>
+                <div class="yc-handle-note" id="ycHandleNote"></div>
+                <label for="ycMeBio">Bio</label>
+                <div class="yc-bio-wrap">
+                  <textarea id="ycMeBio" placeholder="Write a short bio…" maxlength="160" rows="3" aria-describedby="ycMeBioCount"></textarea>
+                  <span class="yc-bio-count" id="ycMeBioCount">0/160</span>
+                </div>
+              </div>
+              <div class="yc-account-actions">
+                <button type="button" class="yc-view-button accent" onclick="YoutifyChat.saveProfile()">Save changes</button>
+                <button type="button" class="yc-view-button" id="ycPreviewProfile" onclick="YoutifyChat.previewProfile()">Preview profile</button>
+              </div>
+              <div class="yc-note" id="ycMeNote" role="status">Pictures are resized before uploading.</div>
+            </section>
+            <h3 class="yc-view-section-title">Preferences</h3>
+            <section class="yc-account-section yc-account-preferences" aria-label="Chat preferences">
+            <button type="button" class="yc-toggle-row" aria-pressed="false" id="ycNotifRow" onclick="YoutifyChat.toggleNotifs()">
               <span class="yc-toggle-main">
                 <span class="yc-toggle-t">Notifications</span>
                 <span class="yc-toggle-s">Alerts you for DMs and @mentions when you're not looking at the chat. <span id="ycNotifNote"></span></span>
               </span>
-              <span class="yc-switch" id="ycNotifSwitch"></span>
+              <span aria-hidden="true" class="yc-switch" id="ycNotifSwitch"></span>
             </button>
-            <button class="yc-toggle-row" id="ycReceiptRow" onclick="YoutifyChat.toggleReceipts()">
+            <button type="button" class="yc-toggle-row" aria-pressed="false" id="ycReceiptRow" onclick="YoutifyChat.toggleReceipts()">
               <span class="yc-toggle-main">
                 <span class="yc-toggle-t">Read receipts</span>
                 <span class="yc-toggle-s">Shows people when you've read their DM. Turning this off hides theirs from you too.</span>
               </span>
-              <span class="yc-switch" id="ycReceiptSwitch"></span>
+              <span aria-hidden="true" class="yc-switch" id="ycReceiptSwitch"></span>
             </button>
-            <button class="yc-toggle-row" id="ycShareRow" onclick="YoutifyChat.toggleShareStats()">
+            <button type="button" class="yc-toggle-row" aria-pressed="false" id="ycShareRow" onclick="YoutifyChat.toggleShareStats()">
               <span class="yc-toggle-main">
                 <span class="yc-toggle-t">Share my stats</span>
                 <span class="yc-toggle-s">Lets other people see your play counts, listening time and top tracks.</span>
               </span>
-              <span class="yc-switch" id="ycShareSwitch"></span>
+              <span aria-hidden="true" class="yc-switch" id="ycShareSwitch"></span>
             </button>
+
+            </section>
+            <h3 class="yc-view-section-title">Account</h3>
+            <section class="yc-account-section yc-account-session" aria-label="Account">
+              <div><strong>Sign out</strong><p>Log out of Youtify chat on this device.</p></div>
+              <button type="button" class="yc-view-button danger" id="ycLogOut" onclick="YoutifyChat.logOut()">Log out</button>
+            </section>
           </div>
         </div>
 
         <!-- someone's profile -->
-        <div class="yc-view" id="ycViewProfile" style="display:none">
-          <div class="yc-thread-head">
-            <button class="yc-back" id="ycProfileBack" onclick="YoutifyChat.backFromProfile()" title="Back">←</button>
+        <div class="yc-view yc-secondary-view" id="ycViewProfile" style="display:none">
+          <div class="yc-thread-head yc-secondary-head">
+            <button type="button" class="yc-back" id="ycProfileBack" onclick="YoutifyChat.backFromProfile()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
             <div class="yc-row-main">
               <div class="yc-row-name" id="ycProfileTitle">Profile</div>
               <div class="yc-row-sub" id="ycProfileSub"></div>
             </div>
-            <button class="yc-statbtn" id="ycProfileDm" onclick="YoutifyChat.dmFromProfile()" title="Message them">
+            <button type="button" class="yc-statbtn" id="ycProfileDm" onclick="YoutifyChat.dmFromProfile()" title="Message them" aria-label="Message them">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.9-.9L3 21l2-4.9A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"></path></svg>
             </button>
           </div>
@@ -3146,8 +3171,8 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         </div>
 
         <!-- announcement channel (read-only, posted from the control panel) -->
-        <div class="yc-view" id="ycViewNews" style="display:none">
-          <div class="yc-news-intro">📢 <b>Announcements</b><span>only the Youtify team can post here</span><button type="button" class="yc-exp-latest" id="ycNewsLatest" aria-label="Jump to latest announcements" title="Jump to latest announcements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button></div>
+        <div class="yc-view yc-secondary-view" id="ycViewNews" style="display:none">
+          <div class="yc-thread-head yc-secondary-head yc-news-heading"><div class="yc-row-main"><div class="yc-row-name">Announcements</div><div class="yc-row-sub">Updates from the Youtify team</div></div><button type="button" class="yc-exp-latest" id="ycNewsLatest" aria-label="Jump to latest announcements" title="Jump to latest announcements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button></div>
           <div class="yc-scroll" id="ycNewsScroll"></div>
         </div>
 
@@ -3204,7 +3229,10 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         </div>
 
         <!-- people -->
-        <div class="yc-view" id="ycViewPeople" style="display:none">
+        <div class="yc-view yc-secondary-view" id="ycViewPeople" style="display:none">
+          <header class="yc-thread-head yc-secondary-head">
+            <div class="yc-row-main"><div class="yc-row-name">People</div><div class="yc-row-sub">Find people and see what they're listening to.</div></div>
+          </header>
           <div class="yc-scroll" id="ycPeopleList"></div>
         </div>
       </div>
