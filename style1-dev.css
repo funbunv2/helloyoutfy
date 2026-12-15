@@ -8854,7 +8854,7 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 /* People uses the inbox's search field and stacked rows. A message action
    remains visible so it is just as easy to reach by touch. */
 #ycPanel .yc-directory-tools,
-#ycWorkspace #ycPanel :is(#ycPeopleList, .yc-account-page, #ycProfileScroll) {
+#ycWorkspace #ycPanel :is(#ycPeopleList, .yc-account-page) {
   width: 100%;
   max-width: 720px;
   box-sizing: border-box;
@@ -8912,19 +8912,110 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 #ycNewsScroll .yc-news-entry .yc-msg-meta { flex-wrap: wrap; }
 #ycNewsScroll .yc-news-entry .yc-msg-bubble { max-width: 100%; }
 
-/* The editor keeps photo controls and preference rows outside the form.
-   Save is anchored to the same surface as the inputs. */
-#ycPanel .yc-account-page > section { flex: none; min-width: 0; }
-#ycPanel .yc-photo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; }
-#ycPanel .yc-account-section-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
-#ycPanel .yc-account-section-head .yc-section-label { margin: 0; }
-#ycWorkspace #ycPanel #ycViewMe .yc-account-editor {
-  display: block;
-  padding: 10px;
-  border-radius: 17px;
-  transition: none;
-  color: var(--yc-detail-ink);
+#ycNewsScroll .yc-news-entry .yc-reacts { gap: 4px; }
+#ycNewsScroll .yc-news-react-add {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  min-height: 29px;
+  padding: 0;
+  color: var(--yc-detail-muted);
 }
+#ycNewsScroll .yc-news-react-add svg { width: 16px; height: 16px; }
+
+#ycWorkspace #ycPanel .yc-profile-page {
+  width: 100%;
+  max-width: 620px;
+  align-self: center;
+  box-sizing: border-box;
+  padding: 12px var(--yc-detail-gutter) 18px;
+  gap: 10px;
+  container-type: inline-size;
+}
+#ycWorkspace #ycPanel .yc-account-page { max-width: 620px; gap: 10px; }
+#ycPanel :is(.yc-profile-intro, .yc-profile-panel) {
+  border: 1px solid var(--yc-detail-line);
+  border-radius: 16px;
+  min-width: 0;
+  flex: none;
+  background: var(--yc-detail-fill);
+}
+#ycPanel .yc-profile-intro {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px 12px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--layout-active, var(--bg-hover)) 42%, var(--yc-detail-fill));
+}
+#ycPanel .yc-profile-intro .yc-av { width: 58px; height: 58px; font-size: 21px; }
+#ycPanel .yc-profile-identity { min-width: 0; }
+#ycPanel .yc-profile-identity h3 { font-size: 1.18rem; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+#ycPanel :is(#ycMeSub, .yc-profile-byline) { margin: 4px 0 0; color: var(--yc-detail-muted); font-size: .8rem; }
+#ycPanel .yc-profile-byline { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+#ycProfileHandle { overflow-wrap: anywhere; }
+#ycProfilePresence { flex: none; white-space: nowrap; }
+#ycProfilePresence::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: .11em;
+}
+#ycProfilePresence.online::before { background: #4ade80; }
+#ycPanel #ycProfileBio {
+  grid-column: 1 / -1;
+  padding: 9px 0 2px;
+  border-top: 1px solid var(--yc-detail-line);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--yc-detail-ink);
+  font-size: .86rem;
+  line-height: 1.45;
+}
+#ycPanel #ycProfileAction { grid-column: 1 / -1; }
+#ycPanel #ycPreviewProfile { grid-column: 1 / -1; }
+#ycPanel .yc-photo-controls { display: flex; flex-wrap: wrap; gap: 2px; margin: 5px -4px -4px; }
+#ycPanel .yc-photo-controls .yc-chat-action { padding-inline: 4px; min-height: 31px; }
+#ycPanel .yc-chat-action:disabled { opacity: .55; cursor: default; background: transparent; }
+#ycPanel .yc-photo-controls svg { width: 14px; height: 14px; }
+#ycPanel .yc-edit-disclosure > summary,
+#ycPanel .yc-profile-chart > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  list-style: none;
+  font-size: .88rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 12px;
+}
+#ycPanel :is(.yc-edit-disclosure, .yc-profile-chart) > summary::-webkit-details-marker { display: none; }
+#ycPanel :is(.yc-edit-disclosure, .yc-profile-chart) > summary:hover { background: var(--yc-detail-hover); }
+#ycPanel :is(.yc-edit-disclosure, .yc-profile-chart) > summary:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: -2px;
+}
+#ycPanel .yc-profile-chevron { width: 16px; height: 16px; color: var(--yc-detail-muted); flex: none; }
+#ycPanel .yc-profile-chart > summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 3px;
+  border: solid var(--yc-detail-muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+#ycPanel .yc-edit-disclosure[open] .yc-profile-chevron { transform: rotate(180deg); }
+#ycPanel .yc-profile-chart[open] > summary::after { transform: rotate(225deg); }
+
+#ycViewMe .yc-account-editor { padding: 4px 12px 12px; color: var(--yc-detail-ink); }
 #ycViewMe .yc-account-fields {
   display: grid;
   align-items: start;
@@ -8961,62 +9052,44 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 #ycViewMe .yc-account-actions .primary { margin-inline-start: auto; }
 #ycViewMe .yc-account-actions .yc-note { margin: 0; overflow-wrap: anywhere; }
 #ycViewMe .yc-account-actions .yc-note:empty { display: none; }
-#ycViewMe .yc-account-preferences .setting-toggle-row { padding: 9px 2px; border-color: var(--yc-detail-line); }
+#ycViewMe .yc-account-preferences { padding: 11px 12px 2px; }
+#ycViewMe .yc-account-preferences .setting-toggle-row { padding: 8px 0; border-color: var(--yc-detail-line); }
 #ycViewMe .yc-account-preferences .setting-toggle-label { min-width: 0; }
+#ycViewMe .yc-account-footer { display: flex; justify-content: flex-end; }
+#ycViewMe .yc-account-logout { color: var(--text-danger, var(--yc-detail-muted)); }
 
-/* Profile details read in the same order as a conversation: identity in
-   the header, a short bio, current activity, then listening history. */
-#ycProfileScroll { container-type: inline-size; }
-#ycViewProfile .yc-profile-byline { display: flex; align-items: center; gap: 6px; }
-#ycProfileHandle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#ycProfilePresence { flex: none; }
-#ycProfilePresence::before {
-  content: "";
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-inline-end: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: .12em;
-}
-#ycProfilePresence.online::before { background: #4ade80; }
-#ycProfileScroll > :is(section, .yc-profile-charts) { flex: none; min-width: 0; }
-#ycProfileScroll .yc-profile-bio .yc-msg { margin: 0; max-width: 92%; }
-#ycProfileScroll .yc-profile-bio p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-#ycProfileScroll .yc-profile-track {
+#ycProfileDetails { display: grid; gap: 10px; }
+#ycProfileDetails :is(.yc-profile-listening, .yc-profile-stats) { padding: 11px 12px; }
+#ycProfileDetails .yc-profile-track {
   display: flex;
   align-items: center;
   gap: 9px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 7px 10px;
-  border: 1px solid var(--yc-detail-line);
-  border-radius: 12px;
-  background: var(--yc-detail-fill);
   color: var(--yc-detail-ink);
   overflow-wrap: anywhere;
-  font-size: .84rem;
+  font-size: .88rem;
 }
-#ycProfileScroll .yc-profile-stats > p { margin: 0; color: var(--yc-detail-muted); font-size: .82rem; }
-#ycProfileScroll .yc-profile-facts {
+#ycProfileDetails .yc-profile-track > span:last-child { min-width: 0; }
+#ycProfileDetails .yc-profile-stats > p { color: var(--yc-detail-muted); font-size: .82rem; }
+#ycProfileDetails .yc-profile-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 0;
-  border-block: 1px solid var(--yc-detail-line);
+  margin: 1px 0 0;
 }
-#ycProfileScroll .yc-profile-facts > div { min-width: 0; padding: 8px; }
-#ycProfileScroll .yc-profile-facts dt { color: var(--yc-detail-muted); font-size: .75rem; }
-#ycProfileScroll .yc-profile-facts dd { margin: 1px 0 0; font-size: .95rem; overflow-wrap: anywhere; }
-#ycProfileScroll .yc-profile-charts { display: grid; gap: 12px; }
-#ycProfileScroll .yc-trow { min-width: 0; padding: 7px 2px; border: 0; background: none; }
-#ycProfileScroll .yc-trow + .yc-trow { border-top: 1px solid var(--yc-detail-line); }
-#ycProfileScroll .yc-trow-p { max-width: 40%; overflow-wrap: anywhere; padding: 0; background: none; color: var(--yc-detail-muted); }
-#ycProfileScroll .yc-profile-updated { margin: 0; color: var(--yc-detail-muted); font-size: .73rem; }
-@container (min-width: 460px) {
-  #ycProfileScroll .yc-profile-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#ycProfileDetails .yc-profile-facts > div { min-width: 0; padding-block: 5px; }
+#ycProfileDetails .yc-profile-facts dt { color: var(--yc-detail-muted); font-size: .75rem; }
+#ycProfileDetails .yc-profile-facts dd { margin: 2px 0 0; font-size: .94rem; overflow-wrap: anywhere; }
+#ycProfileDetails .yc-profile-chart + .yc-profile-chart { border-top: 1px solid var(--yc-detail-line); }
+#ycProfileDetails .yc-profile-track-list { padding: 0 12px 5px; }
+#ycProfileDetails .yc-trow { min-width: 0; padding: 7px 2px; border: 0; background: none; }
+#ycProfileDetails .yc-trow + .yc-trow { border-top: 1px solid var(--yc-detail-line); }
+#ycProfileDetails .yc-trow-p { max-width: 40%; overflow-wrap: anywhere; padding: 0; background: none; color: var(--yc-detail-muted); }
+#ycProfileDetails .yc-profile-updated { margin: 0 2px; color: var(--yc-detail-muted); font-size: .73rem; }
+@container (min-width: 430px) {
+  #ycProfileDetails .yc-profile-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #ycPanel .yc-visitor-intro { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #ycPanel #ycProfileAction { grid-column: 3; grid-row: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #ycProfileScroll .yc-eq i { animation: none; }
+  #ycProfileDetails .yc-eq i { animation: none; }
 }
-body.performance-mode #ycProfileScroll .yc-eq i { animation: none; }
+body.performance-mode #ycProfileDetails .yc-eq i { animation: none; }

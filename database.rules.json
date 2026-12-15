@@ -64,7 +64,16 @@
       },
       "news": {
         ".read": true,
-        ".write": "auth != null && root.child('youtify').child('security/admins').child(auth.uid).val() === true"
+        ".write": "auth != null && root.child('youtify').child('security/admins').child(auth.uid).val() === true",
+        "$msg": {
+          "reactions": {
+            "$emoji": {
+              "$ruid": {
+                ".write": "auth != null && root.child('youtify/accountLinks').child($ruid).val() === auth.uid && root.child('youtify/moderation').child($ruid).child('banned').val() !== true && root.child('youtify/moderation').child($ruid).child('muted').val() !== true && root.child('youtify/news').child($msg).child('text').isString() && $emoji.length <= 64 && (!newData.exists() || newData.val() === true)"
+              }
+            }
+          }
+        }
       },
       "presence": {
         ".read": "auth != null",

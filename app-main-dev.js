@@ -14190,6 +14190,8 @@ function paintAvatarInto(id, uid, name) {
 function refreshOwnAvatars() {
   paintAvatarInto("ycMeAv", state.uid, state.name);
   paintAvatarInto("ycMeBigAv", state.uid, state.name);
+  const removePhoto = $("ycRemovePhoto");
+  if (removePhoto) removePhoto.disabled = !state.pfp;
   const identityName = $("ycMeIdentityName");
   if (identityName) identityName.textContent = state.name || "You";
   paintAvatarInto("ycGateAv", state.uid, state.name || ($("ycNameInput") && $("ycNameInput").value));
@@ -14880,8 +14882,8 @@ function listenRoom() {
   };
 
   const offs = [
-    onChildAdded(q, put),
-    onChildChanged(q, put),
+    onChildAdded(q, snap => put(snap, true)),
+    onChildChanged(q, snap => put(snap)),
     onChildRemoved(q, (s) => { map.delete(s.key); kick(); })
   ];
   // empty room never fires a child event, so make sure the loader still clears
@@ -14928,10 +14930,10 @@ function listenNews() {
   };
   const kick = () => { if (ready) schedule("news", rebuild); };
 
-  const put = (snap) => {
+  const put = (snap, notify = false) => {
     const m = { ...snap.val(), key: snap.key, system: true, kind: "announce" };
     map.set(snap.key, m);
-    maybeNotify(m, "announce");
+    if (notify) maybeNotify(m, "announce");
     kick();
   };
 
@@ -17478,10 +17480,17 @@ function buildMessageRow(m, ctx) {
       col.appendChild(ed);
     }
 
-    if (!isSystem && m.reactions) {
+    if (isNews || (!isSystem && m.reactions)) {
       const rr = document.createElement("div");
       rr.className = "yc-reacts";
-      Object.keys(m.reactions).forEach((emoji) => {
+      if (isNews && m.key) {
+        const add = messageAction("React to announcement",
+          '<circle cx="11" cy="11" r="8"/><path d="M8 13.5a3.6 3.6 0 0 0 6 0M8.5 9h.01m4.99 0h.01M19 16v6m-3-3h6"/>',
+          button => openReactPicker(m, button, true));
+        add.className = "yc-react yc-news-react-add";
+        rr.appendChild(add);
+      }
+      Object.keys(m.reactions || {}).forEach((emoji) => {
         const users = reactorsOf(m, emoji);
         if (!users.length) return;
         const chip = document.createElement("button");
@@ -17500,7 +17509,7 @@ function buildMessageRow(m, ctx) {
         n.textContent = String(users.length);
         chip.appendChild(n);
         chip.title = users.map((u) => (u === state.uid ? "you" : nameFor(u))).join(", ");
-        chip.onclick = (e) => { e.stopPropagation(); toggleReaction(m, emoji); };
+        chip.onclick = (e) => { e.stopPropagation(); toggleReaction(m, emoji, isNews); };
         rr.appendChild(chip);
       });
       if (rr.children.length) col.appendChild(rr);
@@ -18551,7 +18560,11 @@ async function saveProfile() {
   await publishProfile();
   refreshOwnAvatars();
   say("Profile saved.");
-  showView(state.lastView);
+  if (state.view === "me") {
+    showView("me");
+    $("ycEditProfile").open = false;
+    $("ycEditProfile").querySelector("summary").focus();
+  }
 }
 
 /* ---------- sending pictures ---------- */
@@ -19198,18 +19211,21 @@ function bumpOpenThreadMeta() {
   }
 }
 
-async function toggleReaction(m, emoji) {
+async function toggleReaction(m, emoji, news = false) {
   if (!m || !m.key || !state.ready || !state.name || !sessionStarted) return;
   if (state.kicked) { say("You've been removed from the chat."); return; }
   if (state.muted)  { say("You're muted in chat."); return; }
 
+  if (news && (state.view !== "announce" || !isFirebaseMessageKey(m.key))) return;
+  if (typeof emoji !== "string" || !emoji || emoji.length > 64 || /[.#$\[\]\/\u0000-\u001f\u007f]/.test(emoji)) return;
   const { ref, set, remove } = dbfns;
-  const path = `${msgPath(m.key)}/reactions/${emoji}/${state.uid}`;
+  const messagePath = news ? `${ROOT}/news/${m.key}` : msgPath(m.key);
+  const path = `${messagePath}/reactions/${emoji}/${state.uid}`;
   const mine = reactorsOf(m, emoji).includes(state.uid);
   try {
     if (mine) await remove(ref(db, path));
     else await set(ref(db, path), true);
-    bumpOpenThreadMeta();
+    if (!news) bumpOpenThreadMeta();
   } catch (err) {
     console.error("[chat] reaction failed", err);
     say("Couldn't save that reaction.");
@@ -19221,7 +19237,7 @@ function closeReactPicker() {
   if (p) setDevMotionMenuOpen(p, false);
 }
 
-function openReactPicker(m, anchor) {
+function openReactPicker(m, anchor, news = false) {
   const pop = $("ycReactPicker");
   const panel = $("ycPanel");
   if (!pop || !panel) return;
@@ -19236,7 +19252,7 @@ function openReactPicker(m, anchor) {
     const reacted = reactorsOf(m, emoji).includes(state.uid);
     b.setAttribute("aria-pressed", String(reacted));
     if (reacted) b.classList.add("mine");
-    b.onclick = (e) => { e.stopPropagation(); closeReactPicker(); toggleReaction(m, emoji); };
+    b.onclick = (e) => { e.stopPropagation(); closeReactPicker(); toggleReaction(m, emoji, news); };
     pop.appendChild(b);
   });
   const more = document.createElement("button");
@@ -19248,7 +19264,7 @@ function openReactPicker(m, anchor) {
   more.onclick = (e) => {
     e.stopPropagation();
     closeReactPicker();
-    openEmoji((ch) => toggleReaction(m, ch));
+    openEmoji((ch) => toggleReaction(m, ch, news));
   };
   pop.appendChild(more);
 
@@ -20497,6 +20513,11 @@ function paintShareSwitch() {
 
 /* ---------- viewing someone's profile ---------- */
 function openProfile(uid) {
+  if (state.openProfile !== uid) {
+    $("ycProfileDetails")?.replaceChildren();
+    const scroll = $("ycProfileScroll");
+    if (scroll) scroll.scrollTop = 0;
+  }
   state.openProfile = uid;
   if (uid === state.uid) publishStats(true);
   showView("profile");
@@ -20560,7 +20581,7 @@ function profileSection(title, className) {
 }
 
 function renderProfile(uid) {
-  const box = $("ycProfileScroll");
+  const box = $("ycProfileDetails");
   if (!box) return;
 
   const mine = uid === state.uid;
@@ -20577,22 +20598,19 @@ function renderProfile(uid) {
   online.classList.toggle("online", !!presence);
   const action = $("ycProfileAction");
   action.textContent = mine ? "Edit profile" : "Message";
-  action.onclick = mine ? () => showView("me") : dmFromProfile;
+  action.onclick = mine ? () => {
+    showView("me");
+    $("ycEditProfile").open = true;
+    $("ycMeName").focus();
+  } : dmFromProfile;
 
+  const bioText = $("ycProfileBio");
+  bioText.textContent = bio;
+  bioText.hidden = !bio;
+  const expanded = new Set(Array.from(box.querySelectorAll("details[open]"), detail => detail.dataset.section));
   box.replaceChildren();
-  if (bio) {
-    const section = profileSection("Bio", "yc-profile-bio");
-    const line = document.createElement("div");
-    line.className = "yc-msg noanim";
-    const text = document.createElement("p");
-    text.className = "yc-msg-bubble";
-    text.textContent = bio;
-    line.appendChild(text);
-    section.appendChild(line);
-    box.appendChild(section);
-  }
   if (presence?.track) {
-    const listening = profileSection("Now playing", "yc-profile-listening");
+    const listening = profileSection("Now playing", "yc-profile-panel yc-profile-listening");
     const track = document.createElement("div");
     track.className = "yc-profile-track";
     const eq = document.createElement("span");
@@ -20607,7 +20625,7 @@ function renderProfile(uid) {
   }
 
   const data = state.stats[uid];
-  const summary = profileSection("Listening stats", "yc-profile-stats");
+  const summary = profileSection("Listening stats", "yc-profile-panel yc-profile-stats");
   box.appendChild(summary);
   if (!data) {
     const empty = document.createElement("p");
@@ -20627,14 +20645,19 @@ function renderProfile(uid) {
   summary.appendChild(facts);
 
   const charts = document.createElement("div");
-  charts.className = "yc-profile-charts";
+  charts.className = "yc-profile-panel yc-profile-charts";
   const addChart = (title, items, renderRow) => {
     if (!items?.length) return;
-    const section = profileSection(title, "yc-profile-chart");
+    const section = document.createElement("details");
+    section.className = "yc-profile-chart";
+    section.dataset.section = title;
+    section.open = expanded.has(title);
+    const label = document.createElement("summary");
+    label.textContent = title;
     const list = document.createElement("div");
     list.className = "yc-profile-track-list";
     items.forEach((item, index) => list.appendChild(renderRow(item, index)));
-    section.appendChild(list);
+    section.append(label, list);
     charts.appendChild(section);
   };
   const plays = count => (count || 0) + (count === 1 ? " play" : " plays");

@@ -91,3 +91,31 @@ test('server rules restrict message deletion to the author', async () => {
   await check('PUT', 'youtify/room/m', 'owner', message, true);
   await check('PUT', 'youtify/room/m', accounts.author, notice, false);
 });
+
+test('readers can react only as themselves on existing announcements', async () => {
+  await check('PUT', '.settings/rules', 'owner', rules, true);
+  const post = 'youtify/news/announcement';
+  const announcement = { uid: 'system', ts: 42, text: 'Update', kind: 'announce', system: true };
+  const heart = post + '/reactions/' + encodeURIComponent('❤️');
+  await check('PUT', 'youtify', 'owner', {
+    accountLinks: accounts,
+    security: { admins: { [accounts.admin]: true } },
+    moderation: { outside: { muted: true } }
+  }, true);
+  await check('PUT', post, accounts.admin, announcement, true);
+  await check('PUT', post + '/text', accounts.peer, 'Different text', false);
+  await check('DELETE', post, accounts.peer, undefined, false);
+  await check('PUT', heart + '/peer', null, true, false);
+  await check('PUT', heart + '/peer', accounts.peer, 'true', false);
+  await check('PUT', heart + '/peer', accounts.peer, true, true);
+  await check('PUT', heart + '/author', accounts.peer, true, false);
+  await check('PUT', heart + '/author', accounts.author, true, true);
+  await check('PUT', heart + '/outside', accounts.outside, true, false);
+  await check('DELETE', heart + '/author', accounts.peer, undefined, false);
+  await check('DELETE', heart + '/peer', accounts.peer, undefined, true);
+  assert.deepEqual(await check('GET', post, accounts.peer, undefined, true), {
+    ...announcement, reactions: { '❤️': { author: true } }
+  });
+  await check('DELETE', post, accounts.admin, undefined, true);
+  await check('PUT', heart + '/peer', accounts.peer, true, false);
+});
