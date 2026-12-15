@@ -8861,3 +8861,11 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
     scale: .85;
   }
 }
+
+/* Skip offscreen chat painting without dropping history, anchors or replies. */
+@supports (content-visibility: auto) {
+  :is(#ycThreadScroll, #ycRoomScroll, #ycNewsScroll) > .yc-msg {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 64px;
+  }
+}

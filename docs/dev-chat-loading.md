@@ -1,0 +1,9 @@
+# Dev chat loading rebuild
+
+The deployed Firebase schema stays compatible with existing stable clients. No production database migration or rules changes are performed.
+
+- DM cache V2 is account scoped, bounded to 30 recent messages and 8 MiB of estimated UTF-16 payload; it retains complete attachments or omits the whole older record. A preview never supplies authoritative read receipts or enabled actions. Initial network loading starts immediately.
+- The latest query establishes a complete page, then watches a fixed lower key boundary; older pages each have a fixed bounded live range. The latest server data replaces the preview. This intentionally revalidates the latest page on open rather than trusting a racy client revision. Long open sessions can still grow; actual full virtualization needs measured row heights.
+- Room/news wait for a completed initial snapshot; media decode is lazy and static image compression uses an OffscreenCanvas worker with the existing main-thread fallback. Admin message/profile feeds attach only while open. Song card polling is shared. Offscreen rows use browser rendering containment where supported.
+- Limitations: RTDB still stores inline Base64 attachments and avatars and unread listeners still receive message bodies. Migrating to separate storage and metadata requires tested Firebase rules, compatibility with stable, atomic message/attachment writes, deletion cleanup and a verified migration/backfill. Do not migrate existing user data from a client or widen security rules. Offscreen containment is not full DOM virtualization; verify real scrolling, GIF playback, caching, and worker support in browsers before stable.
+- Validate with npm test, slow/offline Firebase, edits/reactions/deletes in cached and older pages, room/news empty states, switching chats during fetches, log out/in, image/GIF loading and scroll position, and admin open/close. Profile network and main-thread cost before making throughput claims.

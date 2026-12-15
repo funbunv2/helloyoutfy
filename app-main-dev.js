@@ -14256,7 +14256,31 @@ function canvasHasAlpha(ctx, w, h) {
   return false;
 }
 
-async function shrinkImage(file, { maxDim, maxBytes, square = false }) {
+async function shrinkImage(file, options) {
+  if (typeof Worker === "function" && typeof OffscreenCanvas === "function" &&
+      typeof createImageBitmap === "function" && file?.size <= RAW_MAX_BYTES && /^image\\//i.test(file.type || "")) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const worker = new Worker(new URL("chat-image-worker-dev.js", document.baseURI));
+        const finish = (err, value) => {
+          clearTimeout(timer); worker.terminate();
+          if (err) reject(err); else resolve(value);
+        };
+        const timer = setTimeout(() => finish(Error("Image worker timeout")), 20000);
+        worker.onmessage = e => {
+          if (typeof e.data?.dataUrl === "string" && approxBytes(e.data.dataUrl) <= options.maxBytes) finish(null, e.data.dataUrl);
+          else finish(Error(e.data?.error || "Image worker failed"));
+        };
+        worker.onerror = () => finish(Error("Image worker unavailable"));
+        try { worker.postMessage({ file, ...options }); } catch (e) { finish(e); }
+      });
+    } catch (err) {
+      console.debug("[chat] image worker fallback", err?.message);
+    }
+  }
+  return shrinkImageOnMain(file, options);
+}
+async function shrinkImageOnMain(file, { maxDim, maxBytes, square = false }) {
   if (!file) throw new Error("no file");
   if (!/^image\//i.test(file.type || "")) throw new Error("that's not an image");
   if (file.size > RAW_MAX_BYTES) throw new Error("that picture is way too big");
@@ -14512,6 +14536,7 @@ function endSessionLocal() {
   AppNotifications.clearChat();
   notified.clear();
   cancelAllChatUpdates();
+  clearThreadCacheTimers();
   clearTitleUnread();
   try { if (jam.id && jam.host) endJam(); else if (jam.id) leaveJam(); } catch (e) {}
   try { stopTyping(); } catch (e) {}
@@ -14535,6 +14560,10 @@ function endSessionLocal() {
   state.stats = {}; state.lastSeen = {}; state.typing = {};
   state.people = {}; state.threads = {}; state.groups = {};
   lastRoomMsgs = null; lastThreadMsgs = null; lastNewsMsgs = null;
+  for (const id of ["ycRoomScroll", "ycThreadScroll", "ycNewsScroll"]) {
+    const box = $(id);
+    if (box) { box.innerHTML = ""; box.__rows = new Map(); box.dataset.rendered = ""; box.inert = false; }
+  }
   recountUnread();
 }
 
@@ -14824,9 +14853,10 @@ function schedule(name, fn) {
 const ROOM_LIMIT = 100;
 
 function listenRoom() {
-  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved, onValue } = dbfns;
   const q = query(ref(db, `${ROOT}/room`), limitToLast(ROOM_LIMIT));
   const map = new Map();
+  let ready = false;
 
   const rebuild = () => {
     lastRoomMsgs = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -14835,7 +14865,7 @@ function listenRoom() {
     if (canSee("room")) markRoomRead(); else recountUnread();
     if (state.view === "people") renderPeople();
   };
-  const kick = () => schedule("room", rebuild);
+  const kick = () => { if (ready) schedule("room", rebuild); };
 
   const put = (snap) => {
     const m = { key: snap.key, ...snap.val() };
@@ -14850,9 +14880,21 @@ function listenRoom() {
     onChildRemoved(q, (s) => { map.delete(s.key); kick(); })
   ];
   // empty room never fires a child event, so make sure the loader still clears
-  const t = setTimeout(kick, 1200);
+  const initialOff = onValue(q, snap => {
+    map.clear();
+    snap.forEach(child => {
+      const m = { ...child.val(), key: child.key };
+      map.set(child.key, m);
+    });
+    ready = true;
+    kick();
+  }, err => {
+    console.debug("[chat] room load unavailable", err?.code);
+    markLoaded();
+    renderMessages($("ycRoomScroll"), [], "Couldn't load the room. Reconnect to retry.");
+  }, { onlyOnce: true });
 
-  return () => { clearTimeout(t); offs.forEach((f) => { try { f(); } catch (e) {} }); };
+  return () => { initialOff(); offs.forEach(f => { try { f(); } catch (e) {} }); };
 }
 
 /* ---------- announcement channel ----------
@@ -14900,16 +14942,17 @@ const NEWS_LIMIT = 100;
 const NEWS_UNREAD_WINDOW = 7 * 24 * 60 * 60 * 1000;   // don't badge a new account with ancient history
 
 function listenNews() {
-  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved, onValue } = dbfns;
   const q = query(ref(db, `${ROOT}/news`), limitToLast(NEWS_LIMIT));
   const map = new Map();
+  let ready = false;
 
   const rebuild = () => {
     lastNewsMsgs = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
     renderMessages($("ycNewsScroll"), lastNewsMsgs, "No announcements yet.");
     if (canSee("announce")) markNewsRead(); else recountUnread();
   };
-  const kick = () => schedule("news", rebuild);
+  const kick = () => { if (ready) schedule("news", rebuild); };
 
   const put = (snap) => {
     const m = { key: snap.key, ...snap.val(), system: true, kind: "announce" };
@@ -14923,9 +14966,21 @@ function listenNews() {
     onChildChanged(q, put),
     onChildRemoved(q, (s) => { map.delete(s.key); kick(); })
   ];
-  const t = setTimeout(kick, 1200);   // an empty channel never fires a child event
+  const initialOff = onValue(q, snap => {
+    map.clear();
+    snap.forEach(child => {
+      const m = { ...child.val(), key: child.key, system: true, kind: "announce" };
+      map.set(child.key, m);
+    });
+    ready = true;
+    kick();
+  }, err => {
+    console.debug("[chat] news load unavailable", err?.code);
+    
+    renderMessages($("ycNewsScroll"), [], "Couldn't load announcements. Reconnect to retry.");
+  }, { onlyOnce: true });
 
-  return () => { clearTimeout(t); offs.forEach((f) => { try { f(); } catch (e) {} }); };
+  return () => { initialOff(); offs.forEach(f => { try { f(); } catch (e) {} }); };
 }
 
 /* ---------- DM threads ---------- */
@@ -15886,7 +15941,7 @@ function refreshThreadHead() {
    message is. Opening a thread compares one small value instead of pulling the
    window again, so an unchanged conversation costs roughly 40 bytes instead of
    however many megabytes its last 30 messages weigh. */
-const CACHE_DB = "YoutifyChatCache";
+const CACHE_DB = "YoutifyChatCacheV2";
 const CACHE_STORE = "dm";
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000;   // refetch the window at least twice a day
 let cacheDbPromise = null;
@@ -15919,19 +15974,34 @@ async function cacheRead(tid) {
   });
 }
 
-async function cacheWrite(tid, msgs, rev) {
+// A bounded, account-scoped preview. Never drop an attachment from a retained
+// message, and never treat a client-written revision as proof of freshness.
+const CACHE_PREVIEW_ROWS = 30;
+const CACHE_PREVIEW_BYTES = 8 * 1024 * 1024;
+function cacheScope(tid) {
+  return state.authUid && state.uid ? JSON.stringify([state.authUid, state.uid, tid]) : null;
+}
+function previewMessages(msgs) {
+  const out = [];
+  let bytes = 0;
+  for (let i = msgs.length - 1; i >= 0 && out.length < CACHE_PREVIEW_ROWS; i--) {
+    const m = msgs[i];
+    const size = 2 * JSON.stringify(m).length;
+    if (bytes + size > CACHE_PREVIEW_BYTES) break;
+    bytes += size;
+    out.unshift(m);
+  }
+  return out;
+}
+async function cacheWrite(tid, msgs, current = () => true) {
   const d = await cacheDb();
-  if (!d || !msgs || !msgs.length) return;
-  // no point caching megabytes of base64 — keep the text, drop the heavy bits
-  const slim = msgs.slice(-400).map((m) => {
-    const c = Object.assign({}, m);
-    if (typeof c.image === "string" && c.image.length > 64 * 1024) { delete c.image; c.tooBig = true; }
-    return c;
-  });
-  const newestKey = slim.reduce((mx, m) => (m.key > mx ? m.key : mx), slim[0].key);
+  if (!d || !current()) return;
+  const slim = previewMessages(msgs || []);
   try {
     const tx = d.transaction([CACHE_STORE], "readwrite");
-    tx.objectStore(CACHE_STORE).put({ tid, msgs: slim, newestKey, rev: rev || 0, savedAt: Date.now() });
+    const store = tx.objectStore(CACHE_STORE);
+    if (slim.length) store.put({ tid, msgs: slim, savedAt: Date.now() });
+    else store.delete(tid);
   } catch (e) {}
 }
 
@@ -15973,40 +16043,80 @@ function paintThreadTop() {
   }
   if (box.firstElementChild !== el) box.insertBefore(el, box.firstElementChild);
   const label = threadPage.loading ? "loading older messages…"
+              : threadPage.error ? "couldn't load older messages — scroll to retry"
               : threadPage.hasMore ? "" : "this is the start of your conversation";
   if (el.textContent !== label) el.textContent = label;
   if (el.classList.contains("end") !== !threadPage.hasMore) el.classList.toggle("end", !threadPage.hasMore);
 }
 
+// Each loaded older page gets an authoritative, fixed key range. Unlike a
+// moving limit query, it distinguishes actual removals from window eviction.
+function threadSnapshotMessages(snap) {
+  const rows = [];
+  snap.forEach(child => {
+    const m = child.val();
+    if (m && typeof m === "object") rows.push({ ...m, key: child.key });
+  });
+  return rows;
+}
+function refreshLoadedThread(tp) {
+  if (threadPage !== tp || !tp.initialized) return;
+  tp.older = tp.ranges.flatMap(range => range.rows);
+  lastThreadMsgs = mergeThreadPages();
+  renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  paintThreadTop();
+  const newest = lastThreadMsgs.at(-1)?.ts || 0;
+  if (canSee("thread")) markThreadRead(tp.uid, newest);
+  else recountUnread();
+  cacheThread(tp.tid, lastThreadMsgs);
+}
+function watchOlderRange(tp, range) {
+  const { ref, query, orderByKey, startAt, endBefore, onValue } = dbfns;
+  const q = query(ref(db, msgsPath(tp.tid)), orderByKey(), startAt(range.first), endBefore(range.before));
+  const off = onValue(q, snap => {
+    if (threadPage !== tp) return;
+    range.rows = threadSnapshotMessages(snap);
+    schedule("thread", () => refreshLoadedThread(tp));
+  }, err => {
+    if (threadPage !== tp) return;
+    console.debug("[chat] older message updates unavailable", err?.code);
+    if (err?.code === "PERMISSION_DENIED" || err?.code === "permission-denied") {
+      range.rows = [];
+      schedule("thread", () => refreshLoadedThread(tp));
+    }
+  });
+  tp.offs.push(off);
+}
 async function loadOlderThread() {
   const tp = threadPage;
-  if (!tp || tp.loading || !tp.hasMore) return;
-  const all = mergeThreadPages();
-  if (!all.length) { tp.hasMore = false; paintThreadTop(); return; }
-
-  const { ref, query, orderByKey, endBefore, limitToLast, get } = dbfns;
-  if (!orderByKey || !endBefore) { tp.hasMore = false; paintThreadTop(); return; }
+  if (!tp || !tp.initialized || tp.loading || !tp.hasMore || !tp.cursor) return;
+  const { ref, query, orderByKey, endBefore, limitToLast, startAt, get } = dbfns;
+  if (!orderByKey || !endBefore || !startAt) return;
 
   tp.loading = true;
+  tp.error = false;
   paintThreadTop();
   const box = $("ycThreadScroll");
-  const oldestKey = all.reduce((min, m) => (m.key < min ? m.key : min), all[0].key);
-  const beforeH = box ? box.scrollHeight : 0;
-  const beforeTop = box ? box.scrollTop : 0;
-
+  const before = tp.cursor;
   try {
-    const snap = await get(query(ref(db, `${msgsPath(tp.tid)}`), orderByKey(), endBefore(oldestKey), limitToLast(THREAD_PAGE)));
-    if (threadPage !== tp) return;                 // switched threads mid-fetch
-    const val = (snap && snap.val()) || {};
-    const page = Object.entries(val).map(([k, v]) => ({ key: k, ...v }));
-    tp.older = page.concat(tp.older);
-    if (page.length < THREAD_PAGE) tp.hasMore = false;
-    lastThreadMsgs = mergeThreadPages();
-    renderMessages(box, lastThreadMsgs, "No messages yet — say hi.");
-    cacheThread(tp.tid, lastThreadMsgs);
-    // keep the message you were looking at in the same place on screen
+    const snap = await get(query(ref(db, msgsPath(tp.tid)), orderByKey(), endBefore(before), limitToLast(THREAD_PAGE)));
+    if (threadPage !== tp) return;
+    const page = threadSnapshotMessages(snap);
+    const beforeH = box ? box.scrollHeight : 0;
+    const beforeTop = box ? box.scrollTop : 0;
+    if (page.length) {
+      const first = page[0].key;
+      if (first >= before) throw Error("Invalid pagination boundary");
+      const range = { first, before, rows: page };
+      tp.ranges.unshift(range);
+      tp.cursor = first;
+      watchOlderRange(tp, range);
+    }
+    tp.hasMore = page.length === THREAD_PAGE;
+    refreshLoadedThread(tp);
     if (box) box.scrollTop = beforeTop + (box.scrollHeight - beforeH);
   } catch (err) {
+    if (threadPage === tp) tp.error = true;
     console.error("[chat] couldn't load older messages", err);
   } finally {
     if (threadPage === tp) { tp.loading = false; paintThreadTop(); }
@@ -16032,6 +16142,8 @@ function openThread(uid, name) {
   const box = $("ycThreadScroll");
   if (box) {
     box.innerHTML = "";
+    box.__rows = new Map();
+    box.inert = false;
     box.dataset.rendered = "";     // so the new thread pins to the bottom
     box.scrollTop = 0;
     const load = document.createElement("div");
@@ -16048,108 +16160,120 @@ function openThread(uid, name) {
      200 messages, GIFs and all — on the heaviest thread that was tens of MB
      per open, and it's what ran the download bill into gigabytes. Older pages
      are fetched once, on demand, when you scroll up. */
-  threadPage = { tid, uid, older: [], live: [], deleted: new Map(), loading: false, hasMore: true };
+  threadPage = { tid, uid, older: [], live: [], deleted: new Map(), ranges: [], offs: [],
+    initialized: false, loading: false, hasMore: true, cursor: null, error: false };
   openThreadSynced(tid, uid);
   showView("thread");
 }
 
 /* Works out how much actually needs downloading, then attaches the listener. */
 async function openThreadSynced(tid, uid) {
-  const { ref, query, limitToLast, startAfter, orderByKey, onChildAdded, onChildChanged, onChildRemoved, get } = dbfns;
+  const { ref, query, limitToLast, startAt, orderByKey, onValue } = dbfns;
   const tp = threadPage;
-
-  // A cached page can contain a message deleted beyond the live query's window.
-  const cached = await cacheRead(tid);
-  if (threadPage !== tp) return;
-  let fresh = false;
-  if (cached?.msgs?.length && cached.newestKey && startAfter && orderByKey &&
-      Date.now() - (cached.savedAt || 0) < CACHE_MAX_AGE) {
-    try {
-      const meta = await get(ref(db, metaPath(tid)));
-      const revision = meta.val()?.r;
-      fresh = !!revision && revision === cached.rev;
-    } catch (e) { fresh = false; }
-  }
-  if (threadPage !== tp) return;
-  if (fresh) {
-    tp.older = cached.msgs;
-    lastThreadMsgs = mergeThreadPages();
-    renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
-    paintThreadTop();
-  }
-
-  const q = fresh
-    ? query(ref(db, `${msgsPath(tid)}`), orderByKey(), startAfter(cached.newestKey))
-    : query(ref(db, `${msgsPath(tid)}`), limitToLast(THREAD_PAGE));
-
-  const liveMap = new Map();
-
-  const apply = () => {
-    if (threadPage !== tp || !state.openThread || state.openThread.uid !== uid) return;
-    const nextLive = [...liveMap.values()];
-
-    if (threadPage.live.length && nextLive.length) {
-      const floor = nextLive.reduce((m, x) => (x.key < m ? x.key : m), nextLive[0].key);
-      const keep = new Set(nextLive.map((x) => x.key));
-      const slid = threadPage.live.filter((x) => !keep.has(x.key) && x.key < floor);
-      if (slid.length) threadPage.older = threadPage.older.concat(slid);
+  const source = ref(db, msgsPath(tid));
+  const box = $("ycThreadScroll");
+  const scope = cacheScope(tid);
+  let fixed = false;
+  let initialOff = null;
+  let stopInitial = false;
+  const active = () => threadPage === tp && state.openThread?.uid === uid;
+  const fail = err => {
+    if (!active()) return;
+    console.debug("[chat] thread load unavailable", err?.code);
+    tp.initialized = false;
+    lastThreadMsgs = null;
+    if (box) {
+      box.inert = false;
+      box.__rows = new Map();
+      box.innerHTML = "";
+      box.dataset.rendered = "";
+      const e = document.createElement("div");
+      e.className = "yc-empty";
+      e.textContent = "Couldn't load this conversation. Reopen it to retry.";
+      box.appendChild(e);
     }
-    threadPage.live = nextLive;
-    if (!threadPage.older.length && threadPage.live.length < THREAD_PAGE) threadPage.hasMore = false;
-    lastThreadMsgs = mergeThreadPages();
-    renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
-    paintThreadTop();
-    const newest = lastThreadMsgs.length ? (lastThreadMsgs[lastThreadMsgs.length - 1].ts || 0) : 0;
-    if (canSee("thread")) markThreadRead(uid, newest);
-    else recountUnread();
-    cacheThread(tid, lastThreadMsgs);
   };
-  const kick = () => schedule("thread", apply);
-  const put = snapshot => {
-    const message = { ...snapshot.val(), key: snapshot.key };
-    liveMap.set(snapshot.key, message);
-    if (message.kind === "deleted") tp.deleted.set(snapshot.key, message);
-    kick();
+  const commit = rows => {
+    if (!active()) return;
+    if (!tp.initialized) {
+      tp.initialized = true;
+      tp.cursor = rows[0]?.key || null;
+      tp.hasMore = rows.length === THREAD_PAGE;
+      if (box) { box.inert = false; box.dataset.rendered = ""; }
+    }
+    tp.live = rows;
+    schedule("thread", () => refreshLoadedThread(tp));
   };
-
-  let observedDeletion;
-  const offs = [
-    onChildAdded(q, put),
-    onChildChanged(q, put),
-    onChildRemoved(q, (s) => { liveMap.delete(s.key); kick(); }),
-    dbfns.onValue(ref(db, metaPath(tid)), async snapshot => {
-      const key = snapshot.val()?.deletedKey;
-      if (threadPage !== tp || !isFirebaseMessageKey(key) || key === observedDeletion) return;
-      observedDeletion = key;
-      if (tp.deleted.has(key) || (!tp.loading && !mergeThreadPages().some(message => message.key === key))) return;
-      try {
-        const deleted = (await get(ref(db, msgsPath(tid) + "/" + key))).val();
-        if (threadPage !== tp || deleted?.kind !== "deleted") return;
-        tp.deleted.set(key, { ...deleted, key });
-        kick();
-      } catch (error) {
-        console.debug("[chat] message deletion update unavailable", error?.code);
-      }
-    }, error => console.debug("[chat] thread metadata unavailable", error?.code))
-  ];
-  const emptyTimer = setTimeout(kick, 1200); // empty thread never fires a child event
+  // Attach the real query before reading disk. Cache never gates the network.
   state.unsubThread = () => {
-    clearTimeout(emptyTimer);
-    offs.forEach((f) => { try { f(); } catch (e) {} });
+    tp.offs.splice(0).forEach(off => { try { off(); } catch (e) {} });
+    if (box) box.inert = false;
   };
+  initialOff = onValue(query(source, orderByKey(), limitToLast(THREAD_PAGE)), snap => {
+    if (!active() || fixed) return;
+    const rows = threadSnapshotMessages(snap);
+    commit(rows);
+    if (!rows.length || !startAt) return;
+    if (!tp.cursor) { tp.cursor = rows[0].key; tp.hasMore = rows.length === THREAD_PAGE; }
+    // The tail's lower boundary stays fixed for this open conversation. New
+    // messages don't evict old rows or make deletions look like pagination.
+    fixed = true;
+    const off = onValue(query(source, orderByKey(), startAt(tp.cursor)), live => {
+      if (!active()) return;
+      commit(threadSnapshotMessages(live));
+    }, fail);
+    tp.offs.push(off);
+    if (initialOff) initialOff(); else stopInitial = true;
+  }, fail);
+  tp.offs.push(initialOff);
+  if (stopInitial) initialOff();
+
+  if (!scope) return;
+  const cached = await cacheRead(scope);
+  if (!active() || tp.initialized || !cached?.msgs?.length ||
+      Date.now() - (cached.savedAt || 0) > CACHE_MAX_AGE) return;
+  if (isGroupId(uid) && !state.groups[uid]?.members?.[state.uid]) return;
+  // Cached rows are a read-only preview, not a source of receipts or actions.
+  if (box && canSee("thread")) {
+    box.inert = true;
+    renderMessages(box, cached.msgs, "No messages yet — say hi.");
+  }
 }
 
-/* Saves the thread against whatever revision the server is currently on. */
-const cacheTimers = {};
+const cacheTimers = new Map();
+const cacheSnapshots = new Map();
+function cancelThreadCache(scope) {
+  clearTimeout(cacheTimers.get(scope)?.timer);
+  cacheTimers.delete(scope);
+  cacheSnapshots.delete(scope);
+}
+function clearThreadCacheTimers() {
+  for (const scope of cacheTimers.keys()) cancelThreadCache(scope);
+  cacheSnapshots.clear();
+}
 function cacheThread(tid, msgs) {
-  clearTimeout(cacheTimers[tid]);
-  cacheTimers[tid] = setTimeout(async () => {
-    let rev = 0;
-    try {
-      const mv = await dbfns.get(dbfns.ref(db, `${metaPath(tid)}`));
-      rev = (mv && mv.val() && mv.val().r) || 0;
-    } catch (e) {}
-    cacheWrite(tid, msgs, rev);
+  const scope = cacheScope(tid);
+  if (!scope) return;
+  const rows = (msgs || []).slice(-CACHE_PREVIEW_ROWS);
+  const previous = cacheSnapshots.get(scope);
+  // Compare individual records without concatenating media into a giant key.
+  if (previous && previous.length === rows.length && rows.every((m, i) => {
+    const p = previous[i];
+    return m === p || (Object.keys(m).length === Object.keys(p).length &&
+      Object.keys(m).every(k => m[k] === p[k] ||
+        (m[k] && p[k] && typeof m[k] === "object" && typeof p[k] === "object" &&
+         JSON.stringify(m[k]) === JSON.stringify(p[k]))));
+  })) return;
+  cacheSnapshots.set(scope, rows);
+  // Avoid retaining preview media for every conversation in RAM.
+  while (cacheSnapshots.size > 8) cacheSnapshots.delete(cacheSnapshots.keys().next().value);
+  clearTimeout(cacheTimers.get(scope)?.timer);
+  const job = { timer: null };
+  cacheTimers.set(scope, job);
+  job.timer = setTimeout(async () => {
+    const current = () => cacheTimers.get(scope) === job && cacheScope(tid) === scope;
+    try { if (current()) await cacheWrite(scope, rows, current); }
+    finally { if (cacheTimers.get(scope) === job) cacheTimers.delete(scope); }
   }, 1500);
 }
 
@@ -16199,6 +16323,25 @@ function mk(tag, cls, text) {
   return n;
 }
 
+const songCardPolls = new Map();
+let songCardPollTimer = null;
+function stopSongCardPoll(btn) {
+  songCardPolls.delete(btn);
+  if (!songCardPolls.size && songCardPollTimer !== null) {
+    clearInterval(songCardPollTimer); songCardPollTimer = null;
+  }
+}
+function startSongCardPoll(btn, paint) {
+  if (songCardPolls.has(btn)) return;
+  songCardPolls.set(btn, { paint, since: Date.now() });
+  if (songCardPollTimer !== null) return;
+  songCardPollTimer = setInterval(() => {
+    for (const [button, job] of songCardPolls) {
+      if (!button.isConnected || Date.now() - job.since > 5 * 60 * 1000) stopSongCardPoll(button);
+      else if (!document.hidden) job.paint();
+    }
+  }, 1500);
+}
 function renderCard(bub, card) {
   const P = window.YoutifyPlayer || {};
   const wrap = mk("div", "yc-card yc-card-" + card.kind);
@@ -16222,16 +16365,8 @@ function renderCard(bub, card) {
                 mk("div", "yc-card-sub", card.artist || "Unknown artist"), btn, note);
     wrap.append(art, body);
 
-    let timer = null;
-    const stopPoll = () => { if (timer) { clearInterval(timer); timer = null; } };
-    const poll = () => {
-      if (timer) return;
-      const started = Date.now();
-      timer = setInterval(() => {
-        if (!btn.isConnected || Date.now() - started > 5 * 60 * 1000) { stopPoll(); return; }
-        paint();
-      }, 1500);
-    };
+    const stopPoll = () => stopSongCardPoll(btn);
+    const poll = () => startSongCardPoll(btn, paint);
     const paint = () => {
       const st = P.trackStatus ? P.trackStatus(card) : "missing";
       note.textContent = "";
@@ -17106,6 +17241,19 @@ function closeLightbox(e) {
 }
 
 /* ---------- rendering ---------- */
+function keepChatPinnedAfterMedia(box, img) {
+  if (!box || !img.isConnected || !box.contains(img)) return;
+  // Recheck at callback time, not when the row was originally created.
+  if (box.scrollHeight - box.scrollTop - box.clientHeight <= Math.max(120, img.offsetHeight || 0)) {
+    const top = box.scrollTop;
+    requestAnimationFrame(() => {
+      if (img.isConnected && box.contains(img) && Math.abs(box.scrollTop - top) < 2 &&
+          box.scrollHeight - box.scrollTop - box.clientHeight <= Math.max(120, img.offsetHeight || 0)) {
+        box.scrollTop = box.scrollHeight;
+      }
+    });
+  }
+}
 function scrollToBottom(box, smooth) {
   if (!box) return;
   requestAnimationFrame(() => {
@@ -17208,12 +17356,12 @@ function buildMessageRow(m, ctx) {
     if (src) {
       const isGif = !!m.gif || /^data:image\/gif/i.test(src);
       const img = document.createElement("img");
-      img.src = src;
       img.alt = isGif ? "GIF" : "picture";
-      // lazy-loading can leave an offscreen GIF paused, so don't defer those
-      if (!isGif) img.loading = "lazy";
+      img.loading = "lazy";
+      img.decoding = "async";
       img.title = "Click to view";
-      img.onload = () => { if (stick) scrollToBottom(box); };   // image finally has height
+      img.onload = () => { if (stick) keepChatPinnedAfterMedia(box, img); };
+      img.src = src;
       img.onclick = () => openLightbox(src);
       if (isGif) {
         bub.classList.add("gif");
@@ -17246,12 +17394,13 @@ function buildMessageRow(m, ctx) {
         wrap.className = "yc-embed" + (link.gif ? " gif" : "");
 
         const img = document.createElement("img");
-        img.src = link.src;
         img.alt = link.gif ? "GIF" : "linked image";
         img.referrerPolicy = "no-referrer";
-        if (!link.gif) img.loading = "lazy";
+        img.loading = "lazy";
+        img.decoding = "async";
         img.title = "Click to view";
-        img.onload = () => { if (stick) scrollToBottom(box); };
+        img.onload = () => { if (stick) keepChatPinnedAfterMedia(box, img); };
+        img.src = link.src;
         img.onclick = (e) => { e.stopPropagation(); openLightbox(link.src); };
         img.onerror = () => {
           wrap.remove();
@@ -17468,9 +17617,10 @@ function renderMessages(box, msgs, emptyText, force) {
     const name = !isSystem && (!grouped || !continues) ? (mine ? state.name : m.name || nameFor(m.uid)) : null;
 
     let entry = cache.get(key);
-    if (!entry || entry.sig !== sig || entry.avatar !== avatar || entry.name !== name) {
+    const media = m.image || m.src || null;
+    if (!entry || entry.sig !== sig || entry.avatar !== avatar || entry.name !== name || entry.media !== media) {
       const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, replyDeleted, quiet: first || !!entry });
-      entry = { el, sig, avatar, name };
+      entry = { el, sig, avatar, name, media };
       cache.set(key, entry);
     }
     want.push(entry.el); keep.add(key);
@@ -17827,9 +17977,12 @@ function groupEntries() {
 function allThreads() { return Object.assign({}, groupEntries(), state.threads || {}); }
 
 async function cacheDelete(tid) {
+  const scope = cacheScope(tid);
+  if (!scope) return;
+  cancelThreadCache(scope);
   const d = await cacheDb();
   if (!d) return;
-  try { d.transaction([CACHE_STORE], "readwrite").objectStore(CACHE_STORE).delete(tid); } catch (e) {}
+  try { d.transaction([CACHE_STORE], "readwrite").objectStore(CACHE_STORE).delete(scope); } catch (e) {}
 }
 
 /* Your list of groups, plus a small live listener on each one's info node
@@ -19477,6 +19630,18 @@ function initAdmin() {
   let open = false;
   let people = {}, profiles = {}, moderation = {}, roomMsgs = {}, newsMsgs = {}, banner = null;
   const unsubs = [];
+  const adminFeedOffs = [];
+  function stopAdminFeeds() {
+    adminFeedOffs.splice(0).forEach(off => { try { off(); } catch (e) {} });
+    roomMsgs = {}; newsMsgs = {}; profiles = {}; moderation = {};
+  }
+  function startAdminFeeds() {
+    if (adminFeedOffs.length) return;
+    adminFeedOffs.push(onValue(ref(db, ROOT + "/profiles"), snap => { profiles = snap.val() || {}; renderAll(); }));
+    adminFeedOffs.push(onValue(ref(db, ROOT + "/moderation"), snap => { moderation = snap.val() || {}; renderAll(); }));
+    adminFeedOffs.push(onValue(query(ref(db, ROOT + "/room"), limitToLast(80)), snap => { roomMsgs = snap.val() || {}; renderAll(); }));
+    adminFeedOffs.push(onValue(query(ref(db, ROOT + "/news"), limitToLast(80)), snap => { newsMsgs = snap.val() || {}; renderAll(); }));
+  }
 
   /* ---------- tiny dom helper ---------- */
   function h(tag, props, ...kids) {
@@ -19700,8 +19865,10 @@ function initAdmin() {
     overlay.classList.toggle("active", on);
     if (on) {
       build();
+      startAdminFeeds();
       panel.querySelector(".top button").focus({ preventScroll: true });
     } else {
+      stopAdminFeeds();
       returnFocus?.focus({ preventScroll: true });
     }
   }
@@ -19955,15 +20122,12 @@ function initAdmin() {
 
   /* ---------- live data ---------- */
   unsubs.push(onValue(ref(db, `${ROOT}/presence`), (s) => { people = s.val() || {}; refreshBadge(); renderAll(); autoNotifyPass(); }));
-  unsubs.push(onValue(ref(db, `${ROOT}/profiles`), (s) => { profiles = s.val() || {}; renderAll(); }));
-  unsubs.push(onValue(ref(db, `${ROOT}/moderation`), (s) => { moderation = s.val() || {}; renderAll(); }));
-  unsubs.push(onValue(query(ref(db, `${ROOT}/room`), limitToLast(80)), (s) => { roomMsgs = s.val() || {}; renderAll(); }));
-  unsubs.push(onValue(query(ref(db, `${ROOT}/news`), limitToLast(80)), (s) => { newsMsgs = s.val() || {}; renderAll(); }));
   unsubs.push(onValue(ref(db, `${ROOT}/announcement`), (s) => { banner = s.val(); renderBanner(); }));
   const tick = setInterval(() => { if (open) renderRoster(); }, 10000);   // keep "seen Xs ago" honest
 
   /* teardown (called on logout) */
   return function teardownAdmin() {
+    stopAdminFeeds();
     clearInterval(tick);
     unsubs.forEach((u) => { try { if (typeof u === "function") u(); } catch (e) {} });
     for (const launcher of launchers) {
