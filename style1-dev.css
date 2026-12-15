@@ -9143,3 +9143,190 @@ body.performance-mode #ycPanel #ycProfileScroll .yc-eq i { animation: none; }
   #ycPanel #ycProfileScroll .yc-eq i { animation: none; }
   #ycPanel .yc-secondary-view *, #ycPanel .yc-secondary-view *::after { transition: none; }
 }
+
+
+/* The secondary views are pages, not floating mini-dialogs. Their layouts
+   adapt to the conversation pane's actual width, including custom layouts. */
+#ycPanel .yc-secondary-view {
+  container: yc-page / inline-size;
+  --yc-view-radius: 13px;
+  --yc-view-gutter: 16px;
+  --yc-page-panel: var(--layout-inset-surface, var(--bg-tertiary));
+  --yc-page-rule: var(--layout-stroke, var(--border));
+}
+#ycPanel .yc-secondary-view .yc-scroll { max-width: none; padding-block: 12px 24px; }
+#ycPanel .yc-secondary-view .yc-secondary-head {
+  min-height: 48px; padding-block: 8px; border-bottom: 0;
+}
+#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name,
+body #ycWorkspace #ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name {
+  font-size: 1.35rem; font-weight: 400; letter-spacing: -.015em;
+}
+#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-sub { font-size: .79rem; }
+#ycPanel .yc-secondary-view :is(.yc-sec-title,.yc-view-section-title) {
+  color: var(--yc-view-ink); font-size: 1rem; font-weight: 400;
+  margin: 14px 0 4px; padding: 0;
+}
+#ycPanel .yc-secondary-view .yc-view-button {
+  min-height: 37px; border-radius: 12px; font-size: .85rem; font-weight: 500;
+  border-color: var(--layout-edge, var(--border));
+}
+#ycPanel .yc-secondary-view .yc-view-button.accent { border-color: transparent; }
+#ycPanel .yc-secondary-view :is(.yc-back,.yc-statbtn) { border-radius: 11px; }
+
+/* People uses the same responsive tile rhythm as the library, with full
+   width sections and separate, keyboard-accessible profile / DM controls. */
+#ycPanel #ycPeopleList {
+  display: grid; grid-template-columns: minmax(0,1fr); align-content: start;
+  align-items: stretch; gap: 6px;
+}
+#ycPanel #ycPeopleList > :is(.yc-sec-title,.yc-empty) { grid-column: 1 / -1; }
+#ycPanel #ycPeopleList .yc-sec-title { margin: 12px 0 4px; }
+#ycPanel #ycPeopleList .yc-sec-title:first-child { margin-top: 0; }
+#ycPanel #ycPeopleList .yc-person-row {
+  width: auto; padding: 4px 8px 4px 0; gap: 2px;
+  background: var(--yc-page-panel) !important;
+  border: 1px solid var(--yc-page-rule); border-radius: 13px;
+}
+#ycPanel #ycPeopleList .yc-person-row:is(:hover,:focus-within) {
+  border-color: var(--layout-edge,var(--border-hover));
+}
+#ycPanel #ycPeopleList .yc-person-profile { min-height: 52px; gap: 10px; padding-inline: 9px 5px; }
+#ycPanel #ycPeopleList .yc-person-profile .yc-row-name { font-size: .9rem; font-weight: 500; }
+#ycPanel #ycPeopleList .yc-person-profile .yc-row-sub { font-size: .75rem; }
+#ycPanel #ycPeopleList .yc-person-profile .yc-av { width: 42px; height: 42px; }
+#ycPanel #ycPeopleList .yc-statbtn {
+  width: 32px; height: 32px; background: transparent !important; border-color: transparent;
+  color: var(--yc-view-muted);
+}
+#ycPanel #ycPeopleList .yc-statbtn:hover { color: var(--yc-view-ink); }
+#ycPanel #ycPeopleList .yc-empty { justify-self: center; }
+
+/* News follows the changelog's reading layout: a day, an author and a
+   full-width article. No stacked bubble inside another card. */
+#ycPanel #ycNewsScroll { gap: 0; max-width: 780px; }
+#ycPanel #ycNewsScroll .yc-day {
+  margin: 14px 0 0; padding: 0 0 8px;
+  border-bottom: 1px solid var(--yc-page-rule);
+  font-size: .8rem; font-weight: 500;
+}
+#ycPanel #ycNewsScroll .yc-day:first-child { margin-top: 0; }
+#ycPanel #ycNewsScroll .yc-msg.system {
+  border-bottom: 1px solid var(--yc-page-rule);
+  padding: 0; margin: 0;
+}
+#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-col {
+  padding: 15px 0 18px; gap: 8px;
+  background: transparent; border: 0; border-radius: 0;
+}
+#ycPanel #ycNewsScroll .yc-news-meta {
+  padding: 0; border: 0; font-size: .95rem; font-weight: 500;
+  justify-content: space-between;
+}
+#ycPanel #ycNewsScroll .yc-news-meta b { font-weight: 500; }
+#ycPanel #ycNewsScroll .yc-news-meta .when { font-size: .75rem; }
+#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-bubble { font-size: .9rem; line-height: 1.65; }
+
+/* You is a settings workspace with a separate identity area and real
+   form rows; wide panes put the identity beside the editable fields. */
+#ycPanel #ycViewMe .yc-account-page { max-width: 850px; gap: 12px; }
+#ycPanel #ycViewMe .yc-account-section {
+  padding: 14px; gap: 14px; border-radius: 15px;
+  background: var(--yc-page-panel);
+}
+#ycPanel #ycViewMe .yc-account-section:first-child {
+  display: grid; grid-template-columns: minmax(0,1fr);
+  align-items: start;
+}
+#ycPanel #ycViewMe .yc-account-photo { gap: 12px; padding-bottom: 14px; }
+#ycPanel #ycViewMe .yc-pfp-pick,
+#ycPanel #ycViewMe .yc-pfp-pick .yc-av { width: 78px; height: 78px; }
+#ycPanel #ycViewMe .yc-account-photo h3 { font-size: 1rem; font-weight: 400; }
+#ycPanel #ycViewMe .yc-account-photo p { display: none; }
+#ycPanel #ycViewMe .yc-account-fields { gap: 5px; }
+#ycPanel #ycViewMe .yc-account-fields label { font-size: .84rem; font-weight: 500; }
+#ycPanel #ycViewMe :is(.yc-account-fields > input,.yc-handle-wrap,.yc-bio-wrap textarea) {
+  border-color: var(--layout-edge,var(--border)); border-radius: 12px;
+  background: var(--yc-page-panel) !important;
+}
+#ycPanel #ycViewMe .yc-account-actions {
+  justify-content: flex-end; flex-wrap: wrap-reverse; padding-top: 10px;
+}
+#ycPanel #ycViewMe .yc-account-actions .accent { order: 1; }
+#ycPanel #ycViewMe .yc-note { margin: 0; }
+#ycPanel #ycViewMe .yc-account-preferences { padding-block: 0; }
+#ycPanel #ycViewMe .yc-toggle-row { padding-block: 12px; }
+#ycPanel #ycViewMe .yc-toggle-t { font-size: .9rem; font-weight: 500; }
+#ycPanel #ycViewMe .yc-toggle-s { font-size: .79rem; }
+#ycPanel #ycViewMe .yc-account-session strong { font-weight: 500; }
+
+/* Public profiles follow the music detail screen: large artwork / identity
+   header, then the compact stats and the same track-list surfaces. */
+#ycPanel #ycProfileScroll { max-width: 850px; gap: 10px; }
+#ycPanel #ycProfileScroll .yc-hero {
+  display: grid; grid-template-columns: minmax(0,1fr);
+  align-items: start; gap: 12px; padding: 4px 0 15px;
+}
+#ycPanel #ycProfileScroll .yc-profile-identity { gap: 14px; }
+#ycPanel #ycProfileScroll .yc-hero .yc-av { width: 88px; height: 88px; font-size: 32px; }
+#ycPanel #ycProfileScroll .yc-hero-name { font-size: clamp(1.35rem,5cqi,2.25rem); font-weight: 400; line-height: 1.1; }
+#ycPanel #ycProfileScroll .yc-hero-handle { font-size: .85rem; }
+#ycPanel #ycProfileScroll .yc-profile-presence { font-size: .75rem; }
+#ycPanel #ycProfileScroll .yc-hero-bio { font-size: .88rem; }
+#ycPanel #ycProfileScroll .yc-hero-bio.empty { display: none; }
+#ycPanel #ycProfileScroll .yc-profile-listening { background: var(--yc-page-panel); border-radius: 13px; padding: 10px 12px; }
+#ycPanel #ycProfileScroll .yc-profile-listening .yc-view-section-title { font-size: .75rem; color: var(--yc-view-muted); }
+#ycPanel #ycProfileScroll .yc-hero-actions { justify-self: start; align-self: center; }
+#ycPanel #ycProfileScroll .yc-stat-grid {
+  grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+}
+#ycPanel #ycProfileScroll .yc-stat-card { border-radius: 16px; border-color: var(--layout-edge,var(--border)); }
+#ycPanel #ycProfileScroll .yc-stat-card .v { font-size: 1.35rem; font-weight: 400; }
+#ycPanel #ycProfileScroll .yc-stat-card .k { font-size: .8rem; }
+#ycPanel #ycProfileScroll .yc-profile-track-list {
+  border: 0; background: transparent; padding: 0;
+  display: flex; flex-direction: column; gap: 5px;
+}
+#ycPanel #ycProfileScroll .yc-trow {
+  border: 1px solid var(--yc-page-rule); border-radius: 13px;
+  background: var(--yc-page-panel) !important; padding: 10px 11px;
+}
+#ycPanel #ycProfileScroll .yc-trow + .yc-trow { border-top: 1px solid var(--yc-page-rule); }
+#ycPanel #ycProfileScroll .yc-trow-t { font-size: .85rem; font-weight: 500; }
+#ycPanel #ycProfileScroll .yc-trow-a { font-size: .75rem; }
+#ycPanel #ycProfileScroll .yc-trow > :last-child:not(.yc-trow-main) { max-width: 42%; overflow-wrap: anywhere; }
+
+@container yc-page (min-width: 480px) {
+  #ycPanel #ycPeopleList { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container yc-page (min-width: 620px) {
+  #ycPanel #ycViewMe .yc-account-section:first-child {
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    gap: 18px;
+  }
+  #ycPanel #ycViewMe .yc-account-photo {
+    flex-direction: column; align-items: flex-start; flex-wrap: nowrap;
+    border-bottom: 0; border-right: 1px solid var(--yc-page-rule);
+    padding: 4px 12px 4px 0; align-self: stretch;
+  }
+  #ycPanel #ycViewMe .yc-account-photo-main { flex: none; width: 100%; }
+  #ycPanel #ycViewMe .yc-account-actions, #ycPanel #ycViewMe .yc-note { grid-column: 1 / -1; }
+  #ycPanel #ycProfileScroll .yc-hero {
+    grid-template-columns: minmax(0,1fr) auto;
+  }
+  #ycPanel #ycProfileScroll .yc-profile-identity { grid-column: 1; grid-row: 1; }
+  #ycPanel #ycProfileScroll .yc-hero-actions { grid-column: 2; grid-row: 1; justify-self: end; }
+  #ycPanel #ycProfileScroll :is(.yc-hero-bio,.yc-profile-listening) { grid-column: 1 / -1; }
+  #ycPanel #ycProfileScroll .yc-hero .yc-av { width: 108px; height: 108px; font-size: 38px; }
+}
+@container yc-page (min-width: 770px) {
+  #ycPanel #ycPeopleList { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #ycPanel #ycProfileScroll .yc-stat-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@container yc-page (max-width: 320px) {
+  #ycPanel .yc-secondary-view .yc-scroll,
+  body #ycWorkspace #ycPanel .yc-secondary-view .yc-scroll { padding-inline: 10px; }
+  #ycPanel #ycViewMe .yc-account-photo-main { flex-basis: 110px; }
+  #ycPanel #ycProfileScroll .yc-hero .yc-av { width: 65px; height: 65px; font-size: 25px; }
+  #ycPanel #ycProfileScroll .yc-stat-card { padding: 10px; }
+}
