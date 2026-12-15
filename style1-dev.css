@@ -8871,462 +8871,387 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 }
 
 
-/* Dev chat secondary views — settings and library layout language.
-   Keep the same live DOM, scroll containers and event handlers in every chat layout. */
-#ycPanel .yc-secondary-view {
-  --yc-view-ink: var(--layout-ink, var(--text-primary));
-  --yc-view-muted: var(--layout-muted, var(--text-secondary));
-  --yc-view-edge: var(--layout-stroke, var(--border));
-  --yc-view-surface: var(--layout-inset-surface, var(--bg-tertiary));
-  --yc-view-hover: var(--layout-hover, var(--bg-hover));
-  --yc-view-accent: var(--layout-control, var(--accent));
-  --yc-view-accent-ink: var(--layout-control-ink, var(--accent-ink, #0a0a0f));
-  --yc-view-gutter: clamp(10px, 2vw, 22px);
-  --yc-view-radius: 16px;
-  color: var(--yc-view-ink);
-  min-width: 0; min-height: 0; overflow: hidden;
-}
-#ycPanel .yc-secondary-view .yc-secondary-head {
-  min-height: 54px; padding: 10px var(--yc-view-gutter);
-  background: transparent; border-color: var(--yc-view-edge);
-}
-#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name {
-  font-size: 17px; font-weight: 600; line-height: 1.25; color: var(--yc-view-ink);
-}
-#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-sub {
-  margin-top: 3px; font-size: 12px; color: var(--yc-view-muted);
-}
-#ycPanel .yc-secondary-head .yc-back svg { width: 17px; height: 17px; }
-#ycPanel .yc-secondary-view .yc-scroll {
-  width: 100%; max-width: 740px; min-width: 0; box-sizing: border-box;
-  align-self: center; padding: 16px var(--yc-view-gutter) 24px; gap: 10px;
-  scrollbar-color: var(--yc-view-edge) transparent;
-}
-#ycPanel .yc-secondary-view :is(.yc-sec-title, .yc-view-section-title) {
-  flex: none; margin: 12px 0 0; padding: 0 2px;
-  font: inherit; font-size: 13px; line-height: 1.4; font-weight: 600;
-  text-transform: none; letter-spacing: 0; color: var(--yc-view-muted);
-}
-#ycPanel .yc-secondary-view .yc-sec-title::after { content: none; }
-#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn, .yc-exp-latest) {
-  border: 1px solid var(--yc-view-edge); border-radius: 999px;
-  background: var(--yc-view-surface) !important; color: var(--yc-view-ink);
-  box-shadow: none; transform: none;
-}
-#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn, .yc-exp-latest):hover {
-  background: var(--yc-view-hover) !important;
-}
-#ycPanel .yc-secondary-view :is(button, input, textarea):focus-visible {
-  outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px;
-}
-#ycPanel .yc-secondary-view .yc-view-button {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 34px; max-width: 100%; padding: 7px 14px;
-  border-radius: 999px; border: 1px solid var(--yc-view-edge);
-  background: var(--yc-view-surface) !important; color: var(--yc-view-ink);
-  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.25;
-  white-space: normal; cursor: pointer; box-shadow: none; transform: none;
-}
-#ycPanel .yc-secondary-view .yc-view-button:hover { background: var(--yc-view-hover) !important; }
-#ycPanel .yc-secondary-view .yc-view-button.accent {
-  color: var(--yc-view-accent-ink); background: var(--yc-view-accent) !important; border-color: transparent;
-}
-#ycPanel .yc-secondary-view .yc-view-button.accent:hover {
-  background: var(--layout-control-hover, var(--accent-hover, var(--accent))) !important;
-}
-#ycPanel .yc-secondary-view .yc-view-button.quiet {
-  background: transparent !important; border-color: transparent; color: var(--yc-view-muted);
-}
-#ycPanel .yc-secondary-view .yc-view-button.quiet:hover {
-  background: var(--yc-view-hover) !important; color: var(--yc-view-ink);
-}
-#ycPanel .yc-secondary-view .yc-view-button.danger {
-  color: var(--text-danger, #d95767);
-}
-
-/* People: compact library-style directory with distinct profile and DM hit targets. */
-#ycPanel #ycPeopleList { gap: 2px; }
-#ycPanel #ycPeopleList .yc-sec-title { margin: 16px 0 6px; }
-#ycPanel #ycPeopleList .yc-sec-title:first-child { margin-top: 0; }
-#ycPanel #ycPeopleList .yc-person-row {
-  flex: none; min-width: 0; gap: 4px; padding: 2px 6px 2px 0;
-  border: 1px solid transparent; border-radius: 12px;
-  background: transparent !important; opacity: 1; cursor: default; transform: none;
-  transition: background-color 130ms ease;
-}
-#ycPanel #ycPeopleList .yc-person-row:is(:hover, :focus-within) {
-  background: var(--yc-view-hover) !important; border-color: var(--yc-view-edge);
-}
-#ycPanel #ycPeopleList .yc-person-profile {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px;
-  min-height: 50px; padding: 5px 9px; border: 0; border-radius: 10px;
-  text-align: start; color: inherit; background: transparent !important;
-  cursor: pointer; font: inherit;
-}
-#ycPanel #ycPeopleList .yc-person-profile .yc-av {
-  width: 40px; height: 40px; font-size: 15px; filter: none; box-shadow: none;
-}
-#ycPanel #ycPeopleList .yc-person-profile .yc-row-name { color: var(--yc-view-ink); font-size: 14px; font-weight: 600; }
-#ycPanel #ycPeopleList .yc-person-profile .yc-row-sub { color: var(--yc-view-muted); font-size: 12px; margin-top: 3px; }
-#ycPanel #ycPeopleList .yc-ring { width: 11px; height: 11px; box-shadow: none; }
-#ycPanel #ycPeopleList .yc-ring.off { background: var(--yc-view-muted); opacity: .75; }
-#ycPanel #ycPeopleList .yc-statbtn { width: 34px; height: 34px; flex: none; }
-
-/* News: a reading feed, not a chat bubble. Keep existing rich message content. */
-#ycPanel #ycNewsScroll { gap: 12px; }
-#ycPanel #ycNewsScroll .yc-day {
-  flex: none; align-self: stretch; text-align: start; padding: 5px 2px 0;
-  color: var(--yc-view-muted); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;
-}
-#ycPanel #ycNewsScroll .yc-msg.system {
-  flex: none; width: 100%; max-width: 100%; align-self: stretch; margin: 0;
-  contain-intrinsic-block-size: auto 112px;
-}
-#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-col {
-  box-sizing: border-box; width: 100%; min-width: 0; align-items: stretch; gap: 12px;
-  padding: 16px; border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius);
-  background: var(--yc-view-surface); box-shadow: none;
-}
-#ycPanel #ycNewsScroll .yc-news-meta {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px;
-  margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--yc-view-edge);
-  font-size: 13px; color: var(--yc-view-ink);
-}
-#ycPanel #ycNewsScroll .yc-news-meta b { font-weight: 650; overflow-wrap: anywhere; }
-#ycPanel #ycNewsScroll .yc-news-meta .when { color: var(--yc-view-muted); font-size: 11px; }
-#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-bubble {
-  width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
-  text-align: start; white-space: pre-wrap; overflow-wrap: anywhere;
-  font-size: 14px; line-height: 1.65; color: var(--yc-view-ink);
-  background: transparent !important; padding: 0; border: 0 !important;
-  box-shadow: none; border-radius: 0;
-}
-#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-bubble img { max-width: 100%; height: auto; }
-
-/* You: profile editing uses the same field and toggle rhythm as Settings. */
-#ycPanel #ycViewMe .yc-account-page { max-width: 660px; gap: 10px; text-align: start; }
-#ycPanel #ycViewMe .yc-account-section {
-  display: flex; flex-direction: column; gap: 16px; flex: none; min-width: 0;
-  padding: 16px; border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius);
-  background: var(--yc-view-surface);
-}
-#ycPanel #ycViewMe .yc-account-photo {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  padding-bottom: 16px; border-bottom: 1px solid var(--yc-view-edge);
-}
-#ycPanel #ycViewMe .yc-pfp-pick { flex: none; margin: 0; width: 68px; height: 68px; }
-#ycPanel #ycViewMe .yc-pfp-pick .yc-av { width: 68px; height: 68px; font-size: 24px; box-shadow: none; }
-#ycPanel #ycViewMe .yc-cam {
-  width: 25px; height: 25px; right: -1px; bottom: -1px;
-  color: var(--yc-view-accent-ink); background: var(--yc-view-accent); border: 2px solid var(--bg-primary);
-}
-#ycPanel #ycViewMe .yc-cam svg { width: 13px; height: 13px; }
-#ycPanel #ycViewMe .yc-account-photo-main { flex: 1 1 145px; min-width: 0; }
-#ycPanel #ycViewMe :is(.yc-account-photo h3, .yc-account-session strong) {
-  font: inherit; font-size: 14px; font-weight: 600; margin: 0; color: var(--yc-view-ink);
-}
-#ycPanel #ycViewMe :is(.yc-account-photo p, .yc-account-session p) {
-  font-size: 12px; color: var(--yc-view-muted); margin: 4px 0 0; line-height: 1.5;
-}
-#ycPanel #ycViewMe :is(.yc-account-photo-actions, .yc-account-actions) {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-}
-#ycPanel #ycViewMe .yc-account-photo-actions { margin-top: 9px; }
-#ycPanel #ycViewMe .yc-account-actions { padding-top: 12px; border-top: 1px solid var(--yc-view-edge); }
-#ycPanel #ycViewMe .yc-account-fields { display: grid; gap: 6px; min-width: 0; }
-#ycPanel #ycViewMe .yc-account-fields label {
-  font-size: 13px; font-weight: 600; color: var(--yc-view-ink); margin-top: 8px;
-}
-#ycPanel #ycViewMe .yc-account-fields label:first-child { margin-top: 0; }
-#ycPanel #ycViewMe :is(.yc-account-fields > input, .yc-handle-wrap, .yc-bio-wrap textarea) {
-  width: 100%; box-sizing: border-box; min-width: 0; margin: 0;
-  border: 1px solid var(--yc-view-edge); border-radius: 12px; box-shadow: none;
-  color: var(--yc-view-ink); background: var(--layout-surface, var(--bg-secondary)) !important;
-  font: inherit; font-size: 13px; text-align: start; outline: none;
-}
-#ycPanel #ycViewMe .yc-account-fields > input { padding: 10px 12px; }
-#ycPanel #ycViewMe .yc-handle-wrap { padding: 0 12px; }
-#ycPanel #ycViewMe .yc-handle-wrap input { padding: 10px 4px !important; font-size: 13px; color: var(--yc-view-ink); }
-#ycPanel #ycViewMe .yc-bio-wrap { margin: 0; }
-#ycPanel #ycViewMe .yc-bio-wrap textarea { display: block; padding: 10px 12px 25px; min-height: 84px; resize: vertical; }
-#ycPanel #ycViewMe .yc-account-fields :is(input, textarea)::placeholder { color: var(--yc-view-muted); opacity: .75; }
-#ycPanel #ycViewMe .yc-handle-wrap:focus-within { outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px; box-shadow: none; }
-#ycPanel #ycViewMe .yc-handle-wrap input:focus-visible { outline: none; }
-#ycPanel #ycViewMe .yc-handle-note { margin: 0; min-height: 0; padding: 0 2px; }
-#ycPanel #ycViewMe .yc-note { margin: -8px 0 0; color: var(--yc-view-muted); }
-#ycPanel #ycViewMe .yc-account-preferences { gap: 0; padding-block: 2px; }
-#ycPanel #ycViewMe .yc-toggle-row {
-  box-sizing: border-box; margin: 0; padding: 13px 0; border: 0; border-radius: 0;
-  box-shadow: none; background: transparent !important; min-width: 0; gap: 12px;
-}
-#ycPanel #ycViewMe .yc-toggle-row + .yc-toggle-row { border-top: 1px solid var(--yc-view-edge); }
-#ycPanel #ycViewMe .yc-toggle-row:hover .yc-toggle-t { color: var(--layout-focus, var(--accent)); }
-#ycPanel #ycViewMe .yc-toggle-t { font-size: 13px; color: var(--yc-view-ink); }
-#ycPanel #ycViewMe .yc-toggle-s { font-size: 12px; color: var(--yc-view-muted); }
-#ycPanel #ycViewMe .yc-switch {
-  width: 36px; height: 21px; background: var(--layout-track, var(--bg-hover)) !important;
-}
-#ycPanel #ycViewMe .yc-switch::after { width: 15px; height: 15px; background: var(--yc-view-ink) !important; }
-#ycPanel #ycViewMe .yc-switch.on { background: var(--yc-view-accent) !important; }
-#ycPanel #ycViewMe .yc-switch.on::after { transform: translateX(15px); background: var(--yc-view-accent-ink) !important; }
-#ycPanel #ycViewMe .yc-account-session { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-#ycPanel #ycViewMe .yc-account-session > div { flex: 1 1 145px; min-width: 0; }
-
-/* Public profile: an album-detail inspired identity header, listening and library sections. */
-#ycPanel #ycProfileScroll { gap: 10px; }
-#ycPanel #ycProfileScroll .yc-hero {
-  flex: none; align-items: stretch; text-align: start; padding: 4px 2px 16px;
-  gap: 14px; margin: 0; border: 0; border-bottom: 1px solid var(--yc-view-edge);
-  border-radius: 0; background: transparent !important; box-shadow: none;
-}
-#ycPanel #ycProfileScroll .yc-profile-identity { display: flex; align-items: center; gap: 14px; min-width: 0; }
-#ycPanel #ycProfileScroll .yc-hero .yc-av { width: 76px; height: 76px; font-size: 27px; flex: none; box-shadow: none; }
-#ycPanel #ycProfileScroll .yc-profile-identity-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
-#ycPanel #ycProfileScroll .yc-hero-name { font-size: 22px; font-weight: 650; color: var(--yc-view-ink); }
-#ycPanel #ycProfileScroll .yc-hero-handle { margin: 0; font-size: 12px; overflow-wrap: anywhere; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-profile-presence { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-profile-presence::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
-#ycPanel #ycProfileScroll .yc-profile-presence.online::before { background: #4ade80; }
-#ycPanel #ycProfileScroll .yc-hero-bio { max-width: none; color: var(--yc-view-ink); font-size: 13px; line-height: 1.6; }
-#ycPanel #ycProfileScroll .yc-hero-bio.empty { color: var(--yc-view-muted); font-style: normal; }
-#ycPanel #ycProfileScroll .yc-profile-listening {
-  min-width: 0; padding: 11px 13px; border: 1px solid var(--yc-view-edge);
-  border-radius: 12px; background: var(--yc-view-surface);
-}
-#ycPanel #ycProfileScroll .yc-profile-listening .yc-view-section-title { margin: 0 0 5px; padding: 0; font-size: 11px; }
-#ycPanel #ycProfileScroll .yc-hero-chip {
-  display: flex; border: 0; border-radius: 0; background: none !important; padding: 0;
-  color: var(--yc-view-ink); max-width: 100%; box-sizing: border-box;
-}
-#ycPanel #ycProfileScroll .yc-hero-chip .t { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-#ycPanel #ycProfileScroll .yc-hero-actions { width: auto; max-width: none; align-self: flex-start; margin: 0; }
-#ycPanel #ycProfileScroll .yc-stat-grid {
-  flex: none; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 0; gap: 8px;
-}
-#ycPanel #ycProfileScroll .yc-stat-card {
-  border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius); padding: 14px;
-  background: var(--yc-view-surface) !important; box-shadow: none;
-}
-#ycPanel #ycProfileScroll .yc-stat-card .v {
-  font-size: 21px; font-weight: 650; color: var(--yc-view-ink);
-  white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
-}
-#ycPanel #ycProfileScroll .yc-stat-card.wide .v { font-size: 17px; }
-#ycPanel #ycProfileScroll .yc-stat-card .k {
-  font-size: 12px; color: var(--yc-view-muted); font-weight: 500; letter-spacing: 0; text-transform: none;
-}
-#ycPanel #ycProfileScroll .yc-profile-track-list {
-  flex: none; padding: 2px 12px; min-width: 0;
-  border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius);
-  background: var(--yc-view-surface);
-}
-#ycPanel #ycProfileScroll .yc-trow { min-width: 0; padding: 10px 0; gap: 9px; border: 0; border-radius: 0; background: transparent !important; }
-#ycPanel #ycProfileScroll .yc-trow + .yc-trow { border-top: 1px solid var(--yc-view-edge); }
-#ycPanel #ycProfileScroll .yc-trow .n { font-weight: 500; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-trow-t { font-size: 13px; color: var(--yc-view-ink); }
-#ycPanel #ycProfileScroll .yc-trow-a { font-size: 12px; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-trow-p { font-weight: 500; color: var(--yc-view-muted); background: none; padding: 0; max-width: 42%; overflow-wrap: anywhere; }
-#ycPanel #ycProfileScroll .yc-profile-empty { flex: none; margin: 0; padding: 12px 2px; text-align: start; color: var(--yc-view-muted); }
-
-/* The workspace's inline layout has more specific selectors than the base CSS.
-   Match their specificity without changing room, thread, DM or gate styling. */
-body #ycWorkspace #ycPanel .yc-secondary-view .yc-secondary-head {
-  background: transparent; padding-inline: var(--yc-view-gutter);
-}
-body #ycWorkspace #ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name { font-size: 17px; }
-body #ycWorkspace #ycPanel .yc-secondary-view .yc-scroll { padding: 16px var(--yc-view-gutter) 24px; }
-body #ycWorkspace #ycPanel #ycNewsScroll .yc-msg.system { max-width: 100%; }
-body.performance-mode #ycPanel .yc-secondary-view *,
-body.performance-mode #ycPanel .yc-secondary-view *::after { transition: none; }
-body.performance-mode #ycPanel #ycProfileScroll .yc-eq i { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  #ycPanel #ycProfileScroll .yc-eq i { animation: none; }
-  #ycPanel .yc-secondary-view *, #ycPanel .yc-secondary-view *::after { transition: none; }
-}
-
-
-/* The secondary views are pages, not floating mini-dialogs. Their layouts
-   adapt to the conversation pane's actual width, including custom layouts. */
+/* Secondary chat views share the player's surfaces and the settings controls.
+   Container queries follow the chat pane, which can be resized independently. */
 #ycPanel .yc-secondary-view {
   container: yc-page / inline-size;
-  --yc-view-radius: 13px;
-  --yc-view-gutter: 16px;
-  --yc-page-panel: var(--layout-inset-surface, var(--bg-tertiary));
+  --yc-page-ink: var(--layout-ink, var(--text-primary));
+  --yc-page-muted: var(--layout-muted, var(--text-secondary));
+  --yc-page-edge: var(--layout-edge, var(--border));
   --yc-page-rule: var(--layout-stroke, var(--border));
+  --yc-page-surface: var(--layout-inset-surface, var(--bg-tertiary));
+  --yc-page-hover: var(--layout-hover, var(--bg-hover));
+  --yc-page-accent: var(--layout-control, var(--accent));
+  --yc-page-accent-ink: var(--layout-control-ink, var(--accent-ink, #0a0a0f));
+  --yc-page-gutter: clamp(12px, 3cqi, 24px);
+  --yc-page-radius: 16px;
+  color: var(--yc-page-ink);
+  overflow: hidden;
 }
-#ycPanel .yc-secondary-view .yc-scroll { max-width: none; padding-block: 12px 24px; }
-#ycPanel .yc-secondary-view .yc-secondary-head {
-  min-height: 48px; padding-block: 8px; border-bottom: 0;
+#ycPanel .yc-secondary-view [hidden] { display: none !important; }
+
+body #ycWorkspace #ycPanel .yc-secondary-view .yc-secondary-head {
+  min-height: 52px;
+  padding: 8px var(--yc-page-gutter);
+  gap: 10px;
+  background: transparent;
+  border-bottom: 1px solid var(--yc-page-rule);
 }
-#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name,
-body #ycWorkspace #ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name {
-  font-size: 1.35rem; font-weight: 400; letter-spacing: -.015em;
+#ycPanel .yc-page-title {
+  flex: 1;
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.2;
 }
-#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-sub { font-size: .79rem; }
-#ycPanel .yc-secondary-view :is(.yc-sec-title,.yc-view-section-title) {
-  color: var(--yc-view-ink); font-size: 1rem; font-weight: 400;
-  margin: 14px 0 4px; padding: 0;
+body #ycWorkspace #ycPanel .yc-secondary-view .yc-scroll {
+  width: 100%;
+  max-width: 1000px;
+  box-sizing: border-box;
+  align-self: center;
+  gap: 12px;
+  padding: 12px var(--yc-page-gutter) 22px;
+  scrollbar-color: var(--yc-page-edge) transparent;
 }
+#ycPanel .yc-secondary-view :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: -2px;
+}
+#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn, .yc-view-button, .yc-exp-latest) {
+  border: 1px solid var(--yc-page-edge);
+  border-radius: 11px;
+  background: var(--yc-page-surface) !important;
+  color: var(--yc-page-ink);
+  box-shadow: none;
+  transform: none;
+}
+#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn, .yc-view-button, .yc-exp-latest):hover {
+  background: var(--yc-page-hover) !important;
+}
+#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn, .yc-exp-latest) svg { width: 16px; height: 16px; }
 #ycPanel .yc-secondary-view .yc-view-button {
-  min-height: 37px; border-radius: 12px; font-size: .85rem; font-weight: 500;
-  border-color: var(--layout-edge, var(--border));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 11px;
+  font: inherit;
+  font-size: .82rem;
+  line-height: 1.25;
+  cursor: pointer;
 }
-#ycPanel .yc-secondary-view .yc-view-button.accent { border-color: transparent; }
-#ycPanel .yc-secondary-view :is(.yc-back,.yc-statbtn) { border-radius: 11px; }
+#ycPanel .yc-view-button.accent {
+  color: var(--yc-page-accent-ink);
+  background: var(--yc-page-accent) !important;
+  border-color: transparent;
+}
+#ycPanel .yc-view-button.accent:hover {
+  background: var(--layout-control-hover, var(--accent-hover, var(--accent))) !important;
+}
+#ycPanel .yc-view-button.quiet { background: none !important; border-color: transparent; color: var(--yc-page-muted); }
+#ycPanel .yc-view-button.danger { color: var(--text-danger, var(--yc-page-ink)); }
+#ycPanel .yc-page-card {
+  padding: 14px;
+  min-width: 0;
+  border: 1px solid var(--yc-page-edge);
+  border-radius: var(--yc-page-radius);
+  background: var(--yc-page-surface);
+}
+#ycPanel .yc-card-title,
+#ycPanel .yc-people-heading h3 { margin: 0; font-size: .96rem; font-weight: 600; line-height: 1.3; }
+#ycPanel .yc-page-card p { margin: 6px 0 0; font-size: .82rem; line-height: 1.5; color: var(--yc-page-muted); }
 
-/* People uses the same responsive tile rhythm as the library, with full
-   width sections and separate, keyboard-accessible profile / DM controls. */
-#ycPanel #ycPeopleList {
-  display: grid; grid-template-columns: minmax(0,1fr); align-content: start;
-  align-items: stretch; gap: 6px;
-}
-#ycPanel #ycPeopleList > :is(.yc-sec-title,.yc-empty) { grid-column: 1 / -1; }
-#ycPanel #ycPeopleList .yc-sec-title { margin: 12px 0 4px; }
-#ycPanel #ycPeopleList .yc-sec-title:first-child { margin-top: 0; }
-#ycPanel #ycPeopleList .yc-person-row {
-  width: auto; padding: 4px 8px 4px 0; gap: 2px;
-  background: var(--yc-page-panel) !important;
-  border: 1px solid var(--yc-page-rule); border-radius: 13px;
-}
-#ycPanel #ycPeopleList .yc-person-row:is(:hover,:focus-within) {
-  border-color: var(--layout-edge,var(--border-hover));
-}
-#ycPanel #ycPeopleList .yc-person-profile { min-height: 52px; gap: 10px; padding-inline: 9px 5px; }
-#ycPanel #ycPeopleList .yc-person-profile .yc-row-name { font-size: .9rem; font-weight: 500; }
-#ycPanel #ycPeopleList .yc-person-profile .yc-row-sub { font-size: .75rem; }
-#ycPanel #ycPeopleList .yc-person-profile .yc-av { width: 42px; height: 42px; }
-#ycPanel #ycPeopleList .yc-statbtn {
-  width: 32px; height: 32px; background: transparent !important; border-color: transparent;
-  color: var(--yc-view-muted);
-}
-#ycPanel #ycPeopleList .yc-statbtn:hover { color: var(--yc-view-ink); }
-#ycPanel #ycPeopleList .yc-empty { justify-self: center; }
-
-/* News follows the changelog's reading layout: a day, an author and a
-   full-width article. No stacked bubble inside another card. */
-#ycPanel #ycNewsScroll { gap: 0; max-width: 780px; }
-#ycPanel #ycNewsScroll .yc-day {
-  margin: 14px 0 0; padding: 0 0 8px;
-  border-bottom: 1px solid var(--yc-page-rule);
-  font-size: .8rem; font-weight: 500;
-}
-#ycPanel #ycNewsScroll .yc-day:first-child { margin-top: 0; }
-#ycPanel #ycNewsScroll .yc-msg.system {
-  border-bottom: 1px solid var(--yc-page-rule);
-  padding: 0; margin: 0;
-}
-#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-col {
-  padding: 15px 0 18px; gap: 8px;
-  background: transparent; border: 0; border-radius: 0;
-}
-#ycPanel #ycNewsScroll .yc-news-meta {
-  padding: 0; border: 0; font-size: .95rem; font-weight: 500;
-  justify-content: space-between;
-}
-#ycPanel #ycNewsScroll .yc-news-meta b { font-weight: 500; }
-#ycPanel #ycNewsScroll .yc-news-meta .when { font-size: .75rem; }
-#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-bubble { font-size: .9rem; line-height: 1.65; }
-
-/* You is a settings workspace with a separate identity area and real
-   form rows; wide panes put the identity beside the editable fields. */
-#ycPanel #ycViewMe .yc-account-page { max-width: 850px; gap: 12px; }
-#ycPanel #ycViewMe .yc-account-section {
-  padding: 14px; gap: 14px; border-radius: 15px;
-  background: var(--yc-page-panel);
-}
-#ycPanel #ycViewMe .yc-account-section:first-child {
-  display: grid; grid-template-columns: minmax(0,1fr);
+/* The directory gives active listeners a dedicated area and keeps older
+   contacts in a compact list with the same profile and message controls. */
+body #ycWorkspace #ycPanel #ycPeopleList {
+  display: grid;
+  align-content: start;
   align-items: start;
 }
-#ycPanel #ycViewMe .yc-account-photo { gap: 12px; padding-bottom: 14px; }
-#ycPanel #ycViewMe .yc-pfp-pick,
-#ycPanel #ycViewMe .yc-pfp-pick .yc-av { width: 78px; height: 78px; }
-#ycPanel #ycViewMe .yc-account-photo h3 { font-size: 1rem; font-weight: 400; }
-#ycPanel #ycViewMe .yc-account-photo p { display: none; }
-#ycPanel #ycViewMe .yc-account-fields { gap: 5px; }
-#ycPanel #ycViewMe .yc-account-fields label { font-size: .84rem; font-weight: 500; }
-#ycPanel #ycViewMe :is(.yc-account-fields > input,.yc-handle-wrap,.yc-bio-wrap textarea) {
-  border-color: var(--layout-edge,var(--border)); border-radius: 12px;
-  background: var(--yc-page-panel) !important;
+#ycPeopleList .yc-people-section { min-width: 0; }
+#ycPeopleList .yc-people-heading {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 2px 9px;
 }
-#ycPanel #ycViewMe .yc-account-actions {
-  justify-content: flex-end; flex-wrap: wrap-reverse; padding-top: 10px;
+#ycPeopleList .yc-people-heading span { color: var(--yc-page-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+#ycPeopleList .yc-people-online .yc-people-heading h3::before,
+#ycProfileScroll .yc-profile-presence::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: .1em;
 }
-#ycPanel #ycViewMe .yc-account-actions .accent { order: 1; }
-#ycPanel #ycViewMe .yc-note { margin: 0; }
-#ycPanel #ycViewMe .yc-account-preferences { padding-block: 0; }
-#ycPanel #ycViewMe .yc-toggle-row { padding-block: 12px; }
-#ycPanel #ycViewMe .yc-toggle-t { font-size: .9rem; font-weight: 500; }
-#ycPanel #ycViewMe .yc-toggle-s { font-size: .79rem; }
-#ycPanel #ycViewMe .yc-account-session strong { font-weight: 500; }
+#ycPeopleList .yc-people-online .yc-people-heading h3::before,
+#ycProfileScroll .yc-profile-presence.online::before { background: #4ade80; }
+#ycPeopleList .yc-people-rows { display: grid; min-width: 0; }
+#ycPeopleList .yc-people-online .yc-people-rows { gap: 6px; }
+#ycPeopleList .yc-people-offline .yc-people-rows {
+  border: 1px solid var(--yc-page-edge);
+  border-radius: var(--yc-page-radius);
+  background: var(--yc-page-surface);
+}
+#ycPeopleList .yc-person-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: 7px;
+  min-width: 0;
+}
+#ycPeopleList .yc-people-online .yc-person-row {
+  border: 1px solid var(--yc-page-edge);
+  border-radius: 13px;
+  background: var(--yc-page-surface);
+}
+#ycPeopleList .yc-people-offline .yc-person-row + .yc-person-row { border-top: 1px solid var(--yc-page-rule); }
+#ycPeopleList .yc-person-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--yc-page-ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+#ycPeopleList .yc-person-profile:is(:hover, :focus-visible) { background: var(--yc-page-hover); }
+#ycPeopleList .yc-person-profile .yc-av { width: 40px; height: 40px; box-shadow: none; }
+#ycPeopleList .yc-people-offline .yc-person-profile { min-height: 52px; }
+#ycPeopleList .yc-people-offline .yc-person-profile .yc-av { width: 32px; height: 32px; }
+#ycPeopleList .yc-person-details { min-width: 0; display: grid; gap: 3px; }
+#ycPeopleList :is(.yc-person-name, .yc-person-status) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#ycPeopleList .yc-person-name { font-size: .9rem; font-weight: 600; }
+#ycPeopleList .yc-person-status { font-size: .77rem; color: var(--yc-page-muted); }
+#ycPanel #ycPeopleList .yc-statbtn { width: 34px; height: 34px; background: transparent !important; }
+#ycPanel #ycPeopleList .yc-statbtn:hover { background: var(--yc-page-hover) !important; }
 
-/* Public profiles follow the music detail screen: large artwork / identity
-   header, then the compact stats and the same track-list surfaces. */
-#ycPanel #ycProfileScroll { max-width: 850px; gap: 10px; }
-#ycPanel #ycProfileScroll .yc-hero {
-  display: grid; grid-template-columns: minmax(0,1fr);
-  align-items: start; gap: 12px; padding: 4px 0 15px;
+/* Announcements retain message keys and scrolling for notification jumps. */
+body #ycWorkspace #ycPanel #ycNewsScroll { max-width: 720px; gap: 0; }
+#ycPanel #ycViewNews .yc-exp-latest {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding-inline: 10px;
+  cursor: pointer;
+  font: inherit;
+  font-size: .8rem;
 }
-#ycPanel #ycProfileScroll .yc-profile-identity { gap: 14px; }
-#ycPanel #ycProfileScroll .yc-hero .yc-av { width: 88px; height: 88px; font-size: 32px; }
-#ycPanel #ycProfileScroll .yc-hero-name { font-size: clamp(1.35rem,5cqi,2.25rem); font-weight: 400; line-height: 1.1; }
-#ycPanel #ycProfileScroll .yc-hero-handle { font-size: .85rem; }
-#ycPanel #ycProfileScroll .yc-profile-presence { font-size: .75rem; }
-#ycPanel #ycProfileScroll .yc-hero-bio { font-size: .88rem; }
-#ycPanel #ycProfileScroll .yc-hero-bio.empty { display: none; }
-#ycPanel #ycProfileScroll .yc-profile-listening { background: var(--yc-page-panel); border-radius: 13px; padding: 10px 12px; }
-#ycPanel #ycProfileScroll .yc-profile-listening .yc-view-section-title { font-size: .75rem; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-hero-actions { justify-self: start; align-self: center; }
-#ycPanel #ycProfileScroll .yc-stat-grid {
-  grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+#ycNewsScroll .yc-day {
+  flex: none;
+  align-self: stretch;
+  padding: 10px 0 8px;
+  color: var(--yc-page-muted);
+  font-size: .8rem;
+  font-weight: 600;
+  text-align: start;
+  letter-spacing: 0;
+  text-transform: none;
 }
-#ycPanel #ycProfileScroll .yc-stat-card { border-radius: 16px; border-color: var(--layout-edge,var(--border)); }
-#ycPanel #ycProfileScroll .yc-stat-card .v { font-size: 1.35rem; font-weight: 400; }
-#ycPanel #ycProfileScroll .yc-stat-card .k { font-size: .8rem; }
-#ycPanel #ycProfileScroll .yc-profile-track-list {
-  border: 0; background: transparent; padding: 0;
-  display: flex; flex-direction: column; gap: 5px;
+#ycNewsScroll .yc-day:first-child { padding-top: 2px; }
+body #ycWorkspace #ycPanel #ycNewsScroll .yc-msg.system {
+  flex: none;
+  align-self: stretch;
+  max-width: none;
+  margin: 0 0 0 4px;
+  padding: 0 0 10px 14px;
+  border-inline-start: 1px solid var(--yc-page-edge);
+  contain-intrinsic-block-size: auto 108px;
 }
-#ycPanel #ycProfileScroll .yc-trow {
-  border: 1px solid var(--yc-page-rule); border-radius: 13px;
-  background: var(--yc-page-panel) !important; padding: 10px 11px;
+#ycNewsScroll .yc-msg.system .yc-msg-col {
+  position: relative;
+  flex: 1;
+  align-items: stretch;
+  gap: 0;
+  border: 1px solid var(--yc-page-edge);
+  border-radius: var(--yc-page-radius);
+  background: var(--yc-page-surface);
 }
+#ycNewsScroll .yc-msg.system .yc-msg-col::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -15px;
+  top: 18px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--layout-solid, var(--bg-primary));
+  border-radius: 50%;
+  background: var(--yc-page-accent);
+}
+#ycNewsScroll .yc-news-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--yc-page-rule);
+  color: var(--yc-page-ink);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+#ycNewsScroll .yc-news-meta .when { color: var(--yc-page-muted); font-size: .75rem; }
+#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-bubble {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  padding: 11px 13px 14px;
+  border: 0;
+  background: none !important;
+  box-shadow: none;
+  color: var(--yc-page-ink);
+  font-size: .88rem;
+  line-height: 1.58;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#ycNewsScroll .yc-msg.system .yc-msg-bubble img { max-width: 100%; height: auto; }
+
+/* Both account views use an album-detail style identity header. */
+#ycPanel .yc-identity-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--yc-page-edge);
+  border-radius: var(--yc-page-radius);
+  background: var(--layout-surface, var(--yc-page-surface));
+  --yc-identity-size: clamp(52px, 11cqi, 80px);
+}
+#ycPanel .yc-identity-header :is(.yc-av, .yc-pfp-pick) {
+  width: var(--yc-identity-size);
+  height: var(--yc-identity-size);
+  margin: 0;
+  flex: none;
+  box-shadow: none;
+}
+#ycPanel .yc-identity-header .yc-av { font-size: clamp(20px, 5cqi, 30px); }
+#ycPanel .yc-identity-header .yc-cam {
+  width: 25px; height: 25px; right: -1px; bottom: -1px;
+  background: var(--yc-page-accent);
+  color: var(--yc-page-accent-ink);
+}
+#ycPanel .yc-identity-text { flex: 1 1 105px; min-width: 0; overflow-wrap: anywhere; }
+#ycPanel .yc-identity-name { margin: 0; font-size: clamp(1.23rem, 4cqi, 1.95rem); font-weight: 600; line-height: 1.15; }
+#ycPanel .yc-identity-handle { margin: 3px 0 0; color: var(--yc-page-muted); font-size: .82rem; }
+#ycPanel .yc-identity-actions { display: flex; flex: 0 1 auto; min-width: 0; }
+#ycProfileScroll .yc-profile-presence { display: inline-block; margin-top: 4px; color: var(--yc-page-muted); font-size: .76rem; }
+
+/* Account editing and preferences are independent groups. */
+#ycViewMe .yc-account-layout,
+#ycViewMe .yc-account-sidebar,
+#ycViewMe .yc-account-fields { display: grid; gap: 12px; align-items: start; min-width: 0; }
+#ycViewMe .yc-account-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+#ycViewMe .yc-bio-field { grid-column: 1 / -1; }
+#ycViewMe .yc-account-picture-row,
+#ycViewMe .yc-account-actions,
+#ycViewMe .yc-account-session {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#ycViewMe .yc-account-picture-row { margin: 6px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--yc-page-rule); }
+#ycViewMe .yc-account-photo-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+#ycViewMe :is(.yc-account-picture-row > span, .yc-field > label) { font-size: .81rem; font-weight: 600; }
+#ycViewMe .yc-field { display: grid; gap: 5px; min-width: 0; }
+#ycViewMe :is(.yc-field > input, .yc-handle-wrap, .yc-bio-wrap textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--yc-page-edge);
+  border-radius: 10px;
+  background: var(--layout-surface, var(--bg-secondary)) !important;
+  color: var(--yc-page-ink);
+  box-shadow: none;
+  font: inherit;
+  font-size: .85rem;
+  text-align: start;
+}
+#ycViewMe .yc-field > input { min-height: 38px; padding: 8px 10px; }
+#ycViewMe .yc-handle-wrap { padding: 0 10px; }
+#ycViewMe .yc-handle-wrap input { padding: 8px 4px !important; min-height: 36px; color: var(--yc-page-ink); font-size: .85rem; }
+#ycViewMe .yc-handle-wrap input:focus-visible { outline: none; }
+#ycViewMe .yc-handle-wrap:focus-within { outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px; }
+#ycViewMe .yc-handle-note { min-height: 0; margin: 0; overflow-wrap: anywhere; }
+#ycViewMe .yc-bio-wrap { margin: 0; }
+#ycViewMe .yc-bio-wrap textarea { display: block; min-height: 79px; padding: 9px 10px 24px; resize: vertical; }
+#ycViewMe .yc-account-actions { margin-top: 12px; }
+#ycViewMe .yc-account-actions .accent { margin-inline-start: auto; }
+#ycViewMe .yc-account-actions .yc-note { margin: 0; flex: 1 1 105px; overflow-wrap: anywhere; }
+#ycViewMe .yc-account-actions .yc-note:empty { display: none; }
+#ycViewMe .yc-account-preferences .yc-card-title { margin-bottom: 6px; }
+#ycPanel #ycViewMe .yc-toggle-row {
+  gap: 9px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none;
+}
+#ycPanel #ycViewMe .yc-toggle-row + .yc-toggle-row { border-top: 1px solid var(--yc-page-rule); }
+#ycViewMe .yc-preference-icon { flex: none; width: 17px; height: 17px; color: var(--yc-page-muted); }
+#ycViewMe .yc-toggle-row:hover .yc-toggle-t { text-decoration: underline; text-underline-offset: 3px; }
+#ycViewMe .yc-toggle-t { font-size: .85rem; color: var(--yc-page-ink); }
+#ycViewMe .yc-toggle-s { font-size: .76rem; color: var(--yc-page-muted); }
+#ycViewMe .yc-switch { width: 36px; height: 21px; background: var(--layout-track, var(--bg-hover)) !important; }
+#ycViewMe .yc-switch::after { width: 15px; height: 15px; background: var(--yc-page-ink) !important; }
+#ycViewMe .yc-switch.on { background: var(--yc-page-accent) !important; }
+#ycViewMe .yc-switch.on::after { transform: translateX(15px); background: var(--yc-page-accent-ink) !important; }
+
+/* Listening stats share one surface. Track and artist lists use row dividers. */
+#ycProfileScroll :is(.yc-profile-about, .yc-profile-charts) { flex: none; display: grid; gap: 10px; min-width: 0; }
+#ycProfileScroll .yc-profile-bio p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#ycProfileScroll .yc-profile-track { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .86rem; overflow-wrap: anywhere; }
+#ycProfileScroll .yc-profile-track > :last-child { min-width: 0; }
+#ycProfileScroll .yc-stat-grid { margin: 10px 0 0; gap: 1px; border: 1px solid var(--yc-page-rule); border-radius: 12px; background: var(--yc-page-rule); overflow: hidden; }
+#ycPanel #ycProfileScroll .yc-stat-card {
+  background: var(--layout-surface, var(--bg-secondary)) !important;
+  border: 0;
+  border-radius: 0;
+  padding: 9px 10px;
+  box-shadow: none;
+}
+#ycProfileScroll .yc-stat-card .v { font-size: 1.22rem; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+#ycProfileScroll .yc-stat-card.wide .v { font-size: 1.05rem; }
+#ycProfileScroll .yc-stat-card .k { font-size: .75rem; font-weight: 500; color: var(--yc-page-muted); text-transform: none; letter-spacing: 0; }
+#ycProfileScroll .yc-profile-track-list { margin-top: 6px; }
+#ycPanel #ycProfileScroll .yc-trow { gap: 8px; padding: 8px 0; border: 0; border-radius: 0; background: transparent !important; }
 #ycPanel #ycProfileScroll .yc-trow + .yc-trow { border-top: 1px solid var(--yc-page-rule); }
-#ycPanel #ycProfileScroll .yc-trow-t { font-size: .85rem; font-weight: 500; }
-#ycPanel #ycProfileScroll .yc-trow-a { font-size: .75rem; }
-#ycPanel #ycProfileScroll .yc-trow > :last-child:not(.yc-trow-main) { max-width: 42%; overflow-wrap: anywhere; }
+#ycProfileScroll .yc-trow-p { max-width: 40%; overflow-wrap: anywhere; padding: 0; background: none; color: var(--yc-page-muted); }
+#ycProfileScroll .yc-profile-updated { margin: 0; font-size: .75rem; color: var(--yc-page-muted); }
 
-@container yc-page (min-width: 480px) {
-  #ycPanel #ycPeopleList { grid-template-columns: repeat(2,minmax(0,1fr)); }
-}
-@container yc-page (min-width: 620px) {
-  #ycPanel #ycViewMe .yc-account-section:first-child {
-    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
-    gap: 18px;
+@container yc-page (min-width: 520px) {
+  #ycProfileScroll .yc-profile-about:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  #ycProfileScroll .yc-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #ycProfileScroll .yc-profile-charts:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  #ycProfileScroll .yc-profile-chart:nth-child(3) { grid-column: 1 / -1; }
+  #ycPeopleList:has(.yc-people-online:not([hidden]) + .yc-people-offline:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
-  #ycPanel #ycViewMe .yc-account-photo {
-    flex-direction: column; align-items: flex-start; flex-wrap: nowrap;
-    border-bottom: 0; border-right: 1px solid var(--yc-page-rule);
-    padding: 4px 12px 4px 0; align-self: stretch;
-  }
-  #ycPanel #ycViewMe .yc-account-photo-main { flex: none; width: 100%; }
-  #ycPanel #ycViewMe .yc-account-actions, #ycPanel #ycViewMe .yc-note { grid-column: 1 / -1; }
-  #ycPanel #ycProfileScroll .yc-hero {
-    grid-template-columns: minmax(0,1fr) auto;
-  }
-  #ycPanel #ycProfileScroll .yc-profile-identity { grid-column: 1; grid-row: 1; }
-  #ycPanel #ycProfileScroll .yc-hero-actions { grid-column: 2; grid-row: 1; justify-self: end; }
-  #ycPanel #ycProfileScroll :is(.yc-hero-bio,.yc-profile-listening) { grid-column: 1 / -1; }
-  #ycPanel #ycProfileScroll .yc-hero .yc-av { width: 108px; height: 108px; font-size: 38px; }
 }
-@container yc-page (min-width: 770px) {
-  #ycPanel #ycPeopleList { grid-template-columns: repeat(3,minmax(0,1fr)); }
-  #ycPanel #ycProfileScroll .yc-stat-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+@container yc-page (min-width: 550px) {
+  #ycViewMe .yc-account-layout { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 }
-@container yc-page (max-width: 320px) {
-  #ycPanel .yc-secondary-view .yc-scroll,
-  body #ycWorkspace #ycPanel .yc-secondary-view .yc-scroll { padding-inline: 10px; }
-  #ycPanel #ycViewMe .yc-account-photo-main { flex-basis: 110px; }
-  #ycPanel #ycProfileScroll .yc-hero .yc-av { width: 65px; height: 65px; font-size: 25px; }
-  #ycPanel #ycProfileScroll .yc-stat-card { padding: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  #ycProfileScroll .yc-eq i { animation: none; }
 }
+body.performance-mode #ycProfileScroll .yc-eq i { animation: none; }
