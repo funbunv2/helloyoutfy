@@ -55,7 +55,7 @@ function fixture() {
     CSS: { escape: s => s },
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
     state: { uid: 'me', view: 'room', authUid: 'me', name: 'Tester', threads: {}, groups: {} },
-    sessionStarted: true, classicChat: false, chatLoaded: true, wideChat: {matches:true},
+    sessionStarted: true, chatLoaded: true, wideChat: {matches:true},
     lastRoomMsgs: [], lastThreadMsgs: [], lastNewsMsgs: [], NEWS_UNREAD_WINDOW: 604800000,
     mentionsMe: m => m.mentions?.includes('me'), nameFor: uid => uid,
     previewText: s => s, plainFmt: s => s, imageSrcOf: () => null, say() {},

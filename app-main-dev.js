@@ -6961,7 +6961,7 @@ class ViewManager {
 
   static returnTo(place) {
     const classes = document.body.classList;
-    if (classes.contains('yc-chat-open') && !classes.contains('yc-classic-chat')) window.YoutifyChat?.close();
+    if (classes.contains('yc-chat-open')) window.YoutifyChat?.close();
     currentView = place;
     const main = document.getElementById('mainContent');
     main.innerHTML = ViewManager.HOME_HTML;
@@ -13133,7 +13133,7 @@ function handleLyricsButtonClick() {
     PlayerEmbed.showFace('lyrics');
   } else {
     const classes = document.body.classList;
-    if (classes.contains('yc-chat-open') && !classes.contains('yc-classic-chat')) {
+    if (classes.contains('yc-chat-open')) {
       window.YoutifyChat.close();
       if (document.getElementById('lyricsPanel')?.classList.contains('open')) return;
     }
@@ -17776,12 +17776,11 @@ function renderPeople() {
 
 const wideChat = window.matchMedia("(min-width: 861px)");
 const CHAT_LAYOUT_KEY = "youtify_chat_layout";
-let classicChat = false;
 let experimentalChat = false;
 let unreadChatOnly = false;
 
 function persistentDmRail() {
-  return !classicChat && wideChat.matches;
+  return wideChat.matches;
 }
 
 function threadsAreVisible() {
@@ -17908,7 +17907,7 @@ function renderThreads() {
 function filterThreads() {
   const box = $("ycDmList");
   if (!box) return;
-  const query = classicChat ? "" : ($("ycDmSearch")?.value || "").trim().toLocaleLowerCase();
+  const query = ($("ycDmSearch")?.value || "").trim().toLocaleLowerCase();
   const unreadOnly = experimentalChat && unreadChatOnly;
   const searchEmpty = box.querySelector(".yc-search-empty");
   const rows = box.querySelectorAll("[data-thread-name]");
@@ -20682,21 +20681,13 @@ function paintBioCount() {
 /* ---------- panel open/close ---------- */
 function applyChatLayout() {
   const panel = $("ycPanel");
-  const workspace = $("ycWorkspace");
-  document.body.classList.toggle("yc-classic-chat", classicChat);
   document.body.classList.toggle("yc-experimental-chat", experimentalChat);
-  $("classicChatToggle")?.setAttribute("aria-checked", String(classicChat));
   $("experimentalChatToggle")?.setAttribute("aria-checked", String(experimentalChat));
   if (!experimentalChat) unreadChatOnly = false;
   $("ycAllThreadsFilter")?.setAttribute("aria-pressed", String(!unreadChatOnly));
   $("ycUnreadThreadsFilter")?.setAttribute("aria-pressed", String(unreadChatOnly));
   const heading = panel.querySelector(".yc-head h2");
   if (heading) heading.textContent = experimentalChat ? "Messages" : "Conversations";
-
-  // Move the live panel so the composer, messages and listeners survive a switch.
-  if (classicChat) $("ycAnnounce").after(panel);
-  else workspace.append(panel);
-  workspace.hidden = classicChat || !panel.classList.contains("open");
 
   closeReactPicker();
   closeEmoji();
@@ -20709,7 +20700,7 @@ function applyChatLayout() {
 
 function sizeMobileChat() {
   const workspace = $("ycWorkspace");
-  if (classicChat || wideChat.matches || !panelIsOpen()) return;
+  if (wideChat.matches || !panelIsOpen()) return;
   const playerTop = $("player").getBoundingClientRect().top;
   const chatTop = workspace.getBoundingClientRect().top;
   workspace.style.setProperty("--yc-workspace-height", Math.floor(playerTop - Math.max(0, chatTop) - 8) + "px");
@@ -20721,7 +20712,7 @@ function refreshVisible() {
 }
 
 function open(navigate) {
-  $("ycWorkspace").hidden = classicChat;
+  $("ycWorkspace").hidden = false;
   $("ycPanel").inert = false;
   $("ycPanel").classList.add("open");
   $("ycNavButton")?.setAttribute("aria-expanded", "true");
@@ -20741,8 +20732,7 @@ function open(navigate) {
   if (wideChat.matches && state.name && $("ycComposer").style.display !== "none") {
     $("ycInput").focus({ preventScroll: true });
   } else {
-    const heading = classicChat ? $("ycPanel").querySelector(".yc-classic-close") : $("ycWorkspace");
-    heading?.focus({ preventScroll: true });
+    $("ycWorkspace").focus({ preventScroll: true });
   }
 }
 function close(restoreFocus = false) {
@@ -21236,22 +21226,15 @@ document.addEventListener("DOMContentLoaded", () => {
     e.target.value = "";
   });
 
-  const layoutToggle = $("classicChatToggle");
-  const experimentalToggle = $("experimentalChatToggle");
-  const selectChatLayout = mode => {
-    classicChat = mode === "classic";
-    experimentalChat = mode === "experimental";
-    try { localStorage.setItem(CHAT_LAYOUT_KEY, mode); } catch {}
-    applyChatLayout();
-  };
   try {
-    const saved = localStorage.getItem(CHAT_LAYOUT_KEY);
-    classicChat = saved === "classic";
-    experimentalChat = saved === "experimental";
+    experimentalChat = localStorage.getItem(CHAT_LAYOUT_KEY) === "experimental";
   } catch {}
-  if (classicChat || experimentalChat) applyChatLayout();
-  layoutToggle?.addEventListener("click", () => selectChatLayout(classicChat ? "workspace" : "classic"));
-  experimentalToggle?.addEventListener("click", () => selectChatLayout(experimentalChat ? "workspace" : "experimental"));
+  if (experimentalChat) applyChatLayout();
+  $("experimentalChatToggle")?.addEventListener("click", () => {
+    experimentalChat = !experimentalChat;
+    try { localStorage.setItem(CHAT_LAYOUT_KEY, experimentalChat ? "experimental" : "workspace"); } catch {}
+    applyChatLayout();
+  });
   for (const [id, unread] of [["ycAllThreadsFilter", false], ["ycUnreadThreadsFilter", true]]) {
     $(id)?.addEventListener("click", () => {
       unreadChatOnly = unread;
