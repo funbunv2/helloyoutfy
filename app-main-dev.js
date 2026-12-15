@@ -18414,15 +18414,10 @@ async function handlePictureFile(file) {
 
   const target = (state.view === "thread" && state.openThread) ? { ...state.openThread } : null;
 
-  /* Pictures used to ignore an open reply entirely: you'd hit Reply, attach an
-     image, and it would post as a plain message. Snapshot it now because the
-     resize/upload is async. */
-  const replyTarget = (compose.mode === "reply" && compose.target) ? {
-    key:  compose.target.key,
-    uid:  compose.target.uid || null,
-    name: compose.target.name || nameFor(compose.target.uid) || "someone",
-    text: excerptOf(compose.target)
-  } : null;
+  if (compose.mode === "edit") { say("Finish or cancel your edit first."); return; }
+  const outgoing = consumeOutgoingReply();
+  const originalDraft = $("ycInput")?.value;
+  let delivered = false;
 
   setUploading(true, "resizing picture…");
   try {
@@ -18441,11 +18436,12 @@ async function handlePictureFile(file) {
       text: "",
       ts: Date.now()
     };
-    if (replyTarget) payload.replyTo = replyTarget;
+    if (outgoing.replyTo) payload.replyTo = outgoing.replyTo;
 
     if (target) {
       const tid = threadId(state.uid, target.uid);
       const pushed = await push(ref(db, `${msgsPath(tid)}`), payload);
+      delivered = true;
       bumpThreadMeta(tid, pushed && pushed.key);   // tells other clients their cache is stale
       const preview = gif ? "GIF" : "📷 Picture";
       if (isGroupId(target.uid)) {
@@ -18461,11 +18457,13 @@ async function handlePictureFile(file) {
       markThreadRead(target.uid, payload.ts);
     } else {
       await push(ref(db, `${ROOT}/room`), payload);
+      delivered = true;
     }
-    if (replyTarget && compose.mode === "reply") cancelCompose();
   } catch (err) {
     console.error("[chat] picture failed", err);
-    say(err && err.message ? "Picture didn't send — " + err.message : "Picture didn't send.");
+    if (!delivered && $("ycInput")?.value === originalDraft) restoreOutgoingReply(outgoing);
+    say(delivered ? "Picture sent, but thread preview couldn't update."
+      : (err && err.message ? "Picture didn't send — " + err.message : "Picture didn't send."));
   } finally {
     setUploading(false);
     const el = $("ycPictureInput"); if (el) el.value = "";
@@ -18475,6 +18473,40 @@ async function handlePictureFile(file) {
 /* ---------- reply & edit ---------- */
 /* compose.mode is null, "reply" or "edit" */
 const compose = { mode: null, target: null };
+let composeGeneration = 0;
+
+// Each outgoing message owns its reply snapshot, never the live composer.
+function consumeOutgoingReply() {
+  const target = compose.mode === "reply" ? compose.target : null;
+  const replyTo = target ? {
+    key: target.key,
+    uid: target.uid || null,
+    name: target.name || nameFor(target.uid) || "someone",
+    text: excerptOf(target)
+  } : null;
+  if (compose.mode === "reply") cancelCompose();
+  else composeGeneration++;
+  return {
+    target, replyTo, generation: composeGeneration,
+    uid: state.uid, authUid: state.authUid, view: state.view,
+    peer: state.openThread?.uid
+  };
+}
+
+function outgoingComposerIsCurrent(outgoing) {
+  return composeGeneration === outgoing.generation && !compose.mode &&
+    state.uid === outgoing.uid && state.authUid === outgoing.authUid &&
+    state.view === outgoing.view && state.openThread?.uid === outgoing.peer;
+}
+
+function restoreOutgoingReply(outgoing) {
+  if (!outgoing.target || !outgoingComposerIsCurrent(outgoing)) return;
+  composeGeneration++;
+  compose.mode = "reply";
+  compose.target = outgoing.target;
+  paintComposeChip();
+  autoGrow();
+}
 
 function msgPath(key) {
   if (state.view === "thread" && state.openThread) {
@@ -18600,6 +18632,7 @@ function paintComposeChip() {
 }
 
 function startReply(m) {
+  composeGeneration++;
   compose.mode = "reply";
   compose.target = m;
   paintComposeChip();
@@ -18612,6 +18645,7 @@ function startEdit(m) {
   if (imageSrcOf(m)) { say("Pictures can't be edited — delete and resend."); return; }
   if (cardOf(m)) { say("Cards can't be edited — delete and resend."); return; }
   closeShare();
+  composeGeneration++;
   compose.mode = "edit";
   compose.target = m;
   paintComposeChip();
@@ -18620,6 +18654,7 @@ function startEdit(m) {
 }
 
 function cancelCompose() {
+  composeGeneration++;
   const wasEdit = compose.mode === "edit";
   const wasReply = compose.mode === "reply";
   compose.mode = null;
@@ -19320,43 +19355,46 @@ async function send(override) {
   const mentions = isCard ? [] : findMentions(text);
   const payload = { uid: state.uid, name: state.name, text, ts: Date.now() };
   if (mentions.length) payload.mentions = mentions;
-  if (compose.mode === "reply" && compose.target) {
-    payload.replyTo = {
-      key:  compose.target.key,
-      uid:  compose.target.uid || null,
-      name: compose.target.name || nameFor(compose.target.uid) || "someone",
-      text: excerptOf(compose.target)
-    };
-  }
-  const wasReply = compose.mode === "reply";
+  const outgoing = consumeOutgoingReply();
+  if (outgoing.replyTo) payload.replyTo = outgoing.replyTo;
+  const thread = state.view === "thread" && state.openThread ? { ...state.openThread } : null;
+  const originalDraft = inp.value;
+  let delivered = false;
 
   try {
-    if (state.view === "thread" && state.openThread) {
-      const other = state.openThread.uid;
-      const tid = threadId(state.uid, other);
+    if (thread) {
+      const other = thread.uid;
+      const tid = threadId(payload.uid, other);
       const pushed = await push(ref(db, `${msgsPath(tid)}`), payload);
+      delivered = true;
       bumpThreadMeta(tid, pushed && pushed.key);   // tells other clients their cache is stale
       const preview = previewText(text).slice(0, 60);
       if (isGroupId(other)) {
         await touchGroup(other, preview, payload.ts);
       } else {
-        await update(ref(db, `${ROOT}/dmIndex/${state.uid}/${other}`), {
-          name: state.openThread.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
+        await update(ref(db, `${ROOT}/dmIndex/${payload.uid}/${other}`), {
+          name: thread.name, lastText: preview, lastTs: payload.ts, lastFrom: payload.uid, lastDeleted: null
         });
-        await update(ref(db, `${ROOT}/dmIndex/${other}/${state.uid}`), {
-          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
+        await update(ref(db, `${ROOT}/dmIndex/${other}/${payload.uid}`), {
+          name: payload.name, lastText: preview, lastTs: payload.ts, lastFrom: payload.uid, lastDeleted: null
         });
       }
-      markThreadRead(other, payload.ts);
+      if (state.uid === payload.uid && state.authUid === outgoing.authUid) markThreadRead(other, payload.ts);
     } else {
       await push(ref(db, `${ROOT}/room`), payload);
+      delivered = true;
     }
-    if (wasReply) cancelCompose();
   } catch (err) {
     console.error("[chat] send failed", err);
-    if (!isCard) {
-      inp.value = text;   // don't eat the message
-      autoGrow();
+    if (delivered) {
+      say("Message sent, but thread preview couldn't update.");
+      return;
+    }
+    // Never resurrect an old reply or overwrite a newer draft on late failure.
+    const canRestore = outgoingComposerIsCurrent(outgoing) && inp.value === originalDraft;
+    if (canRestore) {
+      if (!isCard) { inp.value = text; autoGrow(); }
+      restoreOutgoingReply(outgoing);
     }
     say("Message didn't send — check your Firebase rules.");
   }
