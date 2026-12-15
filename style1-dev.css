@@ -8871,8 +8871,8 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 }
 
 
-/* Dev chat secondary views: same inset surfaces and controls as app settings.
-   Scoped to these four views so room, DM, gate and group layouts do not change. */
+/* Dev chat secondary views — settings and library layout language.
+   Keep the same live DOM, scroll containers and event handlers in every chat layout. */
 #ycPanel .yc-secondary-view {
   --yc-view-ink: var(--layout-ink, var(--text-primary));
   --yc-view-muted: var(--layout-muted, var(--text-secondary));
@@ -8881,201 +8881,265 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
   --yc-view-hover: var(--layout-hover, var(--bg-hover));
   --yc-view-accent: var(--layout-control, var(--accent));
   --yc-view-accent-ink: var(--layout-control-ink, var(--accent-ink, #0a0a0f));
+  --yc-view-gutter: clamp(10px, 2vw, 22px);
+  --yc-view-radius: 16px;
   color: var(--yc-view-ink);
-  min-width: 0; overflow: hidden;
+  min-width: 0; min-height: 0; overflow: hidden;
 }
-#ycPanel .yc-secondary-view .yc-secondary-head { min-height: 48px; }
+#ycPanel .yc-secondary-view .yc-secondary-head {
+  min-height: 54px; padding: 10px var(--yc-view-gutter);
+  background: transparent; border-color: var(--yc-view-edge);
+}
+#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name {
+  font-size: 17px; font-weight: 600; line-height: 1.25; color: var(--yc-view-ink);
+}
+#ycPanel .yc-secondary-view .yc-secondary-head .yc-row-sub {
+  margin-top: 3px; font-size: 12px; color: var(--yc-view-muted);
+}
 #ycPanel .yc-secondary-head .yc-back svg { width: 17px; height: 17px; }
 #ycPanel .yc-secondary-view .yc-scroll {
-  padding: 14px var(--yc-pane-gutter, 14px) 18px;
-  min-width: 0; gap: 8px;
+  width: 100%; max-width: 740px; min-width: 0; box-sizing: border-box;
+  align-self: center; padding: 16px var(--yc-view-gutter) 24px; gap: 10px;
+  scrollbar-color: var(--yc-view-edge) transparent;
 }
 #ycPanel .yc-secondary-view :is(.yc-sec-title, .yc-view-section-title) {
-  margin: 6px 0 2px; padding: 0 2px;
-  font: inherit; font-size: 12px; line-height: 1.4; font-weight: 600;
+  flex: none; margin: 12px 0 0; padding: 0 2px;
+  font: inherit; font-size: 13px; line-height: 1.4; font-weight: 600;
   text-transform: none; letter-spacing: 0; color: var(--yc-view-muted);
-  flex: none;
 }
 #ycPanel .yc-secondary-view .yc-sec-title::after { content: none; }
-#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn) {
-  border: 0; background: var(--yc-view-surface) !important;
-  color: var(--yc-view-muted); box-shadow: none; transform: none;
+#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn, .yc-exp-latest) {
+  border: 1px solid var(--yc-view-edge); border-radius: 999px;
+  background: var(--yc-view-surface) !important; color: var(--yc-view-ink);
+  box-shadow: none; transform: none;
 }
-#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn):hover {
-  background: var(--yc-view-hover) !important; color: var(--yc-view-ink);
+#ycPanel .yc-secondary-view :is(.yc-back, .yc-statbtn, .yc-exp-latest):hover {
+  background: var(--yc-view-hover) !important;
 }
 #ycPanel .yc-secondary-view :is(button, input, textarea):focus-visible {
   outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px;
 }
 #ycPanel .yc-secondary-view .yc-view-button {
   display: inline-flex; align-items: center; justify-content: center;
-  min-height: 32px; max-width: 100%; padding: 6px 12px;
+  min-height: 34px; max-width: 100%; padding: 7px 14px;
   border-radius: 999px; border: 1px solid var(--yc-view-edge);
-  background: var(--yc-view-surface) !important;
-  color: var(--yc-view-ink); font: inherit; font-size: 12px; font-weight: 600;
-  line-height: 1.3; cursor: pointer; box-shadow: none; transform: none;
+  background: var(--yc-view-surface) !important; color: var(--yc-view-ink);
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.25;
+  white-space: normal; cursor: pointer; box-shadow: none; transform: none;
 }
 #ycPanel .yc-secondary-view .yc-view-button:hover { background: var(--yc-view-hover) !important; }
 #ycPanel .yc-secondary-view .yc-view-button.accent {
   color: var(--yc-view-accent-ink); background: var(--yc-view-accent) !important; border-color: transparent;
 }
-#ycPanel .yc-secondary-view .yc-view-button.accent:hover { background: var(--layout-control-hover, var(--accent-hover, var(--accent))) !important; }
-#ycPanel .yc-secondary-view .yc-view-button.quiet { background: transparent !important; border-color: transparent; color: var(--yc-view-muted); }
-#ycPanel .yc-secondary-view .yc-view-button.quiet:hover { background: var(--yc-view-hover) !important; color: var(--yc-view-ink); }
-#ycPanel .yc-secondary-view .yc-view-button.danger { color: var(--text-danger, #ef9a9a); }
+#ycPanel .yc-secondary-view .yc-view-button.accent:hover {
+  background: var(--layout-control-hover, var(--accent-hover, var(--accent))) !important;
+}
+#ycPanel .yc-secondary-view .yc-view-button.quiet {
+  background: transparent !important; border-color: transparent; color: var(--yc-view-muted);
+}
+#ycPanel .yc-secondary-view .yc-view-button.quiet:hover {
+  background: var(--yc-view-hover) !important; color: var(--yc-view-ink);
+}
+#ycPanel .yc-secondary-view .yc-view-button.danger {
+  color: var(--text-danger, #d95767);
+}
 
-/* People: flat library-style rows with independent profile and message actions. */
+/* People: compact library-style directory with distinct profile and DM hit targets. */
 #ycPanel #ycPeopleList { gap: 2px; }
-#ycPanel #ycPeopleList .yc-sec-title { margin: 12px 0 4px; }
-#ycPanel #ycPeopleList .yc-sec-title:first-child { margin-top: 1px; }
+#ycPanel #ycPeopleList .yc-sec-title { margin: 16px 0 6px; }
+#ycPanel #ycPeopleList .yc-sec-title:first-child { margin-top: 0; }
 #ycPanel #ycPeopleList .yc-person-row {
-  flex: none; padding: 3px 5px 3px 0; gap: 5px;
-  background: transparent !important; border: 1px solid transparent;
-  border-radius: 10px; opacity: 1; cursor: default; transform: none;
+  flex: none; min-width: 0; gap: 4px; padding: 2px 6px 2px 0;
+  border: 1px solid transparent; border-radius: 12px;
+  background: transparent !important; opacity: 1; cursor: default; transform: none;
+  transition: background-color 130ms ease;
 }
-#ycPanel #ycPeopleList .yc-person-row:hover { background: var(--yc-view-hover) !important; border-color: transparent; }
+#ycPanel #ycPeopleList .yc-person-row:is(:hover, :focus-within) {
+  background: var(--yc-view-hover) !important; border-color: var(--yc-view-edge);
+}
 #ycPanel #ycPeopleList .yc-person-profile {
-  min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px;
-  text-align: left; padding: 5px 8px; border: 0; border-radius: 8px;
-  color: inherit; background: transparent !important; cursor: pointer; font: inherit;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px;
+  min-height: 50px; padding: 5px 9px; border: 0; border-radius: 10px;
+  text-align: start; color: inherit; background: transparent !important;
+  cursor: pointer; font: inherit;
 }
-#ycPanel #ycPeopleList .yc-person-profile .yc-av { width: 38px; height: 38px; font-size: 14px; filter: none; }
-#ycPanel #ycPeopleList .yc-person-profile .yc-row-name { color: var(--yc-view-ink); font-size: 13px; font-weight: 600; }
-#ycPanel #ycPeopleList .yc-person-profile .yc-row-sub { color: var(--yc-view-muted); font-size: 11.5px; margin-top: 3px; }
-#ycPanel #ycPeopleList .yc-ring { width: 10px; height: 10px; box-shadow: none; }
+#ycPanel #ycPeopleList .yc-person-profile .yc-av {
+  width: 40px; height: 40px; font-size: 15px; filter: none; box-shadow: none;
+}
+#ycPanel #ycPeopleList .yc-person-profile .yc-row-name { color: var(--yc-view-ink); font-size: 14px; font-weight: 600; }
+#ycPanel #ycPeopleList .yc-person-profile .yc-row-sub { color: var(--yc-view-muted); font-size: 12px; margin-top: 3px; }
+#ycPanel #ycPeopleList .yc-ring { width: 11px; height: 11px; box-shadow: none; }
 #ycPanel #ycPeopleList .yc-ring.off { background: var(--yc-view-muted); opacity: .75; }
-#ycPanel #ycPeopleList .yc-statbtn { width: 32px; height: 32px; }
+#ycPanel #ycPeopleList .yc-statbtn { width: 34px; height: 34px; flex: none; }
 
-/* News: a neutral read-only feed rather than centered chat bubbles. */
-#ycPanel #ycNewsScroll { gap: 10px; }
+/* News: a reading feed, not a chat bubble. Keep existing rich message content. */
+#ycPanel #ycNewsScroll { gap: 12px; }
+#ycPanel #ycNewsScroll .yc-day {
+  flex: none; align-self: stretch; text-align: start; padding: 5px 2px 0;
+  color: var(--yc-view-muted); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;
+}
 #ycPanel #ycNewsScroll .yc-msg.system {
   flex: none; width: 100%; max-width: 100%; align-self: stretch; margin: 0;
+  contain-intrinsic-block-size: auto 112px;
 }
 #ycPanel #ycNewsScroll .yc-msg.system .yc-msg-col {
-  width: 100%; min-width: 0; align-items: stretch; gap: 7px;
-  padding: 13px; border: 1px solid var(--yc-view-edge); border-radius: 12px;
-  background: var(--yc-view-surface);
+  box-sizing: border-box; width: 100%; min-width: 0; align-items: stretch; gap: 12px;
+  padding: 16px; border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius);
+  background: var(--yc-view-surface); box-shadow: none;
 }
 #ycPanel #ycNewsScroll .yc-news-meta {
-  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px;
-  margin: 0; font-size: 12px; color: var(--yc-view-ink);
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px;
+  margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--yc-view-edge);
+  font-size: 13px; color: var(--yc-view-ink);
 }
-#ycPanel #ycNewsScroll .yc-news-meta b { font-weight: 600; overflow-wrap: anywhere; }
+#ycPanel #ycNewsScroll .yc-news-meta b { font-weight: 650; overflow-wrap: anywhere; }
 #ycPanel #ycNewsScroll .yc-news-meta .when { color: var(--yc-view-muted); font-size: 11px; }
 #ycPanel #ycNewsScroll .yc-msg.system .yc-msg-bubble {
   width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
-  text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6;
-  color: var(--yc-view-ink); background: transparent !important;
-  padding: 0; border: 0 !important; box-shadow: none; border-radius: 0;
+  text-align: start; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: 14px; line-height: 1.65; color: var(--yc-view-ink);
+  background: transparent !important; padding: 0; border: 0 !important;
+  box-shadow: none; border-radius: 0;
 }
+#ycPanel #ycNewsScroll .yc-msg.system .yc-msg-bubble img { max-width: 100%; height: auto; }
 
-/* Your profile: compact settings sections, labeled fields and existing toggles. */
-#ycPanel #ycViewMe { overflow: hidden; }
-#ycPanel #ycViewMe .yc-account-page {
-  width: 100%; max-width: 640px; box-sizing: border-box; align-self: center;
-  gap: 9px; text-align: left;
-}
+/* You: profile editing uses the same field and toggle rhythm as Settings. */
+#ycPanel #ycViewMe .yc-account-page { max-width: 660px; gap: 10px; text-align: start; }
 #ycPanel #ycViewMe .yc-account-section {
-  display: flex; flex-direction: column; gap: 12px; flex: none; min-width: 0;
-  padding: 14px; border: 1px solid var(--yc-view-edge); border-radius: 12px;
+  display: flex; flex-direction: column; gap: 16px; flex: none; min-width: 0;
+  padding: 16px; border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius);
   background: var(--yc-view-surface);
 }
-#ycPanel #ycViewMe .yc-account-photo { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+#ycPanel #ycViewMe .yc-account-photo {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding-bottom: 16px; border-bottom: 1px solid var(--yc-view-edge);
+}
 #ycPanel #ycViewMe .yc-pfp-pick { flex: none; margin: 0; width: 68px; height: 68px; }
-#ycPanel #ycViewMe .yc-pfp-pick .yc-av { width: 68px; height: 68px; font-size: 24px; }
+#ycPanel #ycViewMe .yc-pfp-pick .yc-av { width: 68px; height: 68px; font-size: 24px; box-shadow: none; }
 #ycPanel #ycViewMe .yc-cam {
   width: 25px; height: 25px; right: -1px; bottom: -1px;
-  color: var(--yc-view-accent-ink); background: var(--yc-view-accent);
-  border: 2px solid var(--bg-primary);
+  color: var(--yc-view-accent-ink); background: var(--yc-view-accent); border: 2px solid var(--bg-primary);
 }
 #ycPanel #ycViewMe .yc-cam svg { width: 13px; height: 13px; }
-#ycPanel #ycViewMe .yc-account-photo-main { flex: 1 1 140px; min-width: 0; }
-#ycPanel #ycViewMe :is(.yc-account-photo h3, .yc-account-session strong) { font: inherit; font-size: 13px; font-weight: 600; margin: 0; color: var(--yc-view-ink); }
-#ycPanel #ycViewMe :is(.yc-account-photo p, .yc-account-session p) { font-size: 11.5px; color: var(--yc-view-muted); margin: 3px 0 0; line-height: 1.5; }
-#ycPanel #ycViewMe :is(.yc-account-photo-actions, .yc-account-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-#ycPanel #ycViewMe .yc-account-photo-actions { margin-top: 8px; }
-#ycPanel #ycViewMe .yc-account-fields { display: grid; gap: 5px; min-width: 0; }
-#ycPanel #ycViewMe .yc-account-fields label { font-size: 12px; font-weight: 600; color: var(--yc-view-ink); margin-top: 5px; }
+#ycPanel #ycViewMe .yc-account-photo-main { flex: 1 1 145px; min-width: 0; }
+#ycPanel #ycViewMe :is(.yc-account-photo h3, .yc-account-session strong) {
+  font: inherit; font-size: 14px; font-weight: 600; margin: 0; color: var(--yc-view-ink);
+}
+#ycPanel #ycViewMe :is(.yc-account-photo p, .yc-account-session p) {
+  font-size: 12px; color: var(--yc-view-muted); margin: 4px 0 0; line-height: 1.5;
+}
+#ycPanel #ycViewMe :is(.yc-account-photo-actions, .yc-account-actions) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+#ycPanel #ycViewMe .yc-account-photo-actions { margin-top: 9px; }
+#ycPanel #ycViewMe .yc-account-actions { padding-top: 12px; border-top: 1px solid var(--yc-view-edge); }
+#ycPanel #ycViewMe .yc-account-fields { display: grid; gap: 6px; min-width: 0; }
+#ycPanel #ycViewMe .yc-account-fields label {
+  font-size: 13px; font-weight: 600; color: var(--yc-view-ink); margin-top: 8px;
+}
+#ycPanel #ycViewMe .yc-account-fields label:first-child { margin-top: 0; }
 #ycPanel #ycViewMe :is(.yc-account-fields > input, .yc-handle-wrap, .yc-bio-wrap textarea) {
   width: 100%; box-sizing: border-box; min-width: 0; margin: 0;
-  border: 1px solid var(--yc-view-edge); border-radius: 9px; box-shadow: none;
+  border: 1px solid var(--yc-view-edge); border-radius: 12px; box-shadow: none;
   color: var(--yc-view-ink); background: var(--layout-surface, var(--bg-secondary)) !important;
-  font: inherit; font-size: 13px; text-align: left; outline: none;
+  font: inherit; font-size: 13px; text-align: start; outline: none;
 }
-#ycPanel #ycViewMe .yc-account-fields > input { padding: 9px 11px; }
-#ycPanel #ycViewMe .yc-handle-wrap { padding: 0 10px; }
-#ycPanel #ycViewMe .yc-handle-wrap input { padding: 9px 4px !important; font-size: 13px; }
+#ycPanel #ycViewMe .yc-account-fields > input { padding: 10px 12px; }
+#ycPanel #ycViewMe .yc-handle-wrap { padding: 0 12px; }
+#ycPanel #ycViewMe .yc-handle-wrap input { padding: 10px 4px !important; font-size: 13px; color: var(--yc-view-ink); }
 #ycPanel #ycViewMe .yc-bio-wrap { margin: 0; }
-#ycPanel #ycViewMe .yc-bio-wrap textarea { padding: 9px 11px 24px; min-height: 82px; resize: vertical; }
-#ycPanel #ycViewMe .yc-account-fields :is(input, textarea)::placeholder { color: var(--yc-view-muted); opacity: .7; }
+#ycPanel #ycViewMe .yc-bio-wrap textarea { display: block; padding: 10px 12px 25px; min-height: 84px; resize: vertical; }
+#ycPanel #ycViewMe .yc-account-fields :is(input, textarea)::placeholder { color: var(--yc-view-muted); opacity: .75; }
 #ycPanel #ycViewMe .yc-handle-wrap:focus-within { outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px; box-shadow: none; }
 #ycPanel #ycViewMe .yc-handle-wrap input:focus-visible { outline: none; }
 #ycPanel #ycViewMe .yc-handle-note { margin: 0; min-height: 0; padding: 0 2px; }
-#ycPanel #ycViewMe .yc-note { margin: 0; color: var(--yc-view-muted); }
-#ycPanel #ycViewMe .yc-account-preferences { gap: 0; padding-block: 0; }
+#ycPanel #ycViewMe .yc-note { margin: -8px 0 0; color: var(--yc-view-muted); }
+#ycPanel #ycViewMe .yc-account-preferences { gap: 0; padding-block: 2px; }
 #ycPanel #ycViewMe .yc-toggle-row {
-  margin: 0; padding: 12px 0; border: 0; border-radius: 0; box-shadow: none;
-  background: transparent !important; min-width: 0; gap: 12px;
+  box-sizing: border-box; margin: 0; padding: 13px 0; border: 0; border-radius: 0;
+  box-shadow: none; background: transparent !important; min-width: 0; gap: 12px;
 }
 #ycPanel #ycViewMe .yc-toggle-row + .yc-toggle-row { border-top: 1px solid var(--yc-view-edge); }
+#ycPanel #ycViewMe .yc-toggle-row:hover .yc-toggle-t { color: var(--layout-focus, var(--accent)); }
 #ycPanel #ycViewMe .yc-toggle-t { font-size: 13px; color: var(--yc-view-ink); }
-#ycPanel #ycViewMe .yc-toggle-s { font-size: 11.5px; color: var(--yc-view-muted); }
-#ycPanel #ycViewMe .yc-switch { width: 36px; height: 21px; background: var(--layout-track, var(--bg-hover)) !important; }
+#ycPanel #ycViewMe .yc-toggle-s { font-size: 12px; color: var(--yc-view-muted); }
+#ycPanel #ycViewMe .yc-switch {
+  width: 36px; height: 21px; background: var(--layout-track, var(--bg-hover)) !important;
+}
 #ycPanel #ycViewMe .yc-switch::after { width: 15px; height: 15px; background: var(--yc-view-ink) !important; }
 #ycPanel #ycViewMe .yc-switch.on { background: var(--yc-view-accent) !important; }
 #ycPanel #ycViewMe .yc-switch.on::after { transform: translateX(15px); background: var(--yc-view-accent-ink) !important; }
 #ycPanel #ycViewMe .yc-account-session { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+#ycPanel #ycViewMe .yc-account-session > div { flex: 1 1 145px; min-width: 0; }
 
-/* Public profiles: identity, now playing, stats, then library-style lists. */
-#ycPanel #ycProfileScroll { width: 100%; max-width: 700px; box-sizing: border-box; align-self: center; gap: 8px; }
+/* Public profile: an album-detail inspired identity header, listening and library sections. */
+#ycPanel #ycProfileScroll { gap: 10px; }
 #ycPanel #ycProfileScroll .yc-hero {
-  flex: none; align-items: stretch; text-align: left; padding: 15px; gap: 12px; margin: 0;
-  border: 1px solid var(--yc-view-edge); border-radius: 12px;
-  background: var(--yc-view-surface) !important; box-shadow: none;
+  flex: none; align-items: stretch; text-align: start; padding: 4px 2px 16px;
+  gap: 14px; margin: 0; border: 0; border-bottom: 1px solid var(--yc-view-edge);
+  border-radius: 0; background: transparent !important; box-shadow: none;
 }
-#ycPanel #ycProfileScroll .yc-profile-identity { display: flex; align-items: center; gap: 13px; min-width: 0; }
-#ycPanel #ycProfileScroll .yc-hero .yc-av { width: 64px; height: 64px; font-size: 23px; flex: none; }
-#ycPanel #ycProfileScroll .yc-profile-identity-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
-#ycPanel #ycProfileScroll .yc-hero-name { font-size: 19px; font-weight: 650; color: var(--yc-view-ink); }
+#ycPanel #ycProfileScroll .yc-profile-identity { display: flex; align-items: center; gap: 14px; min-width: 0; }
+#ycPanel #ycProfileScroll .yc-hero .yc-av { width: 76px; height: 76px; font-size: 27px; flex: none; box-shadow: none; }
+#ycPanel #ycProfileScroll .yc-profile-identity-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
+#ycPanel #ycProfileScroll .yc-hero-name { font-size: 22px; font-weight: 650; color: var(--yc-view-ink); }
 #ycPanel #ycProfileScroll .yc-hero-handle { margin: 0; font-size: 12px; overflow-wrap: anywhere; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-profile-presence { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-profile-presence::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#ycPanel #ycProfileScroll .yc-profile-presence { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--yc-view-muted); }
+#ycPanel #ycProfileScroll .yc-profile-presence::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 #ycPanel #ycProfileScroll .yc-profile-presence.online::before { background: #4ade80; }
-#ycPanel #ycProfileScroll .yc-hero-bio { max-width: none; color: var(--yc-view-ink); font-size: 13px; line-height: 1.55; }
+#ycPanel #ycProfileScroll .yc-hero-bio { max-width: none; color: var(--yc-view-ink); font-size: 13px; line-height: 1.6; }
 #ycPanel #ycProfileScroll .yc-hero-bio.empty { color: var(--yc-view-muted); font-style: normal; }
-#ycPanel #ycProfileScroll .yc-profile-listening { padding-top: 9px; border-top: 1px solid var(--yc-view-edge); min-width: 0; }
-#ycPanel #ycProfileScroll .yc-profile-listening .yc-view-section-title { margin: 0 0 4px; }
+#ycPanel #ycProfileScroll .yc-profile-listening {
+  min-width: 0; padding: 11px 13px; border: 1px solid var(--yc-view-edge);
+  border-radius: 12px; background: var(--yc-view-surface);
+}
+#ycPanel #ycProfileScroll .yc-profile-listening .yc-view-section-title { margin: 0 0 5px; padding: 0; font-size: 11px; }
 #ycPanel #ycProfileScroll .yc-hero-chip {
-  border: 0; border-radius: 0; background: none !important; padding: 0 2px;
+  display: flex; border: 0; border-radius: 0; background: none !important; padding: 0;
   color: var(--yc-view-ink); max-width: 100%; box-sizing: border-box;
 }
+#ycPanel #ycProfileScroll .yc-hero-chip .t { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 #ycPanel #ycProfileScroll .yc-hero-actions { width: auto; max-width: none; align-self: flex-start; margin: 0; }
-#ycPanel #ycProfileScroll .yc-stat-grid { flex: none; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 0; gap: 6px; }
+#ycPanel #ycProfileScroll .yc-stat-grid {
+  flex: none; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 0; gap: 8px;
+}
 #ycPanel #ycProfileScroll .yc-stat-card {
-  border: 1px solid var(--yc-view-edge); border-radius: 10px; padding: 11px;
+  border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius); padding: 14px;
   background: var(--yc-view-surface) !important; box-shadow: none;
 }
 #ycPanel #ycProfileScroll .yc-stat-card .v {
-  font-size: 19px; font-weight: 650; color: var(--yc-view-ink);
-  white-space: normal; overflow-wrap: anywhere;
+  font-size: 21px; font-weight: 650; color: var(--yc-view-ink);
+  white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
 }
-#ycPanel #ycProfileScroll .yc-stat-card.wide .v { font-size: 15px; }
-#ycPanel #ycProfileScroll .yc-stat-card .k { font-size: 11px; color: var(--yc-view-muted); font-weight: 500; letter-spacing: 0; text-transform: none; }
+#ycPanel #ycProfileScroll .yc-stat-card.wide .v { font-size: 17px; }
+#ycPanel #ycProfileScroll .yc-stat-card .k {
+  font-size: 12px; color: var(--yc-view-muted); font-weight: 500; letter-spacing: 0; text-transform: none;
+}
 #ycPanel #ycProfileScroll .yc-profile-track-list {
-  flex: none; padding: 3px 8px; min-width: 0; border: 1px solid var(--yc-view-edge);
-  border-radius: 10px; background: var(--yc-view-surface);
+  flex: none; padding: 2px 12px; min-width: 0;
+  border: 1px solid var(--yc-view-edge); border-radius: var(--yc-view-radius);
+  background: var(--yc-view-surface);
 }
-#ycPanel #ycProfileScroll .yc-trow {
-  min-width: 0; padding: 8px 3px; gap: 9px; border: 0; border-radius: 0; background: transparent !important;
-}
+#ycPanel #ycProfileScroll .yc-trow { min-width: 0; padding: 10px 0; gap: 9px; border: 0; border-radius: 0; background: transparent !important; }
 #ycPanel #ycProfileScroll .yc-trow + .yc-trow { border-top: 1px solid var(--yc-view-edge); }
 #ycPanel #ycProfileScroll .yc-trow .n { font-weight: 500; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-trow-t { font-size: 12.5px; color: var(--yc-view-ink); }
-#ycPanel #ycProfileScroll .yc-trow-a { font-size: 11px; color: var(--yc-view-muted); }
-#ycPanel #ycProfileScroll .yc-trow-p { font-weight: 500; color: var(--yc-view-muted); background: none; padding: 0; }
-#ycPanel #ycProfileScroll .yc-profile-empty { margin: 0; padding: 14px 8px; text-align: left; color: var(--yc-view-muted); }
+#ycPanel #ycProfileScroll .yc-trow-t { font-size: 13px; color: var(--yc-view-ink); }
+#ycPanel #ycProfileScroll .yc-trow-a { font-size: 12px; color: var(--yc-view-muted); }
+#ycPanel #ycProfileScroll .yc-trow-p { font-weight: 500; color: var(--yc-view-muted); background: none; padding: 0; max-width: 42%; overflow-wrap: anywhere; }
+#ycPanel #ycProfileScroll .yc-profile-empty { flex: none; margin: 0; padding: 12px 2px; text-align: start; color: var(--yc-view-muted); }
+
+/* The workspace's inline layout has more specific selectors than the base CSS.
+   Match their specificity without changing room, thread, DM or gate styling. */
+body #ycWorkspace #ycPanel .yc-secondary-view .yc-secondary-head {
+  background: transparent; padding-inline: var(--yc-view-gutter);
+}
+body #ycWorkspace #ycPanel .yc-secondary-view .yc-secondary-head .yc-row-name { font-size: 17px; }
+body #ycWorkspace #ycPanel .yc-secondary-view .yc-scroll { padding: 16px var(--yc-view-gutter) 24px; }
+body #ycWorkspace #ycPanel #ycNewsScroll .yc-msg.system { max-width: 100%; }
+body.performance-mode #ycPanel .yc-secondary-view *,
+body.performance-mode #ycPanel .yc-secondary-view *::after { transition: none; }
+body.performance-mode #ycPanel #ycProfileScroll .yc-eq i { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   #ycPanel #ycProfileScroll .yc-eq i { animation: none; }
-  #ycPanel #ycViewMe .yc-switch, #ycPanel #ycViewMe .yc-switch::after { transition: none; }
+  #ycPanel .yc-secondary-view *, #ycPanel .yc-secondary-view *::after { transition: none; }
 }
-body.performance-mode #ycPanel #ycProfileScroll .yc-eq i { animation: none; }
