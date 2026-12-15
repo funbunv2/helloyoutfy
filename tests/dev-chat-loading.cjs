@@ -46,6 +46,33 @@ async function runChatLoadingTests(source) {
   watches[2].cb(snapshot(older.filter(m=>m.key!=="098")));eq(api.mergeThreadPages().some(m=>m.key==="098"),false,"hard delete in older page removed");
   watches[1].cb(snapshot(initial.filter(m=>m.key!=="101")));eq(api.mergeThreadPages().some(m=>m.key==="101"),false,"hard delete in tail removed");
   state.unsubThread();eq(watches.every(w=>!w.active),true,"all page listeners disposed");
-  return 13;
+  const denied=api.init();
+  const deniedOpen=api.openThreadSynced("tid","peer");
+  watches.at(-1).fail({code:"unavailable"});
+  await deniedOpen;
+  eq(denied.initialized,false,"failed query not initialized");
+  eq(box.inert,false,"failed query cannot restore stale preview");
+  const workerSource=section("async function shrinkImage(file, options)","async function shrinkImageOnMain(");
+  let workers=0;
+  class WorkerMock {
+    constructor(){workers++;}
+    postMessage(){this.onmessage({data:{dataUrl:"data:image/jpeg;base64,YQ=="}});}
+    terminate(){}
+  }
+  const compress=new Function("Worker","OffscreenCanvas","createImageBitmap","RAW_MAX_BYTES","URL","document","setTimeout","clearTimeout","approxBytes","shrinkImageOnMain","console",workerSource+"\nreturn shrinkImage;")(WorkerMock,function(){},function(){},100,function URL(){},{baseURI:"https://example.invalid/"},()=>1,()=>{},()=>1,()=>{throw Error("unexpected fallback")},{debug(){}});
+  eq(await compress({size:10,type:"image/jpeg"},{maxBytes:100}),"data:image/jpeg;base64,YQ==","worker receives valid image");
+  eq(workers,1,"worker capability check executes");
+  const eventFns={};
+  const fakeDb={onValue(q,cb){eventFns.value=cb;return ()=>{};},onChildAdded(q,cb){eventFns.add=cb;return ()=>{};},onChildChanged(q,cb){eventFns.change=cb;return ()=>{};},onChildRemoved(q,cb){eventFns.remove=cb;return ()=>{};}};
+  const observed=[];
+  const observe=new Function("dbfns",section("function threadSnapshotMessages(","function refreshLoadedThread(")+section("function observeThreadRange(","function watchOlderRange(")+"\nreturn observeThreadRange;")(fakeDb);
+  const off=observe("q",m=>observed.push(m),()=>{});
+  const child=m=>({key:m.key,val:()=>m});
+  eventFns.add(child({key:"a",text:"old"}));eq(observed.length,0,"partial child stream not authoritative");
+  eventFns.value(snapshot([{key:"a",text:"old"}]));eq(observed.length,1,"initial barrier publishes once");
+  eventFns.change(child({key:"a",text:"new"}));eq(observed.at(-1)[0].text,"new","incremental edit");
+  eventFns.remove(child({key:"a"}));eq(observed.at(-1).length,0,"incremental delete");
+  off();eventFns.add(child({key:"b"}));eq(observed.at(-1).length,0,"late event ignored after teardown");
+  return 22;
 }
 runChatLoadingTests(fs.readFileSync(path.join(__dirname,'..','app-main-dev.js'),'utf8')).then(n=>console.log(n+' chat loading checks passed')).catch(err=>{console.error(err);process.exitCode=1;});

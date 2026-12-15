@@ -14159,9 +14159,10 @@ function avatarEl(uid, name, size) {
   const src = pfpFor(uid);
   if (src) {
     const img = document.createElement("img");
-    img.src = src;
     img.alt = name || "";
     img.loading = "lazy";
+    img.decoding = "async";
+    img.src = src;
     img.onerror = () => { el.innerHTML = ""; el.textContent = initials(name); };
     el.appendChild(img);
   } else {
@@ -14177,6 +14178,7 @@ function paintAvatarInto(id, uid, name) {
     let img = host.firstElementChild;
     if (img?.tagName !== "IMG") img = document.createElement("img");
     img.alt = name || "";
+    img.decoding = "async";
     img.onerror = () => { if (img.parentElement === host) host.textContent = initials(img.alt); };
     if (img.getAttribute("src") !== src) img.src = src;
     if (img.parentElement !== host) host.replaceChildren(img);
@@ -14258,7 +14260,7 @@ function canvasHasAlpha(ctx, w, h) {
 
 async function shrinkImage(file, options) {
   if (typeof Worker === "function" && typeof OffscreenCanvas === "function" &&
-      typeof createImageBitmap === "function" && file?.size <= RAW_MAX_BYTES && /^image\\//i.test(file.type || "")) {
+      typeof createImageBitmap === "function" && file?.size <= RAW_MAX_BYTES && /^image\//i.test(file.type || "")) {
     try {
       return await new Promise((resolve, reject) => {
         const worker = new Worker(new URL("chat-image-worker-dev.js", document.baseURI));
@@ -14857,6 +14859,7 @@ function listenRoom() {
   const q = query(ref(db, `${ROOT}/room`), limitToLast(ROOM_LIMIT));
   const map = new Map();
   let ready = false;
+  state.roomLoadError = false;
 
   const rebuild = () => {
     lastRoomMsgs = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -14868,7 +14871,7 @@ function listenRoom() {
   const kick = () => { if (ready) schedule("room", rebuild); };
 
   const put = (snap) => {
-    const m = { key: snap.key, ...snap.val() };
+    const m = { ...snap.val(), key: snap.key };
     map.set(snap.key, m);
     maybeNotify(m, "room");
     kick();
@@ -14887,8 +14890,10 @@ function listenRoom() {
       map.set(child.key, m);
     });
     ready = true;
+    state.roomLoadError = false;
     kick();
   }, err => {
+    state.roomLoadError = true;
     console.debug("[chat] room load unavailable", err?.code);
     markLoaded();
     renderMessages($("ycRoomScroll"), [], "Couldn't load the room. Reconnect to retry.");
@@ -14946,6 +14951,7 @@ function listenNews() {
   const q = query(ref(db, `${ROOT}/news`), limitToLast(NEWS_LIMIT));
   const map = new Map();
   let ready = false;
+  state.newsLoadError = false;
 
   const rebuild = () => {
     lastNewsMsgs = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -14955,7 +14961,7 @@ function listenNews() {
   const kick = () => { if (ready) schedule("news", rebuild); };
 
   const put = (snap) => {
-    const m = { key: snap.key, ...snap.val(), system: true, kind: "announce" };
+    const m = { ...snap.val(), key: snap.key, system: true, kind: "announce" };
     map.set(snap.key, m);
     maybeNotify(m, "announce");
     kick();
@@ -14973,8 +14979,10 @@ function listenNews() {
       map.set(child.key, m);
     });
     ready = true;
+    state.newsLoadError = false;
     kick();
   }, err => {
+    state.newsLoadError = true;
     console.debug("[chat] news load unavailable", err?.code);
     
     renderMessages($("ycNewsScroll"), [], "Couldn't load announcements. Reconnect to retry.");
@@ -15711,13 +15719,11 @@ function markNewsRead() {
 }
 function markThreadRead(uid, ts) {
   if (!uid) return;
+  // Opening a thread is not proof that its messages have loaded.
+  if (ts == null && state.openThread?.uid === uid && lastThreadMsgs == null) return;
   const t = allThreads()[uid];
-  // Fall back to the newest message actually loaded, not just the dmIndex
-  // preview — the index can lag, which would hold the receipt back.
-  const onScreen = (state.openThread && state.openThread.uid === uid && lastThreadMsgs && lastThreadMsgs.length)
-    ? (lastThreadMsgs[lastThreadMsgs.length - 1].ts || 0)
-    : 0;
-  const stamp = ts != null ? ts : Math.max(onScreen, (t && t.lastTs) || 0);
+  const onScreen = state.openThread?.uid === uid ? (lastThreadMsgs?.at(-1)?.ts || 0) : null;
+  const stamp = ts != null ? ts : onScreen != null ? onScreen : (t?.lastTs || 0);
   if (bumpRead(readKey(uid), stamp)) publishRead(uid, stamp);
   AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid, false, readStamp(readKey(uid)));
   recountUnread();
@@ -15831,12 +15837,45 @@ async function loadTitleUnreadThread(entry) {
   const live = boundary == null
     ? query(source, orderByKey())
     : query(source, orderByKey(), startAt(boundary));
-  entry.off = onValue(live,snap => {
+  const onError = err => { if (entry.active) console.debug("[chat] unread title listener unavailable",err?.code); };
+  const { onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  if (!onChildAdded || !onChildChanged || !onChildRemoved) {
+    entry.off = onValue(live,snap => {
+      if (!entry.active) return;
+      entry.count = countUnreadSnapshot(snap,entry.owner,entry.read);
+      notifyUnreadSnapshot(snap,entry);
+      paintUnreadTitle();
+    },onError);
+    return;
+  }
+  const bits = new Map();
+  let total = 0, ready = false;
+  const put = child => {
     if (!entry.active) return;
-    entry.count = countUnreadSnapshot(snap,entry.owner,entry.read);
-    notifyUnreadSnapshot(snap,entry);
-    paintUnreadTitle();
-  },err => { if (entry.active) console.debug("[chat] unread title listener unavailable",err?.code); });
+    const m = child.val();
+    const bit = Number(!!m && m.kind !== "deleted" && m.uid !== entry.owner && (Number(m.ts) || 0) > entry.read);
+    total += bit - (bits.get(child.key) || 0);
+    bits.set(child.key,bit);
+    notifyUnreadSnapshot({forEach: fn => fn(child)},entry);
+    if (ready) { entry.count = total; paintUnreadTitle(); }
+  };
+  const remove = child => {
+    if (!entry.active) return;
+    total -= bits.get(child.key) || 0;
+    bits.delete(child.key);
+    if (ready) { entry.count = total; paintUnreadTitle(); }
+  };
+  const offs = [onChildAdded(live,put,onError), onChildChanged(live,put,onError), onChildRemoved(live,remove,onError),
+    onValue(live,snap => {
+      if (!entry.active) return;
+      bits.clear(); total = 0;
+      snap.forEach(put);
+      ready = true;
+      entry.count = total;
+      paintUnreadTitle();
+    },onError,{onlyOnce:true})];
+  entry.off = () => { offs.forEach(off => off()); bits.clear(); };
+  if (!entry.active) entry.off();
 }
 function pumpTitleUnread() {
   if (!sessionStarted || !db || !dbfns) return;
@@ -16070,12 +16109,32 @@ function refreshLoadedThread(tp) {
   else recountUnread();
   cacheThread(tp.tid, lastThreadMsgs);
 }
+function observeThreadRange(q, onRows, onError) {
+  const { onValue, onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  if (!onChildAdded || !onChildChanged || !onChildRemoved) return onValue(q, snap => onRows(threadSnapshotMessages(snap)), onError);
+  let ready = false, stopped = false;
+  const map = new Map();
+  const emit = () => { if (ready && !stopped) onRows([...map.values()]); };
+  const put = child => {
+    if (stopped) return;
+    const m = child.val();
+    if (m && typeof m === "object") map.set(child.key, { ...m, key: child.key });
+    emit();
+  };
+  const remove = child => { if (!stopped) { map.delete(child.key); emit(); } };
+  const offs = [onChildAdded(q,put,onError), onChildChanged(q,put,onError), onChildRemoved(q,remove,onError),
+    onValue(q,snap => {
+      if (stopped) return;
+      map.clear(); snap.forEach(put); ready = true; emit();
+    },onError,{onlyOnce:true})];
+  return () => { stopped = true; offs.forEach(off => off()); map.clear(); };
+}
 function watchOlderRange(tp, range) {
   const { ref, query, orderByKey, startAt, endBefore, onValue } = dbfns;
   const q = query(ref(db, msgsPath(tp.tid)), orderByKey(), startAt(range.first), endBefore(range.before));
-  const off = onValue(q, snap => {
+  const off = observeThreadRange(q, rows => {
     if (threadPage !== tp) return;
-    range.rows = threadSnapshotMessages(snap);
+    range.rows = rows;
     schedule("thread", () => refreshLoadedThread(tp));
   }, err => {
     if (threadPage !== tp) return;
@@ -16176,11 +16235,15 @@ async function openThreadSynced(tid, uid) {
   let fixed = false;
   let initialOff = null;
   let stopInitial = false;
-  const active = () => threadPage === tp && state.openThread?.uid === uid;
+  let failed = false;
+  const active = () => !failed && threadPage === tp && state.openThread?.uid === uid && cacheScope(tid) === scope;
   const fail = err => {
     if (!active()) return;
     console.debug("[chat] thread load unavailable", err?.code);
+    failed = true;
     tp.initialized = false;
+    tp.offs.splice(0).forEach(off => { try { off(); } catch (e) {} });
+    if (String(err?.code || "").toLowerCase().replace(/_/g, "-") === "permission-denied") void cacheDelete(tid);
     lastThreadMsgs = null;
     if (box) {
       box.inert = false;
@@ -16218,15 +16281,15 @@ async function openThreadSynced(tid, uid) {
     // The tail's lower boundary stays fixed for this open conversation. New
     // messages don't evict old rows or make deletions look like pagination.
     fixed = true;
-    const off = onValue(query(source, orderByKey(), startAt(tp.cursor)), live => {
+    const off = observeThreadRange(query(source, orderByKey(), startAt(tp.cursor)), rows => {
       if (!active()) return;
-      commit(threadSnapshotMessages(live));
+      commit(rows);
     }, fail);
-    tp.offs.push(off);
+    if (failed) off(); else tp.offs.push(off);
     if (initialOff) initialOff(); else stopInitial = true;
   }, fail);
-  tp.offs.push(initialOff);
-  if (stopInitial) initialOff();
+  if (failed || stopInitial) initialOff();
+  else tp.offs.push(initialOff);
 
   if (!scope) return;
   const cached = await cacheRead(scope);
@@ -16254,7 +16317,7 @@ function clearThreadCacheTimers() {
 function cacheThread(tid, msgs) {
   const scope = cacheScope(tid);
   if (!scope) return;
-  const rows = (msgs || []).slice(-CACHE_PREVIEW_ROWS);
+  const rows = previewMessages(msgs || []);
   const previous = cacheSnapshots.get(scope);
   // Compare individual records without concatenating media into a giant key.
   if (previous && previous.length === rows.length && rows.every((m, i) => {
@@ -16266,7 +16329,7 @@ function cacheThread(tid, msgs) {
   })) return;
   cacheSnapshots.set(scope, rows);
   // Avoid retaining preview media for every conversation in RAM.
-  while (cacheSnapshots.size > 8) cacheSnapshots.delete(cacheSnapshots.keys().next().value);
+  while (cacheSnapshots.size > 3) cacheSnapshots.delete(cacheSnapshots.keys().next().value);
   clearTimeout(cacheTimers.get(scope)?.timer);
   const job = { timer: null };
   cacheTimers.set(scope, job);
@@ -17244,11 +17307,11 @@ function closeLightbox(e) {
 function keepChatPinnedAfterMedia(box, img) {
   if (!box || !img.isConnected || !box.contains(img)) return;
   // Recheck at callback time, not when the row was originally created.
-  if (box.scrollHeight - box.scrollTop - box.clientHeight <= Math.max(120, img.offsetHeight || 0)) {
+  if (box.scrollHeight - box.scrollTop - box.clientHeight <= 120) {
     const top = box.scrollTop;
     requestAnimationFrame(() => {
       if (img.isConnected && box.contains(img) && Math.abs(box.scrollTop - top) < 2 &&
-          box.scrollHeight - box.scrollTop - box.clientHeight <= Math.max(120, img.offsetHeight || 0)) {
+          box.scrollHeight - box.scrollTop - box.clientHeight <= 120) {
         box.scrollTop = box.scrollHeight;
       }
     });
@@ -17655,8 +17718,8 @@ function syncChatRows(box, want) {
 
 function renderVisibleChat() {
   if (!panelIsOpen() || document.hidden) return;
-  if (state.view === "room" && lastRoomMsgs) renderMessages($("ycRoomScroll"), lastRoomMsgs, "No messages yet. Say something 👀");
-  else if (state.view === "announce" && lastNewsMsgs) renderMessages($("ycNewsScroll"), lastNewsMsgs, "No announcements yet.");
+  if (state.view === "room" && (lastRoomMsgs || state.roomLoadError)) renderMessages($("ycRoomScroll"), lastRoomMsgs || [], state.roomLoadError ? "Couldn't load the room. Reconnect to retry." : "No messages yet. Say something 👀");
+  else if (state.view === "announce" && (lastNewsMsgs || state.newsLoadError)) renderMessages($("ycNewsScroll"), lastNewsMsgs || [], state.newsLoadError ? "Couldn't load announcements. Reconnect to retry." : "No announcements yet.");
   else if (state.view === "thread") {
     refreshThreadHead();
     if (lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
