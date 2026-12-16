@@ -1558,11 +1558,11 @@ function uqEnsureUI() {
 }
 
 // ---- reordering (Spotify-style: row menu, no dragging) ----
-function uqMove(from, to) {
+function uqMove(from, to, animateChange=true) {
   if (from === to || from < 0 || to < 0 || from >= userQueue.length || to >= userQueue.length) return;
   const [t] = userQueue.splice(from, 1);
   userQueue.splice(to, 0, t);
-  uqRender();
+  uqRender(animateChange);
 }
 function uqCloseMenu() { document.getElementById('uqMenu')?.remove(); }
 function uqOpenMenu(e, i) {
@@ -1691,7 +1691,7 @@ function uqDragEnd(commit) {
   document.body.classList.remove('uq-no-select');
   uqSuppressClick = true;
   setTimeout(() => { uqSuppressClick = false; }, 60);
-  if (commit && d.to !== d.from) uqMove(d.from, d.to);
+  if (commit && d.to !== d.from) uqMove(d.from, d.to,false);
   if(visual && motion?.active()){
     const target=d.list.querySelectorAll('.uq-item')[commit?d.to:d.from];
     if(target){const after=target.getBoundingClientRect(),velocity=performance.now()-(d.lastMotionTime||0)<100?d.releaseVelocity||0:0;motion.spring(target,visual.left-after.left,visual.top-after.top,0,velocity)}
@@ -1707,8 +1707,9 @@ document.addEventListener('click', e => {
 
 function uqItemsHTML() {
   if (!userQueue.length) return '<div class="uq-empty">Nothing queued...</div>';
-  return userQueue.map((t, i) => `
-    <div class="uq-item" onclick="uqPlayAt(${i})" oncontextmenu="uqOpenMenu(event,${i})" ondragstart="return false">
+  const occurrences=new Map();
+  return userQueue.map((t, i) => {const uid=String(t.uid||'');const n=occurrences.get(uid)||0;occurrences.set(uid,n+1);return `
+    <div class="uq-item" data-ym-queue-key="${Utils.escapeHtml(uid+':'+n)}" onclick="uqPlayAt(${i})" oncontextmenu="uqOpenMenu(event,${i})" ondragstart="return false">
       <div class="uq-item-grip" title="Drag to reorder">&#8942;&#8942;</div>
       <div class="uq-item-number">${i + 1}</div>
       <div class="uq-item-art">
@@ -1720,7 +1721,7 @@ function uqItemsHTML() {
         <div class="uq-a">${Utils.escapeHtml(t.artist || 'Unknown Artist')}</div>
       </div>
       <button class="uq-item-more" onclick="uqOpenMenu(event,${i})" title="More options" aria-label="More options" aria-haspopup="true">&#8943;</button>
-    </div>`).join('');
+    </div>`}).join('');
 }
 function uqRenderNow() {
   const el = document.getElementById('uqEmbedNow');
@@ -1728,12 +1729,15 @@ function uqRenderNow() {
   const t = (typeof queue !== 'undefined') ? queue[currentTrackIndex] : null;
   el.innerHTML = t ? `Now playing: <b>${Utils.escapeHtml(t.title || 'Unknown Track')}</b> — ${Utils.escapeHtml(t.artist || 'Unknown Artist')}` : '';
 }
-function uqRender() {
+function uqRender(animateChange=true) {
   lyricsManager?.updateLyricPreloads();
   uqEnsureUI();
   uqCloseMenu();
   const html = uqItemsHTML();
-  for (const list of document.querySelectorAll('#uqList, #uqEmbedList, [data-widget="queue"] .uq-embed-list')) list.innerHTML = html;
+  const motion=globalThis.window?.YoutifyExperimentalMotion;
+  for (const list of document.querySelectorAll('#uqList, #uqEmbedList, [data-widget="queue"] .uq-embed-list')) {
+    const before=animateChange===true?motion?.queueCapture(list):null;list.innerHTML=html;if(before)motion.queueSettle(list,before);
+  }
   const badge = document.getElementById('uqBadge');
   if (badge) {
     badge.classList.toggle('show', userQueue.length > 0);
@@ -2434,6 +2438,7 @@ class ThemeManager {
     const tempImg = new Image();
     tempImg.onload = function () {
       if (!albumArtBackground || ThemeManager.usesLayoutTheme()) return;
+      if(globalThis.window?.YoutifyExperimentalMotion?.advancedActive()&&queue[currentTrackIndex]!==track&&queue[currentTrackIndex]?.uid!==track.uid)return;
       const SIZE = 80; // upsized from the old 50px sample so quantization has more data to work with
       const canvas = document.createElement('canvas');
       canvas.width = SIZE; canvas.height = SIZE;
@@ -2590,6 +2595,10 @@ class ThemeManager {
       const playBtn = document.getElementById('playPauseBtn');
       if (playBtn) playBtn.style.boxShadow = `0 4px 20px rgba(${r1},${g1},${b1},0.5)`;
 
+      if(globalThis.window?.YoutifyExperimentalMotion?.advancedActive()){
+        ['blob1','blob2','blob3','blob4','blob5','blob6'].forEach((id,i)=>{const el=document.getElementById(id);if(el){const [r,g,b]=blobColors[i];el.style.background=`rgb(${r},${g},${b})`;el.classList.add('visible')}});
+        return;
+      }
       ['blob1','blob2','blob3','blob4','blob5','blob6'].forEach(id => document.getElementById(id).classList.remove('visible'));
       setTimeout(() => {
         ['blob1','blob2','blob3','blob4','blob5','blob6'].forEach((id, i) => {
@@ -4218,7 +4227,8 @@ function updateGlassHomeHero(track) {
   }
   if (heroArt && heroArt.__youtifyArtwork !== (activeTrack?.albumArt || '')) {
     const artwork = activeTrack?.albumArt || '';
-    heroArt.style.backgroundImage = artwork ? `linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0)), url("${artwork}")` : '';
+    const change=()=>{heroArt.style.backgroundImage = artwork ? `linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0)), url("${artwork}")` : ''};
+    const motion=globalThis.window?.YoutifyExperimentalMotion;if(motion?.advancedActive())motion.backgroundChange(heroArt,change);else change();
     heroArt.__youtifyArtwork = artwork;
   }
   updateFavoriteNowButton();
@@ -5315,7 +5325,7 @@ class AlbumManager {
           const coverHtml = (album.cover && album.cover.trim())
             ? `<img src="${album.cover}" alt="${Utils.escapeHtml(album.title)}" loading="lazy" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">${fallbackAvatar(false)}`
             : fallbackAvatar(true);
-          return `<div class="album-card" onclick='showAlbumDetail(${JSON.stringify(Utils.escapeHtml(album.title)).replace(/'/g,"&apos;")},${JSON.stringify(Utils.escapeHtml(album.artist)).replace(/'/g,"&apos;")})'>${coverHtml}<h4>${Utils.escapeHtml(album.title)}</h4><p>${Utils.escapeHtml(display)} • ${album.tracks.length} songs</p></div>`;
+          return `<div class="album-card" onclick='showAlbumDetail(${JSON.stringify(Utils.escapeHtml(album.title)).replace(/'/g,"&apos;")},${JSON.stringify(Utils.escapeHtml(album.artist)).replace(/'/g,"&apos;")},this)'>${coverHtml}<h4>${Utils.escapeHtml(album.title)}</h4><p>${Utils.escapeHtml(display)} • ${album.tracks.length} songs</p></div>`;
         }).join('')}
       </div>`;
     globalThis.window?.YoutifyExperimentalMotion?.indicator(document.querySelector('.nav-item.active'),document.querySelector('.nav-item[data-view="albums"]'));
@@ -5453,7 +5463,11 @@ class AlbumManager {
 
 // Legacy wrappers
 const showAlbumView    = () => AlbumManager.show();
-const showAlbumDetail  = (...args) => AlbumManager.showDetail(...args);
+const showAlbumDetail = (title,artist,card) => {
+  const motion=globalThis.window?.YoutifyExperimentalMotion,source=card?.querySelector('img');
+  if(motion?.advancedActive()&&source&&!PlayerController.crossfadeSession)motion.morphArtwork(source,()=>AlbumManager.showDetail(title,artist),()=>document.querySelector('.album-hero > img'));
+  else AlbumManager.showDetail(title,artist);
+};
 const filterAlbums     = (...args) => AlbumManager.filter(...args);
 const showAlbumTracks  = (t, a) => {
   const albumTracks = tracks.filter(tr => (tr.album||'Unknown Album') === t && (tr.artist||'Unknown Artist') === a);
@@ -6545,6 +6559,7 @@ class SettingsManager {
   static open() {
     const modal = document.getElementById('settingsModal');
     if (!modal.classList.contains('active')) SettingsManager.opener = document.activeElement;
+    modal.inert=false;
     modal.classList.add('active');
     window.ChristmasTheme?.ensureToggle();
     window.DevSettingsPreferences?.sync();
@@ -6561,7 +6576,7 @@ class SettingsManager {
   }
 
   static close() {
-    document.getElementById('settingsModal').classList.remove('active');
+    const modal=document.getElementById('settingsModal');modal.inert=true;modal.classList.remove('active');
     SettingsManager.opener?.focus({ preventScroll: true });
     SettingsManager.opener = null;
   }
@@ -6705,6 +6720,7 @@ async function searchYouTube() {
   lastYouTubeSearchQuery = query;
   results.setAttribute('aria-busy', 'true');
   results.innerHTML = youtubeSearchLoading;
+  globalThis.window?.YoutifyExperimentalMotion?.searchExpand(document.getElementById('ytSearchInput'),results);
   try {
     const data = await youtubeAPI.search(query, controller.signal);
     if (token !== youtubeSearchToken) return;
@@ -6738,7 +6754,9 @@ async function searchYouTube() {
         visibleResults.innerHTML = lastYouTubeSearchHTML;
         visibleResults.setAttribute('aria-busy', 'false');
       }
-      if (visibleResults && devMotionEnabled()) {
+      const motion=globalThis.window?.YoutifyExperimentalMotion;
+      if(motion?.advancedActive()){motion.stop(visibleResults);motion.searchExpand(document.getElementById('ytSearchInput'),visibleResults)}
+      else if (visibleResults && devMotionEnabled()) {
         Array.from(visibleResults.children).slice(0, 6).forEach((item, i) => {
           if (!item.matches('.result-item') || !item.animate) return;
           item.animate([
@@ -10716,9 +10734,10 @@ function toggleLyrics() {
 (function installExperimentalMotion() {
   const root=document.documentElement, media=window.matchMedia('(prefers-reduced-motion: reduce)');
   const running=new Set(), byElement=new WeakMap(), ghosts=new Set(), visuals=new WeakMap(), imageTasks=new Map(), managedArtwork=new WeakSet();
-  let enabled=false, themeFrame=0, tooltipAbort=null, tip=null, target=null, title='', timer=0, lastTip=-Infinity, crossfadeCleanup=null;
+  let enabled=false, advanced=false, themeFrame=0, tooltipAbort=null, tip=null, target=null, title='', timer=0, lastTip=-Infinity, crossfadeCleanup=null;
   const settle='cubic-bezier(.32,.72,0,1)';
-  function active(){return enabled&&!media.matches&&!document.body?.classList.contains('performance-mode')}
+  function active(){return (enabled||advanced)&&!media.matches&&!document.body?.classList.contains('performance-mode')}
+  function advancedActive(){return advanced&&active()}
   function stop(node){
     const a=node&&byElement.get(node);if(!a)return;
     byElement.delete(node);running.delete(a);a.cancel();node.removeAttribute('data-ym-exp-owner');
@@ -10747,7 +10766,8 @@ function toggleLyrics() {
     for(const done of [...imageTasks.values()])done();
     for(const a of [...running]){const node=a.effect?.target;if(node&&byElement.get(node)===a)stop(node);else a.cancel()}running.clear();
     for(const g of [...ghosts])removeGhost(g);
-    for(const group of movingGroups){group.classList.remove('ym-exp-marker-moving');markerByGroup.delete(group)}movingGroups.clear();
+    for(const group of movingGroups){group.classList.remove('ym-exp-marker-moving','ym-advanced-selection-moving');markerByGroup.delete(group);selectionByGroup.delete(group)}movingGroups.clear();
+    pendingSends.length=0;
     cancelAnimationFrame(themeFrame);root.classList.remove('ym-theme-switching');
   }
   function bindTooltips(){
@@ -10779,7 +10799,11 @@ function toggleLyrics() {
     document.addEventListener('scroll',hideTip,{...opts,capture:true});
     window.addEventListener('resize',hideTip,opts);window.addEventListener('blur',hideTip,opts);
   }
-  function sync(value){enabled=value===true;root.classList.toggle('ym-experimental',enabled);bindTooltips()}
+  function sync(value,extra=false){
+    const next=extra===true;if(advanced!==next)cancel();
+    enabled=value===true;advanced=next;
+    root.classList.toggle('ym-experimental',enabled||advanced);root.classList.toggle('ym-advanced',advanced);bindTooltips();
+  }
   function page(node,direction){animate(node,[{opacity:.4,translate:(direction<0?-14:14)+'px 0'},{opacity:1,translate:'0 0'}],{duration:240})}
   function indexDirection(items,from,to){const a=items.indexOf(from),b=items.indexOf(to);return a>=0&&b>=0&&b<a?-1:1}
   function icon(node){animate(node,[{opacity:.2,scale:'.92',filter:'blur(1px)'},{opacity:1,scale:'1',filter:'none'}],{duration:155})}
@@ -10837,7 +10861,7 @@ function toggleLyrics() {
   }
   // Shared element animations use an inert visual layer. The real destination is
   // updated synchronously, so controls and playback never wait for animation.
-  const markerByGroup=new WeakMap(),movingGroups=new Set();
+  const markerByGroup=new WeakMap(),selectionByGroup=new WeakMap(),movingGroups=new Set(),pendingSends=[];
   let artFlight=null;
   function visibleRect(node){
     if(!node?.isConnected||!node.getClientRects().length)return null;
@@ -10856,13 +10880,13 @@ function toggleLyrics() {
     const prior=artFlight?.ghost, priorRect=prior&&visibleRect(prior);
     const fromRect=priorRect||visibleRect(from);
     const priorImg=prior?.querySelector('img');
-    const src=priorImg?.currentSrc||from?.currentSrc;
+    const src=priorImg?.currentSrc||from?.currentSrc||from?.getAttribute('src');
     const radius=prior?getComputedStyle(prior).borderRadius:fromRect?getComputedStyle(from).borderRadius:'0px';
     finishFlight();
     change();
     const destination=typeof to==='function'?to():to;
     const destRect=visibleRect(destination);
-    if(!fromRect||!destRect||!src||!destination?.currentSrc||src!==destination.currentSrc)return;
+    if(!fromRect||!destRect||!src||!(destination?.currentSrc||destination?.src)||src!==(destination.currentSrc||destination.src))return;
     if(Math.abs(fromRect.left-destRect.left)+Math.abs(fromRect.top-destRect.top)+Math.abs(fromRect.width-destRect.width)<3)return;
     const g=document.createElement('div'),img=document.createElement('img');
     g.className='ym-exp-ghost ym-exp-art-flight';g.inert=true;g.setAttribute('aria-hidden','true');
@@ -10957,6 +10981,22 @@ function toggleLyrics() {
     const a=old&&visibleRect(old)?visibleRect(old):visibleRect(previous),b=visibleRect(next);
     if(!a||!b)return;
     if(old){stop(old);removeGhost(old)}
+    if(advancedActive()&&previous.matches('.nav-item')&&next.matches('.nav-item')){
+      const prior=selectionByGroup.get(group),from=visibleRect(prior)||visibleRect(previous);
+      if(prior){stop(prior);removeGhost(prior)}
+      if(from){
+        const style=getComputedStyle(previous),fill=document.createElement('div');
+        fill.className='ym-advanced-selection';fill.inert=true;fill.setAttribute('aria-hidden','true');
+        const host=group.getBoundingClientRect();
+        Object.assign(fill.style,{left:from.left-host.left+'px',top:from.top-host.top+'px',width:from.width+'px',height:from.height+'px',background:style.backgroundColor,borderColor:style.borderColor,borderRadius:style.borderRadius,transformOrigin:'0 0'});
+        // A retargeted animation reads the old moving rectangle, not the last tab.
+        if(prior){fill.style.background=prior.style.background;fill.style.borderColor=prior.style.borderColor}
+        group.prepend(fill);ghosts.add(fill);selectionByGroup.set(group,fill);group.classList.add('ym-advanced-selection-moving');
+        const a=animate(fill,[{translate:'0 0',scale:'1 1'},{translate:(b.left-from.left)+'px '+(b.top-from.top)+'px',scale:(b.width/from.width)+' '+(b.height/from.height)}],{duration:245});
+        const done=()=>{removeGhost(fill);if(selectionByGroup.get(group)===fill){selectionByGroup.delete(group);group.classList.remove('ym-advanced-selection-moving')}};
+        if(a)a.finished.then(done,done);else done();
+      }
+    }
     const isMarker=old&&a.width<=24&&a.height<=5;
     const x=isMarker?a.left:a.left+a.width/2-8,y=isMarker?a.top:a.bottom-4;
     const dx=b.left+b.width/2-8-x,dy=b.bottom-4-y;
@@ -10980,6 +11020,73 @@ function toggleLyrics() {
       if(Math.abs(x)+Math.abs(y)+Math.abs(before.width-after.width)+Math.abs(before.height-after.height)<2)continue;
       animate(node,[{translate:x+'px '+y+'px',scale:sx+' '+sy,transformOrigin:'0 0'},{translate:'0 0',scale:'1',transformOrigin:'0 0'}],{duration:320});
     }
+  }
+  // Advanced effects share the same animation owner and cancellation path.
+  function advancedLayoutCapture(){
+    if(!advancedActive()||document.body.classList.contains('full-lyrics-open')||PlayerController.crossfadeSession)return [];
+    return captureRects(document.querySelectorAll('#app > .sidebar,#player .player-left,#player .player-center,#player .player-right'));
+  }
+  function advancedLayoutSettle(positions){
+    if(!advancedActive())return;
+    settleRects(positions||[]);
+  }
+  function queueCapture(list){
+    if(!advancedActive()||!visibleRect(list))return null;
+    const positions=new Map();
+    for(const node of [...list.querySelectorAll('.uq-item')].slice(0,24)){
+      const rect=visibleRect(node);if(rect)positions.set(node.dataset.ymQueueKey,{rect,node});
+    }
+    return positions;
+  }
+  function queueSettle(list,before){
+    if(!advancedActive()||!before)return;
+    const nodes=[...list.querySelectorAll('.uq-item')].slice(0,24);
+    for(const node of nodes){
+      const old=before.get(node.dataset.ymQueueKey),after=visibleRect(node);before.delete(node.dataset.ymQueueKey);
+      if(!after)continue;
+      if(old){const x=old.rect.left-after.left,y=old.rect.top-after.top;if(Math.abs(x)+Math.abs(y)>1)animate(node,[{translate:x+'px '+y+'px'},{translate:'0 0'}],{duration:250})}
+      else animate(node,[{opacity:0,translate:'0 -6px'},{opacity:1,translate:'0 0'}],{duration:200});
+    }
+    for(const {rect,node} of before.values()){
+      if(node.isConnected)continue;
+      const ghost=document.createElement('div');ghost.className='ym-exp-ghost ym-advanced-queue-exit';ghost.inert=true;ghost.setAttribute('aria-hidden','true');
+      Object.assign(ghost.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});
+      // Reuse only the row's visual text, not its handlers, IDs or controls.
+      ghost.textContent=node.querySelector('.uq-t')?.textContent||'';
+      document.body.append(ghost);ghosts.add(ghost);
+      const a=animate(ghost,[{opacity:.75,translate:'0 0'},{opacity:0,translate:'0 -8px'}],{duration:170});
+      if(a)a.finished.then(()=>removeGhost(ghost),()=>removeGhost(ghost));else removeGhost(ghost);
+    }
+  }
+  function rememberSend(rect,payload,scope){
+    if(!advancedActive()||!rect)return;
+    const now=Date.now();
+    for(let i=pendingSends.length-1;i>=0;i--)if(now-pendingSends[i].at>3500)pendingSends.splice(i,1);
+    const item={rect,uid:payload.uid,ts:payload.ts,text:payload.text,scope,at:now};
+    pendingSends.push(item);if(pendingSends.length>12)pendingSends.shift();return item;
+  }
+  function forgetSend(item){const i=pendingSends.indexOf(item);if(i>=0)pendingSends.splice(i,1)}
+  function takeSend(payload,scope){
+    if(!advancedActive())return;
+    const item=pendingSends.find(p=>p.scope===scope&&p.uid===payload.uid&&p.ts===payload.ts&&p.text===payload.text);
+    if(item){forgetSend(item);if(Date.now()-item.at<3500)return item.rect}
+  }
+  function sentMessage(row,from){
+    if(!advancedActive()||!from)return false;
+    const bubble=row.querySelector('.yc-msg-bubble')||row,to=visibleRect(bubble);if(!to)return false;
+    const x=from.right-to.right,y=from.top-to.top;
+    animate(bubble,[{opacity:.4,translate:x+'px '+y+'px',scale:'.97',transformOrigin:'right bottom'},{opacity:1,translate:'0 0',scale:'1',transformOrigin:'right bottom'}],{duration:300});
+    return true;
+  }
+  function backgroundChange(node,change){
+    if(!advancedActive()||PlayerController.crossfadeSession||!visibleRect(node)){change();return}
+    const ghost=snapshot(node,'background');change();
+    if(ghost){const a=animate(ghost,[{opacity:1},{opacity:0}],{duration:420,easing:'ease-in-out'});if(a)a.finished.then(()=>removeGhost(ghost),()=>removeGhost(ghost));else removeGhost(ghost)}
+  }
+  function searchExpand(input,results){
+    if(!advancedActive()||!visibleRect(input)||!visibleRect(results))return;
+    const a=input.getBoundingClientRect(),b=results.getBoundingClientRect();
+    animate(results,[{opacity:.15,clipPath:'inset(0 0 90% 0 round 14px)',translate:'0 '+Math.max(-20,Math.min(0,a.bottom-b.top))+'px'},{opacity:1,clipPath:'inset(0 round 0px)',translate:'0 0'}],{duration:260});
   }
   function reactionRects(row){
     if(!active()||!visibleRect(row))return null;
@@ -11047,14 +11154,15 @@ function toggleLyrics() {
   }
   media.addEventListener?.('change',bindTooltips);
   if(document.body)new MutationObserver(bindTooltips).observe(document.body,{attributes:true,attributeFilter:['class']});
-  window.YoutifyExperimentalMotion={sync,active,animate,stop,page,indexDirection,icon,success,theme,text,replaceIcon,artwork,clearArtwork,ownsArtwork,origin,spring,springFrames,rubber,takeOffset,reply,exit,morphArtwork,indicator,captureRects,settleRects,reactionRects,reactionChange,message,searchPanel,finishFlight,crossfadeVisuals};
+  window.YoutifyExperimentalMotion={sync,active,animate,stop,page,indexDirection,icon,success,theme,text,replaceIcon,artwork,clearArtwork,ownsArtwork,origin,spring,springFrames,rubber,takeOffset,reply,exit,morphArtwork,indicator,captureRects,settleRects,reactionRects,reactionChange,message,searchPanel,finishFlight,crossfadeVisuals,advancedActive,advancedLayoutCapture,advancedLayoutSettle,queueCapture,queueSettle,rememberSend,forgetSend,takeSend,sentMessage,backgroundChange,searchExpand};
 })();
 
 (function () {
   const options = {
     restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
     hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false },
-    experimentalMotion: { key: 'youtify_dev_experimental_motion_v2', id: 'experimentalMotionBtn', defaultOn: false }
+    experimentalMotion: { key: 'youtify_dev_experimental_motion_v2', id: 'experimentalMotionBtn', defaultOn: false },
+    advancedMotion: { key: 'youtify_dev_advanced_motion_v1', id: 'advancedMotionBtn', defaultOn: false }
   };
   const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
     try { const saved = localStorage.getItem(option.key); return [name, saved === null ? option.defaultOn !== false : saved === 'on']; }
@@ -11065,7 +11173,8 @@ function toggleLyrics() {
   let source = 'auto';
   try { const saved = localStorage.getItem(sourceKey); if (sources.has(saved)) source = saved; } catch {}
   function sync() {
-    window.YoutifyExperimentalMotion?.sync(values.experimentalMotion);
+    window.YoutifyExperimentalMotion?.sync(values.experimentalMotion,values.advancedMotion);
+    const modal=document.getElementById('settingsModal');if(modal)modal.inert=!modal.classList.contains('active');
     const select = document.getElementById('preferredLyricsSource');
     if (select) select.value = source;
     for (const [name, option] of Object.entries(options)) {
@@ -18013,8 +18122,9 @@ function renderMessages(box, msgs, emptyText, force) {
       const oldReactions=motionOn&&entry&&entry.reactionSig!==reactionSig&&effects.length<6?motion.reactionRects(entry.el):null;
       const fresh=motionOn&&!entry&&!isSystem&&tailIndex>=0&&idx>tailIndex&&idx>=msgs.length-3;
       const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, replyDeleted, quiet: first || !!entry });
+      const sendFrom=mine&&!isSystem&&!first&&stick&&!force&&!entry?motion?.takeSend(m,isThreadBox&&state.openThread?threadId(state.uid,state.openThread.uid):'room'):null;
       entry = { el, sig, avatar, name, media, reactionSig:reactionSig??JSON.stringify(m.reactions||{}) };
-      if(oldReactions||fresh)effects.push({el,oldReactions,fresh,mine});
+      if(oldReactions||fresh||sendFrom)effects.push({el,oldReactions,fresh,mine,sendFrom});
       cache.set(key, entry);
     }
     want.push(entry.el); keep.add(key);
@@ -18029,9 +18139,9 @@ function renderMessages(box, msgs, emptyText, force) {
   if ((changed || force) && stick) scrollToBottom(box);
   else if (changed) box.scrollTop = keepScroll;
   // Apply effects after final DOM ordering/scroll anchoring. No delays to insertion.
-  effects.forEach(({el,oldReactions,fresh,mine},i)=>{
+  effects.forEach(({el,oldReactions,fresh,mine,sendFrom},i)=>{
     if(oldReactions)motion.reactionChange(el,oldReactions);
-    if(fresh)motion.message(el,mine,Math.min(i*30,60));
+    if(!motion.sentMessage(el,sendFrom)&&fresh)motion.message(el,mine,Math.min(i*30,60));
   });
 }
 
@@ -19913,6 +20023,8 @@ async function send(override) {
 
   if (isCard && compose.mode === "edit") { say("Finish or cancel your edit first."); return; }
 
+  const motion=globalThis.window?.YoutifyExperimentalMotion;
+  const sendRect=!isCard&&compose.mode!=='edit'&&motion?.advancedActive()?inp.getBoundingClientRect():null;
   if (!isCard) {
     inp.value = "";
     autoGrow();
@@ -19930,6 +20042,7 @@ async function send(override) {
   if (outgoing.replyTo) payload.replyTo = outgoing.replyTo;
   const thread = state.view === "thread" && state.openThread ? { ...state.openThread } : null;
   const originalDraft = inp.value;
+  const sendMotion=motion?.rememberSend(sendRect,payload,thread?threadId(payload.uid,thread.uid):'room');
   let delivered = false;
 
   try {
@@ -19957,6 +20070,7 @@ async function send(override) {
     }
   } catch (err) {
     console.error("[chat] send failed", err);
+    if(!delivered)motion?.forgetSend(sendMotion);
     if (delivered) {
       say("Message sent, but thread preview couldn't update.");
       return;
@@ -21113,6 +21227,7 @@ function refreshVisible() {
 }
 
 function open(navigate) {
+  const motion=globalThis.window?.YoutifyExperimentalMotion,positions=motion?.advancedLayoutCapture();
   $("ycWorkspace").hidden = false;
   $("ycPanel").inert = false;
   $("ycPanel").classList.add("open");
@@ -21135,8 +21250,10 @@ function open(navigate) {
   } else {
     $("ycWorkspace").focus({ preventScroll: true });
   }
+  motion?.advancedLayoutSettle(positions);
 }
 function close(restoreFocus = false) {
+  const motion=globalThis.window?.YoutifyExperimentalMotion,positions=motion?.advancedLayoutCapture();
   $("ycWorkspace").hidden = true;
   $("ycPanel").inert = true;
   $("ycPanel").classList.remove("open");
@@ -21152,6 +21269,7 @@ function close(restoreFocus = false) {
     const control = wideChat.matches ? $("ycNavButton") : $("layoutMobileToolsToggle");
     control?.focus({ preventScroll: true });
   }
+  motion?.advancedLayoutSettle(positions);
 }
 function toggle() { $("ycPanel").classList.contains("open") ? close() : open(); }
 
