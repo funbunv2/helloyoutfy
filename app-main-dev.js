@@ -10879,7 +10879,7 @@ function toggleLyrics() {
     const {ghost,destination}=artFlight;artFlight=null;
     stop(ghost);removeGhost(ghost);if(destination)stop(destination);
   }
-  function morphArtwork(from,change,to){
+  function morphArtwork(from,change,to,{duration=340,easing=settle}={}){
     if(!active()){change();return}
     // If the user reverses direction, reuse the currently moving cover's position.
     const prior=artFlight?.ghost, priorRect=prior&&visibleRect(prior);
@@ -10902,10 +10902,10 @@ function toggleLyrics() {
     // An artwork load callback must never interrupt the shared-element flight.
     imageTasks.get(destination)?.();removeGhost(visuals.get(destination));
     const flight={ghost:g,source:from,destination};artFlight=flight;
-    animate(destination,[{opacity:0},{opacity:0,offset:.75},{opacity:1}],{duration:340});
+    animate(destination,[{opacity:0},{opacity:0,offset:.75},{opacity:1}],{duration,easing});
     const a=animate(g,[{transform:'translate(0,0) scale(1,1)',opacity:1},
       {transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',opacity:1,offset:.85},
-      {transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',opacity:0}],{duration:340});
+      {transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',opacity:0}],{duration,easing});
     const done=()=>{removeGhost(g);if(artFlight===flight)artFlight=null};
     if(a)a.finished.then(done,done);else done();
   }
@@ -13138,7 +13138,7 @@ const BigLyricsMorph = (() => {
         const mini=$('miniImg'),player=$('playerImg');
         return $('miniPlayer')?.classList.contains('show')&&mini?.getClientRects().length ? mini : player;
       };
-      motion.morphArtwork(opening?small():$('fullLyricsArt'),()=>changeNormally(opening),()=>opening?$('fullLyricsArt'):small());
+      motion.morphArtwork(opening?small():$('fullLyricsArt'),()=>changeNormally(opening),()=>opening?$('fullLyricsArt'):small(),{duration:720,easing:'cubic-bezier(.4,0,.2,1)'});
       return;
     }
     if (!supported() || (opening && !miniLyricsVisible())) {
