@@ -4216,7 +4216,12 @@ function updateGlassHomeHero(track) {
 function setPlayerText(node, value, animate = false) {
   if (!node || node.textContent === value) return;
   const motion = globalThis.window?.YoutifyExperimentalMotion;
-  if (animate && motion?.active() && !PlayerController.crossfadeSession) { node.devTextAnimation?.cancel(); motion.text(node,value); return; }
+  if (motion?.active()) {
+    node.devTextAnimation?.cancel();
+    if (animate && !PlayerController.crossfadeSession) motion.text(node,value);
+    else {motion.stop(node);node.textContent=value}
+    return;
+  }
   node.textContent = value;
   if (!animate || !devMotionEnabled() || !node.animate) return;
   node.devTextAnimation?.cancel();
@@ -4235,7 +4240,7 @@ function setPlayerArtwork(node, value) {
 
 document.getElementById('playerImg')?.addEventListener('load', ({ currentTarget: cover }) => {
   const motion=globalThis.window?.YoutifyExperimentalMotion;
-  if (!cover.naturalWidth || !cover.animate || !devMotionEnabled() || (motion?.active() && motion.ownsArtwork(cover))) return;
+  if (!cover.naturalWidth || !cover.animate || !devMotionEnabled() || motion?.active()) return;
   cover.devCoverAnimation?.cancel();
   cover.devCoverAnimation = cover.animate([
     { opacity: .42, scale: '.95' },
@@ -4323,7 +4328,7 @@ function initMiniPlayer() {
     const next=this.scrollTop>100&&currentTrackIndex!==-1?true:this.scrollTop<50?false:show;
     if(next===show)return;
     const change=()=>miniPlayer.classList.toggle('show',next);
-    if(motion?.active()&&!PlayerController.crossfadeSession)motion.morphArtwork(document.getElementById(next?'playerImg':'miniImg'),change,()=>document.getElementById(next?'miniImg':'playerImg'));
+    if(motion?.active()&&!PlayerController.crossfadeSession&&!document.body.classList.contains('full-lyrics-open'))motion.morphArtwork(document.getElementById(next?'playerImg':'miniImg'),change,()=>document.getElementById(next?'miniImg':'playerImg'));
     else change();
   });
 }
@@ -6560,7 +6565,7 @@ class SettingsManager {
       document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
     });
     modal.querySelector('.settings-content').scrollTop = 0;
-    if (motion?.active()) motion.page(document.getElementById(tab.getAttribute('aria-controls')), direction);
+    if (motion?.active()) {motion.stop(document.getElementById(previous?.getAttribute('aria-controls')));motion.page(document.getElementById(tab.getAttribute('aria-controls')), direction)}
   }
 
   static handleKeydown(event, modal) {
@@ -7044,6 +7049,7 @@ class ViewManager {
     });
     globalThis.window?.YoutifyExperimentalMotion?.indicator(document.querySelector('.nav-item.active'),[...document.querySelectorAll('.nav-item')].find(i=>i.dataset.view===place));
     document.querySelectorAll('.nav-item').forEach(i => i.classList.toggle('active', i.dataset.view === place));
+    globalThis.window?.YoutifyExperimentalMotion?.searchPanel(document.getElementById('searchContainer'),false);
     document.getElementById('searchContainer').style.display = "none";
     if (place === 'stats') renderStatsView();
     if (place === 'album') AlbumManager.show();
@@ -10699,13 +10705,18 @@ function toggleLyrics() {
   let enabled=false, themeFrame=0, tooltipAbort=null, tip=null, target=null, title='', timer=0, lastTip=-Infinity;
   const settle='cubic-bezier(.32,.72,0,1)';
   function active(){return enabled&&!media.matches&&!document.body?.classList.contains('performance-mode')}
-  function stop(node){byElement.get(node)?.cancel()}
+  function stop(node){
+    const a=node&&byElement.get(node);if(!a)return;
+    byElement.delete(node);running.delete(a);a.cancel();node.removeAttribute('data-ym-exp-owner');
+  }
   function animate(node,frames,options={}){
     if(!active()||!node?.animate||!node.isConnected)return;
     stop(node);
-    const a=node.animate(frames,{duration:200,easing:settle,...options});
+    // Claim this exact element before starting; CSS must not transition the same properties.
+    node.setAttribute('data-ym-exp-owner','');
+    let a;try{a=node.animate(frames,{duration:200,easing:settle,...options})}catch(error){node.removeAttribute('data-ym-exp-owner');throw error}
     byElement.set(node,a);running.add(a);
-    const done=()=>{running.delete(a);if(byElement.get(node)===a)byElement.delete(node)};
+    const done=()=>{running.delete(a);if(byElement.get(node)===a){byElement.delete(node);node.removeAttribute('data-ym-exp-owner')}};
     a.finished.then(done,done);return a;
   }
   function removeGhost(g){if(g){ghosts.delete(g);g.remove()}}
@@ -10719,8 +10730,9 @@ function toggleLyrics() {
     hideTip();lastTip=-Infinity;
     finishFlight();
     for(const done of [...imageTasks.values()])done();
-    for(const a of running)a.cancel();running.clear();
+    for(const a of [...running]){const node=a.effect?.target;if(node&&byElement.get(node)===a)stop(node);else a.cancel()}running.clear();
     for(const g of [...ghosts])removeGhost(g);
+    for(const group of movingGroups){group.classList.remove('ym-exp-marker-moving');markerByGroup.delete(group)}movingGroups.clear();
     cancelAnimationFrame(themeFrame);root.classList.remove('ym-theme-switching');
   }
   function bindTooltips(){
@@ -10756,7 +10768,7 @@ function toggleLyrics() {
   function page(node,direction){animate(node,[{opacity:.4,translate:(direction<0?-14:14)+'px 0'},{opacity:1,translate:'0 0'}],{duration:240})}
   function indexDirection(items,from,to){const a=items.indexOf(from),b=items.indexOf(to);return a>=0&&b>=0&&b<a?-1:1}
   function icon(node){animate(node,[{opacity:.2,scale:'.92',filter:'blur(1px)'},{opacity:1,scale:'1',filter:'none'}],{duration:155})}
-  function success(node){animate(node,[{scale:'1'},{scale:'1.055',offset:.42},{scale:'1'}],{duration:220})}
+  function success(node){if(byElement.has(node))return;animate(node,[{scale:'1'},{scale:'1.055',offset:.42},{scale:'1'}],{duration:220})}
   // Snapshot only small, known player visuals; never duplicate chat messages or interactive controls.
   function snapshot(node,kind){
     if(!active()||!node?.isConnected||!node.getClientRects().length)return;
@@ -10788,7 +10800,7 @@ function toggleLyrics() {
   function replaceIcon(button,markup){
     const g=snapshot(button.querySelector('svg'),'icon');button.innerHTML=markup;fadeGhost(g,'icon');icon(button.querySelector('svg'));
   }
-  function clearArtwork(node){if(!node)return;imageTasks.get(node)?.();managedArtwork.delete(node);removeGhost(visuals.get(node))}
+  function clearArtwork(node){if(!node)return;if(artFlight&&(artFlight.source===node||artFlight.destination===node))finishFlight();stop(node);imageTasks.get(node)?.();managedArtwork.delete(node);removeGhost(visuals.get(node))}
   function ownsArtwork(node){return managedArtwork.has(node)}
   function artwork(node,value){
     clearArtwork(node);managedArtwork.add(node);
@@ -10807,7 +10819,7 @@ function toggleLyrics() {
   }
   // Shared element animations use an inert visual layer. The real destination is
   // updated synchronously, so controls and playback never wait for animation.
-  const markerByGroup=new WeakMap();
+  const markerByGroup=new WeakMap(),movingGroups=new Set();
   let artFlight=null;
   function visibleRect(node){
     if(!node?.isConnected||!node.getClientRects().length)return null;
@@ -10840,7 +10852,9 @@ function toggleLyrics() {
     img.alt='';img.src=src;Object.assign(img.style,{width:'100%',height:'100%',objectFit:getComputedStyle(destination).objectFit||'cover'});
     g.append(img);document.body.append(g);ghosts.add(g);
     const x=destRect.left-fromRect.left,y=destRect.top-fromRect.top,sx=destRect.width/fromRect.width,sy=destRect.height/fromRect.height;
-    const flight={ghost:g,destination};artFlight=flight;
+    // An artwork load callback must never interrupt the shared-element flight.
+    imageTasks.get(destination)?.();removeGhost(visuals.get(destination));
+    const flight={ghost:g,source:from,destination};artFlight=flight;
     animate(destination,[{opacity:0},{opacity:0,offset:.75},{opacity:1}],{duration:340});
     const a=animate(g,[{transform:'translate(0,0) scale(1,1)',opacity:1},
       {transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',opacity:1,offset:.85},
@@ -10859,9 +10873,9 @@ function toggleLyrics() {
     const dx=b.left+b.width/2-8-x,dy=b.bottom-4-y;
     const marker=document.createElement('div');marker.className='ym-exp-nav-marker';marker.inert=true;marker.setAttribute('aria-hidden','true');
     Object.assign(marker.style,{left:x+'px',top:y+'px'});document.body.append(marker);ghosts.add(marker);markerByGroup.set(group,marker);
-    group.classList.add('ym-exp-marker-moving');
+    group.classList.add('ym-exp-marker-moving');movingGroups.add(group);
     const a1=animate(marker,[{translate:'0 0'},{translate:dx+'px '+dy+'px'}],{duration:245});
-    const done=()=>{removeGhost(marker);if(markerByGroup.get(group)===marker){markerByGroup.delete(group);group.classList.remove('ym-exp-marker-moving')}};
+    const done=()=>{removeGhost(marker);if(markerByGroup.get(group)===marker){markerByGroup.delete(group);movingGroups.delete(group);group.classList.remove('ym-exp-marker-moving')}};
     if(a1)a1.finished.then(done,done);else done();
   }
   function captureRects(nodes){
@@ -10896,7 +10910,7 @@ function toggleLyrics() {
   function message(node,mine,delay=0){
     if(!active()||!visibleRect(node))return;
     const bubble=node.querySelector('.yc-msg-bubble')||node;
-    animate(bubble,[{opacity:.25,translate:(mine?6:-6)+'px 4px',scale:'.98'},{opacity:1,translate:'0 0',scale:'1'}],{duration:200,delay});
+    animate(bubble,[{opacity:.25,translate:(mine?6:-6)+'px 4px',scale:'.98'},{opacity:1,translate:'0 0',scale:'1'}],{duration:200,delay,fill:'backwards'});
   }
   function searchPanel(node,open){
     if(!active()||!node)return;
@@ -12215,7 +12229,9 @@ const FullLyricsPlayer = (() => {
     if (!opened || !node?.animate || reducedMotion?.matches ||
         document.body.classList.contains('performance-mode') || PlayerController.crossfadeSession) return;
     motionAnimations.get(node)?.cancel();
-    const animation = node.animate(frames, { duration, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    const motion=globalThis.window?.YoutifyExperimentalMotion;
+    const animation=motion?.active()?motion.animate(node,frames,{duration}):node.animate(frames,{duration,easing:'cubic-bezier(.22, 1, .36, 1)'});
+    if(!animation)return;
     motionAnimations.set(node, animation);
     const cleanup = () => {
       if (motionAnimations.get(node) === animation) motionAnimations.delete(node);
@@ -12577,7 +12593,7 @@ const FullLyricsPlayer = (() => {
     const cover = $('fullLyricsArt');
     if (artwork && cover?.getAttribute('src') !== artwork) {
       const motion=globalThis.window?.YoutifyExperimentalMotion;
-      if(motion?.active()&&!PlayerController.crossfadeSession){cover.onload=null;motion.artwork(cover,artwork)}
+      if(motion?.active()&&!PlayerController.crossfadeSession){motionAnimations.get(cover)?.cancel();cover.onload=null;motion.artwork(cover,artwork)}
       else {motion?.clearArtwork(cover);cover.onload=()=>animateMotion(cover,[{opacity:0},{opacity:1}]);cover.setAttribute('src',artwork)}
     }
     if (!artwork && cover?.hasAttribute('src')) {globalThis.window?.YoutifyExperimentalMotion?.clearArtwork(cover);cover.removeAttribute('src')}
@@ -12588,8 +12604,10 @@ const FullLyricsPlayer = (() => {
       const node = $(id);
       if (node && node.textContent !== text) {
         const motion=globalThis.window?.YoutifyExperimentalMotion;
-        if(motion?.active()&&!PlayerController.crossfadeSession)motion.text(node,text);
-        else {node.textContent=text;animateMotion(node,revealFrames)}
+        if(motion?.active()){
+          motionAnimations.get(node)?.cancel();
+          if(!PlayerController.crossfadeSession)motion.text(node,text);else{motion.stop(node);node.textContent=text}
+        }else {node.textContent=text;animateMotion(node,revealFrames)}
       }
     }
     if ($('fullLyricsQueuePanel')?.hidden === false) renderQueue();
@@ -18639,12 +18657,11 @@ function showView(v) {
     thread: "ycViewThread", people: "ycViewPeople", me: "ycViewMe",
     profile: "ycViewProfile", group: "ycViewGroup", newgroup: "ycViewNewGroup"
   };
+  const motion = globalThis.window?.YoutifyExperimentalMotion;
   Object.entries(map).forEach(([k, id]) => {
     const el = $(id);
-    if (el) el.style.display = k === v ? "flex" : "none";
+    if (el) {if(k!==v)motion?.stop(el);el.style.display = k === v ? "flex" : "none";}
   });
-
-  const motion = globalThis.window?.YoutifyExperimentalMotion;
   if (v !== previousView && motion?.active()) {
     const order = ["gate", "room", "dms", "announce", "people", "me", "profile", "thread", "group", "newgroup"];
     motion.page($(map[v]), motion.indexDirection(order, previousView, v));
@@ -21863,7 +21880,8 @@ class WinterSnakeGame {
 // Dev motion: measure only on an actual tab change, never while typing or playing.
 function prepareDevTabMotion(previous, next) {
   if (!next || previous === next) return;
-  globalThis.window?.YoutifyExperimentalMotion?.indicator(previous,next);
+  const motion=globalThis.window?.YoutifyExperimentalMotion;
+  if(motion?.active()){motion.indicator(previous,next);return}
   if (document.body.classList.contains('performance-mode') ||
       !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
   let x = 0, y = 0;
