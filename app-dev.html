@@ -3516,6 +3516,17 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
     transform: none;
     transition: opacity .24s ease, transform .32s cubic-bezier(.22, 1, .36, 1), visibility 0s;
   }
+  /* Match the slower shared-artwork flight without moving its destination. */
+  @media (prefers-reduced-motion: no-preference) {
+    html.ym-experimental body:not(.performance-mode) #fullLyricsPlayer {
+      transform: none;
+      transition: opacity 520ms cubic-bezier(.4, 0, .2, 1), visibility 0s 520ms;
+    }
+    html.ym-experimental body:not(.performance-mode) #fullLyricsPlayer.open {
+      transform: none;
+      transition: opacity 520ms cubic-bezier(.4, 0, .2, 1), visibility 0s;
+    }
+  }
   #fullLyricsPlayer .full-lyrics-topbar {
     position: absolute;
     inset: 0 auto auto calc(100% + calc(12 * var(--full-lyrics-unit)));
