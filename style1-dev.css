@@ -9280,3 +9280,23 @@ html:not(.ym-experimental) .ym-exp-nav-marker,body.performance-mode .ym-exp-nav-
 }
 html:not(.ym-advanced) .ym-advanced-selection,body.performance-mode .ym-advanced-selection {display:none!important}
 @media (prefers-reduced-motion:reduce){.ym-advanced-selection{display:none!important}}
+
+/* Advanced motion: reversible notification center and tactile slider releases. */
+@media (prefers-reduced-motion:no-preference) {
+  html.ym-advanced body:not(.performance-mode) #ynStack .yn-card,
+  html.ym-advanced body:not(.performance-mode) #ynCenter {animation:none!important}
+  html.ym-advanced body:not(.performance-mode) #ynCenter {
+    display:flex!important;opacity:1;visibility:visible;scale:1;
+    transition:opacity 250ms var(--ym-settle),scale 320ms var(--ym-settle),visibility 0s;
+  }
+  html.ym-advanced body:not(.performance-mode) #ynCenter[hidden] {
+    display:flex!important;opacity:0;visibility:hidden;pointer-events:none;scale:.88;
+    transition:opacity 190ms ease,scale 240ms var(--ym-settle),visibility 0s 240ms;
+  }
+  @keyframes ym-thumb-release {0%{scale:1.18}48%{scale:.91}76%{scale:1.035}100%{scale:1}}
+  html.ym-advanced body:not(.performance-mode) #player :is(#progressBar,.volume-slider).ym-slider-release::after,
+  html.ym-advanced body:not(.performance-mode) #fullLyricsProgress.ym-slider-release #fullLyricsProgressFill::after {
+    animation:ym-thumb-release 320ms cubic-bezier(.22,1,.36,1);
+    transition:none;
+  }
+}
