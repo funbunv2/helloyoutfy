@@ -1,6 +1,20 @@
 /* ===================== changelog.js ===================== */
-var version = "2.1";
+var version = "2.2";
 const CHANGELOG_DATA = {
+  "Release 2.2": [
+    `Redid the chat again (<(including the People, News, You and profile pages)>)`,
+    `You can react to announcements now`,
+    `Redid the message actions, replies, emoji picker and song/theme sharing to match the apps theme`,
+    `Fixed a bug where your next message could reply to the same person if you were lagging`,
+    `Redid how chat loads messages and pictures (<(it should be less laggy now)>)`,
+    `Redid the notifications, they actually tell you what message you got and take you to it`,
+    `The unread number in the title counts messages now instead of conversations`,
+    `Added a bunch of little animations around the app`,
+    `Redid the admin panel and dev console`,
+    `Fixed some of the lag when typing in chat and switching songs`,
+    `Made lyrics and background vocals follow the audio clock (<(no more cutting off background vocals early)>)`,
+    `Added lyric credits to the mini lyrics`
+  ],
   "Release 2.1": [
     "You can change your layout now, its in settings",
     `Redid the mini lyrics and the lyrics popout (<(they both use am-lyrics now)>)`,
@@ -8,7 +22,7 @@ const CHANGELOG_DATA = {
     `Fixed some of the lag with the big lyrics being in the mini lyrics (<(hopefully its a bit better now)>)`,
     `Added a Library thing in settings so you can reset the folder you picked and pick a different one (<(you guys are welcome.)>)`,
     `Got rid of AAB and Sidebar at Bottom in settings (<(they didnt do anything...)>)`,
-    `You can pick what lyrics provider you want to use now`,
+    `You can pick what lyrics provider you want to use now (<(i suggest "Spicey Lyrics")>)`,
     `Added Hybrid Lyrics (<(its in settings)>) so it can use the syllables from one provider and the background vocals from another`,
     `Made the background use the part of the album cover you can actually see (<(cause youtube likes to add weird borders on their covers)>)`,
     `Theres going to be more.`
@@ -8617,95 +8631,6 @@ class UnifiedLyricsManager {
         if (!lines.length) { this.parsedLines = []; return; }
         this.parsedLines = lines.map((text, index) => ({ text, index, unsynced: true }));
     }
-    parseLocalLyrics(content) {
-        const text = String(content || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-        const offset = Number(text.match(/^\[offset:([+-]?\d+)\]\s*$/im)?.[1] || 0);
-        const timed = [];
-        for (const row of text.split('\n')) {
-            const stamps = [...row.matchAll(/\[(\d+):([0-5]?\d(?:\.\d{1,3})?)\]/g)];
-            if (!stamps.length) continue;
-            const words = row.replace(/\[\d+:[0-5]?\d(?:\.\d{1,3})?\]/g, '')
-                .replace(/<\d+:[0-5]?\d(?:\.\d{1,3})?>/g, '').trim();
-            // Empty timed rows mark an instrumental gap rather than extending the preceding verse.
-            for (const stamp of stamps) timed.push({ text: words || '♪', startMs: Math.max(0, Math.round((Number(stamp[1]) * 60 + Number(stamp[2])) * 1000) - offset) });
-        }
-        if (timed.length > 5000) throw new Error('This file has too many lyric lines (maximum 5000).');
-        if (timed.length) {
-            timed.sort((a, b) => a.startMs - b.startMs);
-            return { source: 'imported-lrc', lines: timed.map((line, index) => ({ ...line, index, durMs: Math.max(1, (timed[index + 1]?.startMs ?? line.startMs + 3000) - line.startMs) })) };
-        }
-        const lines = text.split('\n').map(row => row.trim()).filter(row => row && !/^\[(?:ar|ti|al|by|offset|length):.*\]$/i.test(row));
-        if (!lines.length) throw new Error('The lyrics file is empty.');
-        if (lines.length > 5000) throw new Error('This file has too many lyric lines (maximum 5000).');
-        return { source: 'imported-text', lines: lines.map((text, index) => ({ text, index, unsynced: true })) };
-    }
-    chooseLyricsFile() {
-        const track = queue[currentTrackIndex];
-        if (!track) { toast('Play a song before importing its lyrics'); return; }
-        const picker = document.createElement('input');
-        picker.type = 'file';
-        picker.accept = '.ttml,.xml,.lrc,.txt,application/ttml+xml';
-        picker.onchange = () => {
-            if (picker.files[0]) void this.importLyricsFile(picker.files[0], track);
-        };
-        picker.click();
-    }
-
-    async parseLocalTTML(content) {
-        const xml = new DOMParser().parseFromString(content, 'application/xml');
-        if (xml.documentElement.localName !== 'tt' || xml.getElementsByTagName('parsererror').length) {
-            throw new Error('Choose a valid TTML lyrics file.');
-        }
-        const paragraphs = xml.getElementsByTagNameNS('*', 'p');
-        if (paragraphs.length > 5000) throw new Error('This file has too many lyric lines (maximum 5000).');
-        // The renderer reads TTML elements by tag name. Accept prefixed TTML too.
-        const namespace = xml.documentElement.namespaceURI;
-        for (const node of Array.from(xml.getElementsByTagNameNS(namespace, '*'))) {
-            if (!node.prefix) continue;
-            const element = xml.createElementNS(namespace, node.localName);
-            for (const attr of node.attributes) element.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
-            if (node === xml.documentElement) element.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns', namespace);
-            while (node.firstChild) element.appendChild(node.firstChild);
-            node.replaceWith(element);
-        }
-        await loadAmLyrics();
-        const renderer = customElements.get('am-lyrics');
-        const parsed = renderer.parseTTML(new XMLSerializer().serializeToString(xml));
-        const raw = parsed?.lines?.filter(line => line.text.some(word => word.text?.trim())) || [];
-        if (!raw.length) throw new Error('No lyric lines found in this TTML file.');
-        const unsynced = raw.every(line => !line.timestamp && !line.endtime);
-        const amData = { version: 1, source: 'Local TTML', songwriters: parsed.songwriters || '', unsynced, lines: raw };
-        const lines = this.amLinesToParsed(raw);
-        if (unsynced) lines.forEach(line => { line.unsynced = true; });
-        return { source: 'imported-ttml', lines, amData };
-    }
-
-    async importLyricsFile(file, track = queue[currentTrackIndex]) {
-        if (!track) { toast('Play a song before importing its lyrics'); return; }
-        if (!file || file.size > 1024 * 1024) { toast('Choose a lyrics file smaller than 1 MB'); return; }
-        const request = this.lyricsImportRequest = (this.lyricsImportRequest || 0) + 1;
-        try {
-            const content = await file.text();
-            const isTTML = /\.(?:ttml|xml)$/i.test(file.name || '') || /^\s*(?:<\?xml\b|<(?:[\w-]+:)?tt[\s>])/i.test(content);
-            const imported = isTTML ? await this.parseLocalTTML(content) : this.parseLocalLyrics(content);
-            if (request !== this.lyricsImportRequest) return;
-            if (!this.isCurrentLyricsTrack(track)) { toast('The song changed. Import again for the current song.'); return; }
-            this.cancelLyricsFetch();
-            const generation = this.trackLoadGeneration;
-            const key = this.getLyricsTrackId(track);
-            this.lyricPreloads?.get(key)?.controller.abort();
-            this.lyricPreloads?.delete(key);
-            const data = { lyrics: imported.lines, parsedLines: imported.lines, source: imported.source, amData: imported.amData };
-            data.amData = this.toAmDisplayData(data);
-            await this.rememberLyrics(track, data);
-            if (generation !== this.trackLoadGeneration || !this.isCurrentLyricsTrack(track)) return;
-            this.isOpen = true;
-            this.loadCachedLyrics(data);
-            await this.renderCachedLyrics(data, track, generation);
-            if (generation === this.trackLoadGeneration && this.isCurrentLyricsTrack(track)) toast('Lyrics imported for ' + (track.title || 'this song'));
-        } catch (error) { if (request === this.lyricsImportRequest) toast('Could not import lyrics: ' + error.message); }
-    }
-
     async cacheAndRender(lyrics, source, track) {
         const generation = this.trackLoadGeneration;
         if (source === 'spotify' || source === 'musix') lyrics = lyrics.filter(line => Number.isFinite(line.startMs) && line.startMs >= 0).slice().sort((a, b) => a.startMs - b.startMs);

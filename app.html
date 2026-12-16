@@ -882,23 +882,23 @@ body.big-lyrics-layout #settingsModal .settings-dialog {
 }
 #settingsModal .settings-card .setting-toggle-row:first-child { padding-top: 0; }
 #settingsModal .settings-card .setting-toggle-row:last-child { padding-bottom: 0; }
-#settingsModal .setting-toggle-label { color: var(--layout-ink); }
-#settingsModal .setting-toggle-label small {
+:is(#settingsModal, #ycViewMe) .setting-toggle-label { color: var(--layout-ink); }
+:is(#settingsModal, #ycViewMe) .setting-toggle-label small {
   display: block;
   margin-top: 3px;
   color: var(--layout-muted);
   font-size: .79rem;
 }
-#settingsModal .toggle-slider {
+:is(#settingsModal, #ycViewMe) .toggle-slider {
   border-color: var(--layout-edge);
   background: var(--layout-hover);
 }
-#settingsModal .toggle-slider[aria-checked="true"] {
-  background: var(--layout-control);
-  border-color: var(--layout-control);
+:is(#settingsModal, #ycViewMe) .toggle-slider[aria-checked="true"] {
+  background: var(--layout-control, var(--accent));
+  border-color: var(--layout-control, var(--accent));
 }
-#settingsModal .toggle-slider[aria-checked="true"] .slider-thumb {
-  background: var(--layout-control-ink);
+:is(#settingsModal, #ycViewMe) .toggle-slider[aria-checked="true"] .slider-thumb {
+  background: var(--layout-control-ink, var(--accent-ink, #0a0a0f));
 }
 #settingsModal :is(button, input, summary, a):focus-visible {
   outline: 2px solid var(--settings-accent);
@@ -991,9 +991,9 @@ body.big-lyrics-layout #settingsModal .settings-dialog {
   #settingsModal #themeGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 body.big-lyrics-layout #app > .yc-workspace[hidden],
-body.big-lyrics-layout.yc-chat-open:not(.yc-classic-chat) #app > #mainContent { display: none !important; }
-body.big-lyrics-layout.yc-chat-open:not(.yc-classic-chat) #app { margin-right: 0; }
-body.big-lyrics-layout.yc-chat-open:not(.yc-classic-chat) #sidebar .nav-item.active {
+body.big-lyrics-layout.yc-chat-open #app > #mainContent { display: none !important; }
+body.big-lyrics-layout.yc-chat-open #app { margin-right: 0; }
+body.big-lyrics-layout.yc-chat-open #sidebar .nav-item.active {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
@@ -1010,13 +1010,6 @@ body.big-lyrics-layout #app > .yc-workspace {
   min-width: 0;
   min-height: 0;
 }
-#ycWorkspace .yc-close {
-  color: var(--layout-open-ink, var(--layout-ink));
-  background: var(--layout-open-hover, var(--layout-hover));
-  border-color: var(--layout-edge);
-  font: inherit;
-}
-#ycWorkspace .yc-close:hover { background: var(--layout-active); }
 body.big-lyrics-layout #ycWorkspace #ycPanel {
   position: relative;
   inset: auto;
@@ -1063,7 +1056,6 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
 }
 #ycWorkspace #ycPanel .yc-head h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 #ycWorkspace #ycPanel .yc-me-btn { grid-area: 1 / 2; }
-#ycWorkspace #ycPanel .yc-classic-close { display: none; }
 #ycWorkspace #ycPanel .yc-tabs {
   grid-area: 2 / 1 / 3 / -1;
   display: grid;
@@ -1101,6 +1093,7 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
   #ycWorkspace #ycPanel .yc-rail .yc-dm-search { flex: none; }
 }
 #ycWorkspace #ycPanel .yc-rail #ycDmList { padding: 2px 0; gap: 5px; }
+#ycPanel #ycDmList > .yc-row { flex-shrink: 0; }
 #ycWorkspace #ycPanel #ycDmList button.yc-row {
   width: 100%;
   text-align: start;
@@ -1169,31 +1162,26 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
 #ycWorkspace #ycPanel .yc-composer .yc-attach { width: 30px; }
 #ycWorkspace #ycPanel .yc-send { width: 36px; height: 36px; margin-bottom: 2px; }
 #ycWorkspace #ycPanel .yc-status { padding: 5px 10px; }
-#ycWorkspace #ycPanel :is(.yc-loading, .yc-emoji-pop, .yc-share-pop, .yc-mention-pop, .yc-react-picker) {
+#ycWorkspace #ycPanel :is(.yc-loading, .yc-share-pop, .yc-mention-pop:not(.yc-shortcode-pop), .yc-react-picker) {
   background: var(--layout-solid);
   border-color: var(--layout-edge);
 }
-#ycWorkspace #ycPanel :is(.yc-emoji-pop, .yc-share-pop, .yc-mention-pop) {
+#ycWorkspace #ycPanel :is(.yc-share-pop, .yc-mention-pop:not(.yc-shortcode-pop)) {
   max-width: 400px;
   right: auto;
   width: calc(100% - 24px);
 }
-#ycWorkspace #ycPanel .yc-emoji-pop.open {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100% - 84px);
-}
-#ycWorkspace #ycPanel :is(.yc-emoji-head, .yc-emoji-cats, .yc-emoji-foot) { flex: none; }
-#ycWorkspace #ycPanel .yc-emoji-scroll { min-height: 0; }
 #ycWorkspace #ycPanel .yc-share-pop { max-height: min(300px, calc(100% - 84px)); }
 #ycWorkspace #ycPanel .yc-mention-pop { max-height: min(190px, calc(100% - 84px)); }
+#app :is(#ycEmojiSearch, #ycEmojiLayer):focus-visible { outline: none; }
+#ycPanel #ycInput:focus-visible { outline: none; }
 #ycWorkspace #ycPanel .yc-gate { padding-block: 16px; }
 #ycWorkspace #ycPanel #ycViewGate { overflow-y: auto; }
 #ycWorkspace #ycPanel [hidden] { display: none !important; }
 #ycWorkspace button:focus-visible { outline: 2px solid var(--layout-focus); outline-offset: -2px; }
 
 @media (max-width: 860px) {
-  body.big-lyrics-layout.yc-chat-open:not(.yc-classic-chat) #lyricsPanel { display: none !important; }
+  body.big-lyrics-layout.yc-chat-open #lyricsPanel { display: none !important; }
   body.big-lyrics-layout #app > .yc-workspace {
     height: max(210px, var(--yc-workspace-height, calc(100dvh - 275px - env(safe-area-inset-bottom))));
     gap: 0;
@@ -1214,36 +1202,495 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
   #ycWorkspace #ycPanel .yc-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 1; }
   #ycWorkspace #ycPanel .yc-tab { min-height: 30px; }
   #ycWorkspace #ycPanel .yc-scroll { padding: 8px 9px; }
+  #ycWorkspace #ycPanel .yc-emoji-pop {
+    bottom: min(var(--yc-emoji-bottom), 31%);
+    max-height: calc(100% - min(var(--yc-emoji-bottom), 31%) + 40px);
+  }
 }
-/* The classic sidebar reuses the same live chat and its original chrome. */
-#app > #ycPanel :is(.yc-rail, .yc-conversation) { display: contents; }
-#app > #ycPanel :is(.yc-head h2, .yc-dm-search, .yc-room-heading) { display: none; }
-#app > #ycPanel .yc-row-time { color: var(--text-muted); font-size: 11px; flex-shrink: 0; }
-#app > #ycPanel #ycDmList button.yc-row { text-align: start; }
-#app > #ycPanel #ycDmList .yc-row-sub { display: block; }
-body.yc-classic-chat.yc-chat-open #settingsModal { z-index: 1201; }
-body.big-lyrics-layout.yc-classic-chat:not(.performance-mode) #ycPanel {
-  background: var(--layout-chat-surface, var(--layout-surface)) !important;
+
+/* Experimental chat borrows the settings navigation and player controls. */
+.yc-exp-filters,
+.yc-exp-latest,
+.yc-exp-dm-title,
+.yc-exp-tab-icon {
+  display: none;
 }
-body.big-lyrics-layout.yc-classic-chat #ycPanel :is(.yc-head, .yc-composer, .yc-body, .yc-tabs, .yc-composer-inner) {
+
+body.yc-experimental-chat #ycWorkspace #ycPanel {
+  --yc-pane-gutter: clamp(12px, 2vw, 24px);
+  overflow: hidden;
+  background: var(--layout-chat-surface, var(--bg-primary));
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail {
+  gap: 0;
+  padding: 12px 10px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head {
+  gap: 8px 4px;
+  padding: 0;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head h2 {
+  grid-area: 1 / 1;
+  padding-inline-start: 4px;
+  font-size: 1rem;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-me-btn { grid-area: 1 / 2; }
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs {
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab {
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: .82rem;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab.active {
+  border-color: var(--layout-edge);
+  background: var(--layout-active);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-tab-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab :is(.yc-badge, .yc-count) {
+  position: static;
+  margin-inline-start: auto;
+}
+
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search {
+  margin: 0 0 6px;
+  padding: 8px 9px;
+  border-radius: var(--radius-md);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding-bottom: 5px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-exp-filters button, .yc-exp-latest) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--layout-muted);
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-exp-filters button, .yc-exp-latest):hover {
+  background: var(--layout-hover);
+  color: var(--layout-ink);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters button[aria-pressed="true"] {
+  border-color: var(--layout-edge);
+  background: var(--layout-active);
+  color: var(--layout-ink);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList {
+  gap: 2px;
+  padding: 2px 0;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycDmList, #ycPeopleList) .yc-row {
+  min-height: 48px;
+  padding: 6px 7px;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycDmList, #ycPeopleList) .yc-row:hover {
+  background: var(--layout-hover);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row[aria-current="true"] {
+  background: var(--layout-active);
   border-color: var(--layout-edge);
 }
-body.big-lyrics-layout.yc-classic-chat #ycPanel :is(.yc-tabs, .yc-composer-inner) {
-  background: var(--layout-chat-detail, #ffffff0d);
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycDmList, #ycPeopleList) .yc-av {
+  width: 32px;
+  height: 32px;
+  box-shadow: none;
 }
-body.big-lyrics-layout.yc-classic-chat #ycPanel .yc-composer-inner:focus-within { border-color: var(--accent); }
-body.big-lyrics-layout.yc-classic-chat #ycPanel .yc-tab.active { color: var(--layout-ink); background: var(--layout-hover); }
-body.big-lyrics-layout.yc-classic-chat #ycPanel :is(.yc-msg-bubble, .yc-row) { border-color: var(--layout-stroke); }
-body.big-lyrics-layout.yc-classic-chat #ycPanel .yc-msg:not(.mine, .system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only) {
-  background: var(--layout-chat-detail, #ffffff0e);
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycDmList, #ycPeopleList) .yc-row-sub {
+  color: var(--layout-muted);
+  font-size: .72rem;
 }
-@media (min-width: 901px) and (max-width: 1240px) {
-  body.big-lyrics-layout.yc-classic-chat.yc-chat-open #app { margin-right: 0; }
+
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head, .yc-news-intro) {
+  min-height: 56px;
+  padding: 8px var(--yc-pane-gutter);
+  gap: 10px;
+  background: transparent;
 }
-@media (max-width: 460px) {
-  #app > #ycPanel .yc-head { gap: 6px; }
-  #app > #ycPanel .yc-tab { padding-inline: 5px; gap: 3px; }
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head .yc-row-name, .yc-news-intro b) {
+  font-size: 1.15rem;
+  line-height: 1.2;
+  font-weight: 600;
 }
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-news-intro {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 2px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-news-intro > span {
+  flex-basis: 100%;
+  order: 1;
+  margin: 0;
+  color: var(--layout-muted);
+  opacity: 1;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest {
+  margin-inline-start: auto;
+  border-color: var(--layout-edge);
+  background: var(--layout-inset-surface);
+  color: var(--layout-ink);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest svg {
+  width: 15px;
+  height: 15px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest span {
+  margin: 0;
+  opacity: 1;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(#ycThreadScroll, #ycRoomScroll, #ycNewsScroll) {
+  padding: 10px var(--yc-pane-gutter) 12px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-day {
+  font-size: .72rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg .yc-msg-meta {
+  color: var(--layout-muted);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: var(--layout-chat-detail, var(--bg-secondary));
+  color: var(--layout-ink);
+  border-color: var(--layout-stroke);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--layout-chat-detail, var(--bg-secondary)));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--layout-stroke));
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine .yc-msg-bubble .yc-mention { color: inherit; }
+
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-compose-chip {
+  margin-inline: var(--yc-pane-gutter);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer {
+  margin-inline: var(--yc-pane-gutter);
+  padding: 4px 5px;
+  gap: 4px;
+  border: 1px solid var(--layout-edge);
+  border-radius: var(--radius-lg);
+  background: var(--layout-inset-surface);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer:focus-within {
+  border-color: var(--layout-focus);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer-inner {
+  display: grid;
+  grid-template-columns: repeat(3, 34px) minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel #ycInput {
+  grid-area: 1 / 1 / 2 / -1;
+  min-height: 34px;
+  padding: 6px 7px;
+  color: var(--layout-ink);
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-composer .yc-attach {
+  grid-row: 2;
+  width: 34px;
+  height: 32px;
+  border-radius: 10px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-send {
+  width: 34px;
+  height: 32px;
+  margin: 0;
+  border-radius: 10px;
+  box-shadow: none;
+}
+/* Edit and reply share a themed composer surface; normal messages retain their layout. */
+#ycComposeDock { display: contents; }
+#ycComposeDock :is(.yc-edit-glyph, .yc-reply-glyph, .yc-edit-cancel, .yc-edit-save, .yc-reply-send) { display: none; }
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) {
+  display: block;
+  flex: none;
+  min-width: 0;
+  margin: 3px var(--yc-pane-gutter, 12px) 4px;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: var(--radius-lg, 16px);
+  background: var(--layout-inset-surface, var(--bg-secondary));
+  color: var(--layout-ink, var(--text-primary));
+}
+body.performance-mode #ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) {
+  background: var(--bg-secondary);
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]):focus-within {
+  border-color: color-mix(in srgb, var(--layout-focus, var(--accent)) 42%, var(--layout-edge, var(--border)));
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposeChip {
+  gap: 8px;
+  margin: 0;
+  padding: 6px 8px 5px 12px;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+}
+#ycPanel #ycComposeDock[data-mode="edit"] .yc-edit-glyph,
+#ycPanel #ycComposeDock[data-mode="reply"] .yc-reply-glyph {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--layout-muted, var(--text-secondary));
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycChipLabel {
+  font-size: 12px;
+  color: var(--layout-ink, var(--text-primary));
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) :is(.bar, .yc-cancel-glyph, .yc-send-glyph) {
+  display: none;
+}
+#ycPanel #ycComposeDock[data-mode="edit"] :is(.txt, #ycPictureBtn, #ycShareBtn) { display: none; }
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) .yc-edit-cancel,
+#ycPanel #ycComposeDock[data-mode="edit"] .yc-edit-save,
+#ycPanel #ycComposeDock[data-mode="reply"] .yc-reply-send { display: inline; }
+#ycPanel #ycComposeDock[data-mode="reply"] #ycComposeChip {
+  align-items: flex-start;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--layout-stroke, var(--border));
+}
+#ycPanel #ycComposeDock[data-mode="reply"] .yc-reply-glyph { margin-top: 3px; }
+#ycPanel #ycComposeDock[data-mode="reply"] #ycChipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ycPanel #ycComposeDock[data-mode="reply"] #ycChipText {
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--layout-muted, var(--text-secondary));
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposeChip .x {
+  min-height: 27px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--layout-muted, var(--text-secondary));
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposeChip .x:is(:hover, :focus-visible) {
+  background: var(--layout-hover, var(--bg-hover));
+  color: var(--layout-ink, var(--text-primary));
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposer {
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  align-items: center;
+  margin: 0;
+  padding: 0 7px 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposer .yc-composer-inner { display: contents; }
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycInput {
+  order: -1;
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 5px;
+  color: inherit;
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycComposer .yc-attach {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycSendBtn {
+  width: auto;
+  height: 30px;
+  margin: 0 0 0 auto;
+  padding-inline: 14px;
+  border-radius: 999px;
+  background: var(--layout-control, var(--accent)) !important;
+  color: var(--layout-control-ink, var(--accent-ink, #0a0a0f));
+  box-shadow: none;
+  font-size: 12px;
+  transform: none;
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) #ycSendBtn:not(:disabled):hover {
+  background: var(--layout-control-hover, var(--accent)) !important;
+}
+#ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode="reply"]) button:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent)) !important;
+  outline-offset: -2px;
+}
+
+#ycPanel #ycComposeDock[data-mode="reply"] #ycInput { padding-top: 8px; }
+#ycPanel #ycComposeDock[data-mode="reply"] #ycComposer { gap: 3px 4px; }
+
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status {
+  padding: 4px var(--yc-pane-gutter) 7px;
+  border: 0;
+  background: transparent;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-share-pop, .yc-mention-pop) {
+  bottom: 102px;
+}
+body.yc-experimental-chat #ycWorkspace .yc-emoji-pop {
+  --yc-emoji-edge: var(--yc-pane-gutter);
+  --yc-emoji-bottom: 102px;
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-share-pop {
+  max-height: min(300px, calc(100% - 112px));
+}
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-mention-pop {
+  max-height: min(190px, calc(100% - 112px));
+}
+
+@media (min-width: 861px) {
+  body.big-lyrics-layout.yc-experimental-chat #ycWorkspace #ycPanel {
+    grid-template-columns: clamp(146px, 33%, 218px) minmax(0, 1fr);
+    container: chat-panel / size;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail #ycViewDms {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--layout-stroke);
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-dm-title {
+    display: block;
+    margin: 0 4px 8px;
+    color: var(--layout-ink);
+    font-size: .82rem;
+    font-weight: 600;
+  }
+}
+/* A resized desktop chat may be much shorter than the viewport. */
+@container chat-panel (max-height: 360px) {
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail { padding-block: 8px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head { row-gap: 4px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab {
+    justify-content: center;
+    min-height: 32px;
+    padding-inline: 2px;
+    font-size: .75rem;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-tab-icon { display: none; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab :is(.yc-badge, .yc-count) {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 0;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail #ycViewDms {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-dm-title { display: none; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search {
+    margin-bottom: 4px;
+    padding-block: 5px;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters { padding-bottom: 3px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters button {
+    min-height: 26px;
+    padding-block: 2px;
+  }
+}
+@container chat-panel (max-height: 240px) {
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail :is(.yc-head, #ycViewDms, #ycDmList) {
+    flex: none;
+    overflow: visible;
+  }
+}
+@media (max-width: 860px) {
+  body.yc-experimental-chat #ycWorkspace #ycPanel { --yc-pane-gutter: 10px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail { padding: 5px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-head { display: grid; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tabs { grid-area: 1 / 1; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab {
+    justify-content: center;
+    min-height: 38px;
+    padding: 4px 2px;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-tab :is(.yc-badge, .yc-count) {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 0;
+  }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-filters { margin-inline: var(--yc-pane-gutter); }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-dm-search { margin: 8px var(--yc-pane-gutter) 6px; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList { padding-inline: var(--yc-pane-gutter); }
+  body.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-thread-head, .yc-news-intro) { min-height: 44px; }
+}
+@media (max-width: 540px) {
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-tab-icon { display: none; }
+  body.yc-experimental-chat #ycWorkspace #ycPanel .yc-exp-latest span { display: none; }
+}
+
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel,
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-rail {
+  background: var(--bg-secondary, var(--bg-primary)) !important;
+  backdrop-filter: none !important;
+  box-shadow: none;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel :is(.yc-tabs, .yc-composer-inner),
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row {
+  background: transparent !important;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel #ycDmList .yc-row:is(:hover, [aria-current="true"]) {
+  background: var(--layout-hover) !important;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: var(--bg-secondary) !important;
+  box-shadow: none;
+}
+body.performance-mode.yc-experimental-chat #ycWorkspace #ycPanel .yc-msg.mine:not(.system, .pinged) .yc-msg-bubble:not(.jumbo, .img, .embed-only, .yc-sharecard) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg-primary)) !important;
+  color: var(--layout-ink) !important;
+}
+
 body.big-lyrics-layout #player .player-embed-header { gap: 8px; flex-wrap: wrap; }
 body.big-lyrics-layout #player .player-embed-label { color: var(--layout-ink); }
 body.big-lyrics-layout #player .player-embed-lyrics-content .lyrics-line {
@@ -2026,14 +2473,14 @@ body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] :is(#si
 }
 body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage {
   position: relative; flex: 1 1 auto; width: 100%; min-height: 0 !important; height: 100% !important;
-  transform-style: preserve-3d;
+  transform-style: flat;
 }
 body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-embed-face {
   position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow: auto;
-  backface-visibility: hidden; -webkit-backface-visibility: hidden; padding: clamp(8px, 1vw, 16px);
+  backface-visibility: visible; -webkit-backface-visibility: visible; padding: clamp(8px, 1vw, 16px);
 }
-body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-embed-eq { transform: rotateY(180deg); }
-body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage.flipped { transform: rotateY(180deg); }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-embed-eq { transform: none; }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage.flipped { transform: none; }
 body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedLyricsContent { flex: 1 1 0; min-height: 0; }
 body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbed[data-dev-removed],
 body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player #playerImg[data-dev-removed] { display: none !important; }
@@ -2114,6 +2561,16 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
   font: inherit; font-size: clamp(15px, 4cqi, 21px); line-height: 1.1; font-weight: 720; letter-spacing: -.035em;
 }
 .mini-lyrics-title svg { width: 18px; height: 18px; color: var(--mini-accent); }
+.mini-lyrics-credit {
+  flex: 1 1 0; min-width: 0; text-align: center; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; color: var(--mini-muted);
+  font-size: 12px; line-height: 1.3;
+}
+@container mini-lyrics (max-width: 520px) {
+  .mini-lyrics-header:has(.mini-lyrics-credit:not([hidden])) { flex-wrap: wrap; }
+  .mini-lyrics-credit { flex-basis: 100%; order: 1; }
+  .mini-lyrics-actions { max-width: calc(100% - 80px); }
+}
 .mini-lyrics-actions {
   display: flex; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: none;
   padding: 2px; border: 1px solid var(--layout-edge, var(--border)); border-radius: 999px;
@@ -2167,9 +2624,8 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-dev-focus] .lyrics-line:not(.active) { opacity: .45; filter: none; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric { opacity: 0 !important; transition: opacity .24s ease; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric:is(:hover,:focus-visible) { opacity: 1 !important; }
-/* A flat, contained stage avoids rasterizing the entire large scrolling
-   surface through a permanent preserve-3d context. The card retains its
-   backdrop, native lyrics and visual styles. Only EQ transitions need 3D. */
+/* Keep the large lyrics surface flat and contained. The card retains its
+   backdrop, native lyrics and visual styles. All faces now use flat transitions. */
 #player #playerEmbedStage[data-dev-flat-lyrics] {
   transform-style: flat !important; transform: none !important;
 }
@@ -2255,7 +2711,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       </div>
       <div class="brand-text">
         <div class="brand-title">Youtifiy</div>
-        <div class="brand-sub" id="brandversion">2.1</div>
+        <div class="brand-sub" id="brandversion">1.4.5</div>
       </div>
     </div>
 
@@ -2347,6 +2803,11 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <line x1="12" y1="19" x2="20" y2="19"></line>
     </svg>
   </div>
+      <button id="ycAdmBtn" class="nav-item-click" type="button" data-admin-launcher aria-haspopup="dialog" aria-controls="ycAdm" aria-label="Admin" title="Admin" hidden>
+        <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v5c0 5 4 8.5 8 10 4-1.5 8-5 8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span>
+        <span class="btn-text">Admin</span>
+        <span class="yc-nav-pip"></span>
+      </button>
       <input type="file" id="fileInput" accept="audio/*" multiple="">
       <input type="file" id="folderInput" webkitdirectory="" directory="" multiple="">
       </div>
@@ -2360,6 +2821,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       <button type="button" data-open-sidecar aria-haspopup="dialog" aria-controls="sidecarDialog">Sidecar</button>
       <button type="button" onclick="this.parentElement.hidePopover(); showChangelogModal(true)">Changelog</button>
       <button type="button" onclick="this.parentElement.hidePopover(); DevConsole.toggle()">Developer console</button>
+      <button type="button" data-admin-launcher aria-haspopup="dialog" aria-controls="ycAdm" hidden>Admin <span class="yc-nav-pip"></span></button>
     </div>
     <div class="nav-item-click" data-view="none" onclick="openSettings()" style="margin-top:auto;">
       <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2513,15 +2975,14 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       <div class="yc-head">
         <h2>Conversations</h2>
         <nav class="yc-tabs" aria-label="Chat sections">
-          <button class="yc-tab" data-tab="announce" onclick="YoutifyChat.tab('announce')">News <span class="yc-badge" id="ycNewsBadge"></span></button>
-          <button class="yc-tab" data-tab="room" onclick="YoutifyChat.tab('room')">Room <span class="yc-badge" id="ycRoomBadge"></span></button>
-          <button class="yc-tab" data-tab="dms" onclick="YoutifyChat.tab('dms')">DMs <span class="yc-badge" id="ycDmBadge"></span></button>
-          <button class="yc-tab" data-tab="people" onclick="YoutifyChat.tab('people')">People <span class="yc-count" id="ycOnlineCount"></span></button>
+          <button class="yc-tab" data-tab="announce" onclick="YoutifyChat.tab('announce')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 16-5v12L3 14v-3Zm4 4 2 5h3l-2-4"/></svg>News <span class="yc-badge" id="ycNewsBadge"></span></button>
+          <button class="yc-tab" data-tab="room" onclick="YoutifyChat.tab('room')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v12h-9l-5 4v-4H4z"/><path d="M8 11h8"/></svg>Room <span class="yc-badge" id="ycRoomBadge"></span></button>
+          <button class="yc-tab" data-tab="dms" onclick="YoutifyChat.tab('dms')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v12h-9l-5 4v-4H4z"/><path d="m8 9 4 3 4-3"/></svg>DMs <span class="yc-badge" id="ycDmBadge"></span></button>
+          <button class="yc-tab" data-tab="people" onclick="YoutifyChat.tab('people')"><svg class="yc-exp-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1m1-14a3 3 0 0 1 0 6m2 3a4 4 0 0 1 3 4v1"/></svg>People <span class="yc-count" id="ycOnlineCount"></span></button>
         </nav>
-        <button class="yc-me-btn" id="ycMeBtn" onclick="YoutifyChat.tab('me')" title="Your profile" style="display:none">
+        <button class="yc-me-btn" id="ycMeBtn" onclick="YoutifyChat.tab('me')" title="You" aria-label="You" style="display:none">
           <span class="yc-av sm" id="ycMeAv">?</span>
         </button>
-        <button type="button" class="yc-close yc-classic-close" onclick="YoutifyChat.close(true)" aria-label="Close chat" title="Close chat">×</button>
       </div>
     </div>
     <div class="yc-conversation" id="ycConversation">
@@ -2570,93 +3031,135 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
 
         <!-- your profile -->
         <div class="yc-view" id="ycViewMe" style="display:none">
-          <div class="yc-thread-head">
-            <button class="yc-back" onclick="YoutifyChat.tab('room')" title="Back">←</button>
-            <div class="yc-row-main">
-              <div class="yc-row-name">Your profile</div>
-              <div class="yc-row-sub" id="ycMeSub"></div>
+          <header class="yc-thread-head yc-identity-head">
+            <button type="button" class="yc-back" onclick="YoutifyChat.tab('room')" aria-label="Back to room"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+            <h2 class="yc-row-name">You</h2>
+          </header>
+          <div class="yc-scroll yc-account-page">
+            <section class="yc-profile-intro yc-own-intro" aria-labelledby="ycMeIdentityName">
+              <span class="yc-av" id="ycMeBigAv" aria-hidden="true">?</span>
+              <div class="yc-profile-identity">
+                <h3 id="ycMeIdentityName"></h3>
+                <p id="ycMeSub"></p>
+                <div class="yc-photo-controls">
+                <button type="button" class="yc-chat-action" onclick="YoutifyChat.pickAvatar()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-3 5 5"/></svg><span>Change photo</span></button>
+                <button type="button" class="yc-chat-action quiet" id="ycRemovePhoto" onclick="YoutifyChat.removeAvatar()">Remove photo</button>
+                </div>
+              </div>
+              <button type="button" class="yc-chat-action" id="ycPreviewProfile" onclick="YoutifyChat.previewProfile()">View profile</button>
+            </section>
+            <details class="yc-profile-panel yc-edit-disclosure" id="ycEditProfile">
+              <summary><span id="ycProfileEditorTitle">Edit profile</span><svg class="yc-profile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
+              <form class="yc-account-editor" aria-labelledby="ycProfileEditorTitle" onsubmit="event.preventDefault(); YoutifyChat.saveProfile()">
+                <div class="yc-account-fields">
+                  <div class="yc-field">
+                    <label for="ycMeName">Display name</label>
+                    <input id="ycMeName" placeholder="Your name" maxlength="24" autocomplete="off">
+                  </div>
+                  <div class="yc-field">
+                    <label for="ycMeHandle">Username</label>
+                    <div class="yc-handle-wrap">
+                      <span class="at" aria-hidden="true">@</span>
+                      <input id="ycMeHandle" placeholder="handle" maxlength="16" autocomplete="off" spellcheck="false" aria-describedby="ycHandleNote">
+                    </div>
+                    <div class="yc-handle-note" id="ycHandleNote"></div>
+                  </div>
+                  <div class="yc-field yc-bio-field">
+                    <label for="ycMeBio">Bio</label>
+                    <div class="yc-bio-wrap">
+                      <textarea id="ycMeBio" placeholder="Write a short bio…" maxlength="160" rows="2" aria-describedby="ycMeBioCount"></textarea>
+                      <span class="yc-bio-count" id="ycMeBioCount">0/160</span>
+                    </div>
+                  </div>
+                </div>
+                <footer class="yc-account-actions">
+                  <div class="yc-note" id="ycMeNote" role="status"></div>
+                  <button type="submit" class="yc-chat-action primary">Save changes</button>
+                </footer>
+              </form>
+            </details>
+            <section class="yc-profile-panel yc-account-preferences" aria-labelledby="ycPreferencesTitle">
+              <h3 class="yc-section-label" id="ycPreferencesTitle">Chat preferences</h3>
+              <div class="setting-toggle-row">
+                <span class="setting-toggle-label">
+                  <span id="ycNotifLabel">Notifications</span>
+                  <small id="ycNotifDescription">Alerts for DMs, group messages, mentions and announcements. <span id="ycNotifNote"></span></small>
+                </span>
+                <button type="button" class="toggle-slider" role="switch" aria-checked="false" aria-labelledby="ycNotifLabel" aria-describedby="ycNotifDescription" id="ycNotifSwitch" onclick="YoutifyChat.toggleNotifs()"><span class="slider-thumb"></span></button>
+              </div>
+              <div class="setting-toggle-row">
+                <span class="setting-toggle-label">
+                  <span id="ycReceiptLabel">Read receipts</span>
+                  <small id="ycReceiptDescription">Show people when you’ve read their DMs and see when they’ve read yours.</small>
+                </span>
+                <button type="button" class="toggle-slider" role="switch" aria-checked="false" aria-labelledby="ycReceiptLabel" aria-describedby="ycReceiptDescription" id="ycReceiptSwitch" onclick="YoutifyChat.toggleReceipts()"><span class="slider-thumb"></span></button>
+              </div>
+              <div class="setting-toggle-row">
+                <span class="setting-toggle-label">
+                  <span id="ycShareLabel">Share my stats</span>
+                  <small id="ycShareDescription">Show your play counts, listening time and top tracks on your profile.</small>
+                </span>
+                <button type="button" class="toggle-slider" role="switch" aria-checked="false" aria-labelledby="ycShareLabel" aria-describedby="ycShareDescription" id="ycShareSwitch" onclick="YoutifyChat.toggleShareStats()"><span class="slider-thumb"></span></button>
+              </div>
+            </section>
+            <div class="yc-account-footer">
+              <button type="button" class="yc-chat-action quiet yc-account-logout" id="ycLogOut" onclick="YoutifyChat.logOut()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17v3H5V4h5v3m0 5h11m-4-4 4 4-4 4"/></svg><span>Log out</span></button>
             </div>
-          </div>
-          <div class="yc-gate">
-            <button class="yc-pfp-pick" onclick="YoutifyChat.pickAvatar()" title="Change profile picture">
-              <span class="yc-av" id="ycMeBigAv">?</span>
-              <span class="yc-pfp-edit">Change</span>
-              <span class="yc-cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></span>
-            </button>
-            <input id="ycMeName" placeholder="your name" maxlength="24" autocomplete="off">
-            <div class="yc-handle-wrap">
-              <span class="at">@</span>
-              <input id="ycMeHandle" placeholder="handle" maxlength="16" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="yc-handle-note" id="ycHandleNote"></div>
-            <div class="yc-bio-wrap">
-              <textarea id="ycMeBio" placeholder="write a short bio…" maxlength="160" rows="3"></textarea>
-              <span class="yc-bio-count" id="ycMeBioCount">0/160</span>
-            </div>
-            <button class="primary" onclick="YoutifyChat.saveProfile()">Save</button>
-            <button class="ghost" id="ycPreviewProfile" onclick="YoutifyChat.previewProfile()">Preview my profile</button>
-            <button class="ghost" id="ycRemovePhoto" onclick="YoutifyChat.removeAvatar()">Remove photo</button>
-            <button class="ghost" id="ycLogOut" onclick="YoutifyChat.logOut()">Log out</button>
-            <div class="yc-note" id="ycMeNote">Pictures get resized before sending, so they stay small.</div>
-            <button class="yc-toggle-row" id="ycNotifRow" onclick="YoutifyChat.toggleNotifs()">
-              <span class="yc-toggle-main">
-                <span class="yc-toggle-t">Notifications</span>
-                <span class="yc-toggle-s">Alerts you for DMs and @mentions when you're not looking at the chat. <span id="ycNotifNote"></span></span>
-              </span>
-              <span class="yc-switch" id="ycNotifSwitch"></span>
-            </button>
-            <button class="yc-toggle-row" id="ycReceiptRow" onclick="YoutifyChat.toggleReceipts()">
-              <span class="yc-toggle-main">
-                <span class="yc-toggle-t">Read receipts</span>
-                <span class="yc-toggle-s">Shows people when you've read their DM. Turning this off hides theirs from you too.</span>
-              </span>
-              <span class="yc-switch" id="ycReceiptSwitch"></span>
-            </button>
-            <button class="yc-toggle-row" id="ycShareRow" onclick="YoutifyChat.toggleShareStats()">
-              <span class="yc-toggle-main">
-                <span class="yc-toggle-t">Share my stats</span>
-                <span class="yc-toggle-s">Lets other people see your play counts, listening time and top tracks.</span>
-              </span>
-              <span class="yc-switch" id="ycShareSwitch"></span>
-            </button>
           </div>
         </div>
 
         <!-- someone's profile -->
         <div class="yc-view" id="ycViewProfile" style="display:none">
-          <div class="yc-thread-head">
-            <button class="yc-back" id="ycProfileBack" onclick="YoutifyChat.backFromProfile()" title="Back">←</button>
-            <div class="yc-row-main">
-              <div class="yc-row-name" id="ycProfileTitle">Profile</div>
-              <div class="yc-row-sub" id="ycProfileSub"></div>
-            </div>
-            <button class="yc-statbtn" id="ycProfileDm" onclick="YoutifyChat.dmFromProfile()" title="Message them">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.9-.9L3 21l2-4.9A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"></path></svg>
-            </button>
+          <header class="yc-thread-head yc-identity-head">
+            <button type="button" class="yc-back" id="ycProfileBack" onclick="YoutifyChat.backFromProfile()" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+            <h2 class="yc-row-name">Profile</h2>
+          </header>
+          <div class="yc-scroll yc-profile-page" id="ycProfileScroll">
+            <section class="yc-profile-intro yc-visitor-intro" aria-labelledby="ycProfileTitle">
+              <span class="yc-av" id="ycProfileAv" aria-hidden="true">?</span>
+              <div class="yc-profile-identity">
+                <h3 id="ycProfileTitle"></h3>
+                <div class="yc-profile-byline">
+                  <span id="ycProfileHandle"></span>
+                  <span id="ycProfilePresence"></span>
+                </div>
+              </div>
+              <p id="ycProfileBio" hidden></p>
+              <button type="button" class="yc-chat-action primary" id="ycProfileAction"></button>
+            </section>
+            <div id="ycProfileDetails"></div>
           </div>
-          <div class="yc-scroll" id="ycProfileScroll"></div>
         </div>
 
         <!-- public room -->
         <div class="yc-view" id="ycViewRoom" style="display:none">
           <header class="yc-thread-head yc-room-heading">
-            <span class="yc-row-name">Public room</span>
+            <div class="yc-row-main"><span class="yc-row-name">Public room</span></div>
+            <button type="button" class="yc-exp-latest" id="ycRoomLatest" title="Jump to latest messages" aria-label="Jump to latest messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button>
           </header>
           <div class="yc-scroll" id="ycRoomScroll"></div>
         </div>
 
         <!-- announcement channel (read-only, posted from the control panel) -->
         <div class="yc-view" id="ycViewNews" style="display:none">
-          <div class="yc-news-intro">📢 <b>Announcements</b><span>only the Youtify team can post here</span></div>
-          <div class="yc-scroll" id="ycNewsScroll"></div>
+          <header class="yc-thread-head">
+            <div class="yc-row-main"><h2 class="yc-row-name">News</h2></div>
+            <button type="button" class="yc-chat-action" id="ycNewsLatest" aria-label="Jump to latest announcements" title="Jump to latest announcements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button>
+          </header>
+          <div class="yc-scroll" id="ycNewsScroll" role="region" aria-label="Announcements"></div>
         </div>
 
         <!-- dm list -->
         <div class="yc-view" id="ycViewDms" role="region" aria-label="Direct messages" style="display:none">
+          <h3 class="yc-exp-dm-title">Direct messages</h3>
           <label class="yc-dm-search">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
             <input type="search" id="ycDmSearch" placeholder="Find a DM" aria-label="Find a DM" autocomplete="off">
           </label>
+          <div class="yc-exp-filters" role="group" aria-label="Filter conversations">
+            <button type="button" id="ycAllThreadsFilter" aria-pressed="true">All</button>
+            <button type="button" id="ycUnreadThreadsFilter" aria-pressed="false">Unread</button>
+          </div>
           <div class="yc-scroll" id="ycDmList"></div>
         </div>
 
@@ -2669,6 +3172,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
               <div class="yc-row-name" id="ycThreadName">—</div>
               <div class="yc-row-sub" id="ycThreadSub"></div>
             </div>
+            <button type="button" class="yc-exp-latest" id="ycThreadLatest" aria-label="Jump to latest messages" title="Jump to latest messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button>
           </div>
           <div class="yc-scroll" id="ycThreadScroll"></div>
         </div>
@@ -2699,7 +3203,26 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
 
         <!-- people -->
         <div class="yc-view" id="ycViewPeople" style="display:none">
-          <div class="yc-scroll" id="ycPeopleList"></div>
+          <header class="yc-thread-head">
+            <div class="yc-row-main"><h2 class="yc-row-name">People</h2></div>
+          </header>
+          <div class="yc-directory-tools">
+            <label class="yc-dm-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+              <input type="search" id="ycPeopleSearch" placeholder="Find someone" aria-label="Find someone" aria-controls="ycPeopleList" autocomplete="off">
+            </label>
+          </div>
+          <div class="yc-scroll" id="ycPeopleList">
+            <section class="yc-people-section" id="ycPeopleOnlineSection" aria-labelledby="ycPeopleOnlineTitle" hidden>
+              <h3 class="yc-section-label" id="ycPeopleOnlineTitle">Online <span class="yc-count" id="ycPeopleOnlineTotal"></span></h3>
+              <div class="yc-people-rows" id="ycPeopleOnline"></div>
+            </section>
+            <section class="yc-people-section" id="ycPeopleOfflineSection" aria-labelledby="ycPeopleOfflineTitle" hidden>
+              <h3 class="yc-section-label" id="ycPeopleOfflineTitle">Offline <span class="yc-count" id="ycPeopleOfflineTotal"></span></h3>
+              <div class="yc-people-rows" id="ycPeopleOffline"></div>
+            </section>
+            <div class="yc-empty" id="ycPeopleEmpty" role="status" hidden></div>
+          </div>
         </div>
       </div>
 
@@ -2709,17 +3232,28 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       <div class="yc-uploading" id="ycUploading"><span class="yc-spinner"></span><span id="ycUploadingText">sending picture…</span></div>
 
 
-      <div class="yc-emoji-pop" id="ycEmojiPop">
+      <div class="yc-emoji-pop" id="ycEmojiPop" role="region" aria-label="Emoji picker">
         <div class="yc-emoji-head">
-          <input id="ycEmojiSearch" placeholder="search emoji" autocomplete="off" spellcheck="false">
-          <button class="yc-emoji-close" onclick="YoutifyChat.closeEmoji()" title="Close">×</button>
+          <label class="yc-emoji-search">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+            <input type="search" id="ycEmojiSearch" placeholder="Search emoji" aria-label="Search emoji" autocomplete="off" spellcheck="false">
+          </label>
+          <button type="button" class="yc-emoji-close" onclick="YoutifyChat.closeEmoji()" title="Close emoji picker" aria-label="Close emoji picker">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+          </button>
         </div>
-        <div class="yc-emoji-cats" id="ycEmojiCats"></div>
-        <div class="yc-emoji-scroll" id="ycEmojiScroll"><div class="yc-emoji-layer" id="ycEmojiLayer"></div></div>
-        <div class="yc-emoji-foot" id="ycEmojiFoot"></div>
+        <div class="yc-emoji-cats" id="ycEmojiCats" role="group" aria-label="Emoji categories"></div>
+        <div class="yc-emoji-label">
+          <span id="ycEmojiLabel"></span>
+          <span class="yc-emoji-active-name" id="ycEmojiActiveName"></span>
+        </div>
+        <div class="yc-emoji-scroll" id="ycEmojiScroll">
+          <div class="yc-emoji-layer" id="ycEmojiLayer" role="listbox" aria-labelledby="ycEmojiLabel"></div>
+          <p class="yc-emoji-empty" id="ycEmojiEmpty" role="status" hidden></p>
+        </div>
       </div>
 
-      <div class="yc-share-pop" id="ycSharePop"></div>
+      <div class="yc-share-pop" id="ycSharePop" role="group" aria-label="Share songs and themes" inert></div>
 
       <div class="yc-mention-pop" id="ycMentionPop"></div>
 
@@ -2728,46 +3262,52 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <span class="who"></span>
       </div>
 
-      <div class="yc-compose-chip" id="ycComposeChip" style="display:none">
-        <span class="bar"></span>
-        <span class="body">
-          <span class="lbl" id="ycChipLabel"></span>
-          <span class="txt" id="ycChipText"></span>
-        </span>
-        <button class="x" onclick="YoutifyChat.cancelCompose()" title="Cancel">×</button>
-      </div>
-
-      <div class="yc-composer" id="ycComposer" style="display:none">
-        <div class="yc-composer-inner">
-          <button class="yc-attach" id="ycEmojiBtn" onclick="YoutifyChat.toggleEmoji(event)" title="Emoji">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path>
-              <line x1="9" y1="9.5" x2="9.01" y2="9.5"></line>
-              <line x1="15" y1="9.5" x2="15.01" y2="9.5"></line>
-            </svg>
-          </button>
-          <button class="yc-attach" id="ycPictureBtn" onclick="YoutifyChat.sendPicture()" title="Send a picture">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="3"></rect>
-              <circle cx="8.5" cy="8.5" r="1.6"></circle>
-              <path d="M21 15l-5-5L5 21"></path>
-            </svg>
-          </button>
-          <button class="yc-attach" id="ycShareBtn" onclick="YoutifyChat.toggleShare(event)" title="Share a song or theme">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 18V5l12-2v13"></path>
-              <circle cx="6" cy="18" r="3"></circle>
-              <circle cx="18" cy="16" r="3"></circle>
-            </svg>
-          </button>
-          <textarea id="ycInput" rows="1" placeholder="message the room…" maxlength="1000" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+      <div id="ycComposeDock">
+        <div class="yc-compose-chip" id="ycComposeChip" style="display:none">
+          <span class="bar"></span>
+          <svg class="yc-edit-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6 4 4M4 20l4.25-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z"/></svg>
+          <svg class="yc-reply-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 10-5 5 5 5M4 15h10a6 6 0 0 0 6-6V4"/></svg>
+          <span class="body">
+            <span class="lbl" id="ycChipLabel"></span>
+            <span class="txt" id="ycChipText"></span>
+          </span>
+          <button class="x" type="button" onclick="YoutifyChat.cancelCompose()" title="Cancel" aria-label="Cancel"><span class="yc-cancel-glyph" aria-hidden="true">×</span><span class="yc-edit-cancel">Cancel</span></button>
         </div>
-        <button class="yc-send" id="ycSendBtn" onclick="YoutifyChat.send()" title="Send">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 12l16-8-6 16-2.5-6.5z"></path>
-          </svg>
-        </button>
+
+        <div class="yc-composer" id="ycComposer" style="display:none">
+          <div class="yc-composer-inner">
+            <button type="button" class="yc-attach" id="ycEmojiBtn" onclick="YoutifyChat.toggleEmoji(event)" title="Emoji" aria-controls="ycEmojiPop" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path>
+                <line x1="9" y1="9.5" x2="9.01" y2="9.5"></line>
+                <line x1="15" y1="9.5" x2="15.01" y2="9.5"></line>
+              </svg>
+            </button>
+            <button class="yc-attach" id="ycPictureBtn" onclick="YoutifyChat.sendPicture()" title="Send a picture">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <circle cx="8.5" cy="8.5" r="1.6"></circle>
+                <path d="M21 15l-5-5L5 21"></path>
+              </svg>
+            </button>
+            <button type="button" class="yc-attach" id="ycShareBtn" onclick="YoutifyChat.toggleShare(event)" title="Share a song or theme" aria-controls="ycSharePop" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 18V5l12-2v13"></path>
+                <circle cx="6" cy="18" r="3"></circle>
+                <circle cx="18" cy="16" r="3"></circle>
+              </svg>
+            </button>
+            <textarea id="ycInput" aria-label="Message" rows="1" placeholder="message the room…" maxlength="1000" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+          </div>
+          <button class="yc-send" id="ycSendBtn" type="button" onclick="YoutifyChat.send()" title="Send" aria-label="Send">
+            <svg class="yc-send-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 12l16-8-6 16-2.5-6.5z"></path>
+            </svg>
+            <span class="yc-edit-save">Save</span>
+            <span class="yc-reply-send">Reply</span>
+          </button>
+        </div>
       </div>
 
       <div class="yc-status">
@@ -2842,6 +3382,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <div class="player-embed-face player-embed-lyrics" id="playerEmbedLyricsFace">
           <div class="mini-lyrics-header">
             <h2 class="mini-lyrics-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5.5 10a6.5 6.5 0 0 0 13 0M12 17v4m-3 0h6"/></svg>Lyrics</h2>
+            <span class="mini-lyrics-credit" hidden></span>
             <div class="mini-lyrics-actions" role="group" aria-label="Lyrics controls">
               <button class="mini-lyrics-action lyrics-fetch-btn" type="button" data-icon-only aria-label="Find lyrics" title="Find lyrics" onclick="fetchCurrentTrackLyrics()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.4 8a7.5 7.5 0 0 1 12.4-2L20 9M4 15l2.2 3A7.5 7.5 0 0 0 18.6 16"/></svg><span data-lyrics-fetch-label>Find lyrics</span></button>
               <button class="mini-lyrics-action lyrics-popout-btn" type="button" aria-label="Pop out lyrics" title="Pop out lyrics" onclick="openLyricsPopout()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="11" width="7" height="5" rx="1"/></svg><span>Pop out</span></button>
@@ -2852,7 +3393,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
           <button id="miniBigLyricsResume" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v13m-5-5 5 5 5-5M5 21h14"/></svg><span>Resume sync</span></button>
           <div class="player-embed-lyrics-content" id="playerEmbedLyricsContent"><div class="lyrics-empty"><div class="lyrics-empty-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div>Use Find lyrics to load this song’s lyrics.</div></div></div>
         </div>
-        <div class="player-embed-face player-embed-eq" id="playerEmbedEqFace">
+        <div class="player-embed-face player-embed-eq" id="playerEmbedEqFace" inert aria-hidden="true">
           <div class="player-embed-header">
             <span class="player-embed-label">🎛️ Equalizer</span>
           </div>
@@ -2883,7 +3424,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
             </div>
           </div>
         </div>
-        <div class="player-embed-face player-embed-queue" id="playerEmbedQueueFace">
+        <div class="player-embed-face player-embed-queue" id="playerEmbedQueueFace" inert aria-hidden="true">
           <div class="player-embed-header">
             <span class="player-embed-label">Queue<span class="uq-head-count" id="uqEmbedCount">0</span></span>
             <button class="btn secondary" style="padding:2px 8px;font-size:11px;min-height:0;" onclick="uqClear()" title="Clear the queue">Clear</button>
@@ -3960,39 +4501,6 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
     color: var(--bg-primary, #111820);
   }
   body.performance-mode #fullLyricsPlayer :is(.full-lyrics-topbar, .full-lyrics-queue) { background: var(--bg-secondary, #222); }
-  body.full-lyrics-open #ycAdmBtn {
-    --full-lyrics-unit: min(calc(100vw / 1366), calc(100dvh / 768));
-    top: calc(14 * var(--full-lyrics-unit));
-    right: calc(14 * var(--full-lyrics-unit));
-    bottom: auto;
-    left: auto;
-    padding: calc(9 * var(--full-lyrics-unit)) calc(14 * var(--full-lyrics-unit));
-    border-width: var(--full-lyrics-unit);
-    border-radius: calc(99 * var(--full-lyrics-unit));
-    font-size: calc(13 * var(--full-lyrics-unit));
-  }
-  @media (min-aspect-ratio: 1/1) {
-    body.full-lyrics-open:has(#fullLyricsPlayer[data-player-side="right"]:not([data-layout="compact"])) #ycAdmBtn {
-      left: calc(14 * var(--full-lyrics-unit));
-      right: auto;
-    }
-  }
-  @media (max-aspect-ratio: 1/1) {
-    body.full-lyrics-open #ycAdmBtn {
-      --full-lyrics-unit: min(calc(100vw / 375), calc(100dvh / 667));
-      left: auto;
-      right: calc(14 * var(--full-lyrics-unit));
-    }
-  }
-  body.full-lyrics-open #ycAdmBtn .n {
-    margin-left: calc(6 * var(--full-lyrics-unit));
-    padding-inline: calc(6 * var(--full-lyrics-unit));
-    border-radius: calc(9 * var(--full-lyrics-unit));
-    font-size: calc(11 * var(--full-lyrics-unit));
-  }
-  @media (orientation: landscape) and (hover: none) and (pointer: coarse) {
-    body.full-lyrics-open #ycAdmBtn { --full-lyrics-unit: min(calc(100vw / 667), calc(100dvh / 375)); }
-  }
   @media (prefers-reduced-motion: reduce) {
     #fullLyricsPlayer, #fullLyricsPlayer * { transition: none !important; animation: none !important; }
     #fullLyricsPlayer :is(#fullLyricsContent, #fullLyricsQueuePanel, #fullLyricsEndingInfo, #fullLyricsCredits, #fullLyricsNextTrack) { translate: none; }
@@ -4654,10 +5162,8 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
           <h3>Chat</h3>
           <div class="dialog-card settings-card settings-section">
             <div class="setting-toggle-row">
-              <span class="setting-toggle-label"><span id="classicChatLabel">Use Classic Chat</span><small>Open chat in the original sidebar.</small></span>
-              <button class="toggle-slider" id="classicChatToggle" type="button" role="switch" aria-labelledby="classicChatLabel" aria-checked="false">
-                <span class="slider-thumb"></span>
-              </button>
+              <span class="setting-toggle-label"><span id="experimentalChatLabel">Experimental Chat</span><small>Try the redesigned conversation workspace, unread filters, and new composer. Turn off to return to the normal chat.</small></span>
+              <button class="toggle-slider" id="experimentalChatToggle" type="button" role="switch" aria-labelledby="experimentalChatLabel" aria-checked="false"><span class="slider-thumb"></span></button>
             </div>
           </div>
         </section>
@@ -4712,49 +5218,178 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
 <audio id="audioPlayer2" preload="none"></audio>
 <div id="PDpopup">
 </div>
-<div id="devConsole">
-    <div id="consoleHeader">
-        <div class="window-controls">
-            <button class="window-btn close" onclick="DevConsole.toggle()" title="Close"></button>
-            <button class="window-btn minimize" onclick="DevConsole.minimize()" title="Minimize"></button>
-            <button class="window-btn maximize" onclick="DevConsole.maximize()" title="Maximize"></button>
-        </div>
-        <span class="console-title">Developer Console</span>
-        <span id="consoleStatus">Ready</span>
-        <button class="header-btn" onclick="DevConsole.clear()" title="Clear (Ctrl+K)">🗑️</button>
-        <button class="header-btn" onclick="DevConsole.toggle()" title="Close">✕</button>
-    </div>
+<style id="youtifyToolPanels">
+#app #sidebar [data-admin-launcher][hidden] { display:none !important; }
+#app #ycAdmBtn { position:relative; background:transparent; font-family:inherit; }
+#ycAdmBtn .yc-nav-pip { position:absolute; top:0; right:0; }
+@media (max-width:860px) {
+  body.big-lyrics-layout #app #sidebar #ycAdmBtn { display:none; }
+}
+#ycAdmOverlay.app-dialog-overlay { z-index:99991; }
+#ycAdm.app-dialog { --dialog-width:56rem; height:min(40rem, calc(100dvh - 2 * var(--dialog-gutter))); grid-template-rows:auto minmax(0,1fr); font-family:inherit; }
+#ycAdm *{box-sizing:border-box}
+#ycAdm .top .sp{flex:1}
+#ycAdm .admin-card-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:9px}
+#ycAdm .admin-card-header .dialog-card-title{margin:0}
+#ycAdm button:not(.app-dialog-close){font:inherit;font-size:13px;font-weight:600;padding:7px 11px;border-radius:12px;border:1px solid var(--layout-edge);background:var(--layout-inset-surface);color:var(--layout-ink);cursor:pointer}
+#ycAdm .app-dialog-close{font-size:20px}
+#ycAdm button:hover{background:var(--layout-active)}
+#ycAdm button.pri{background:var(--layout-control,#f3f6ff);border-color:transparent;color:var(--layout-control-ink,#172130)}
+#ycAdm button.dng:hover{color:#f87171;border-color:#f87171}
+#ycAdm button:disabled{opacity:.5;cursor:default}
+#ycAdm input[type=text],#ycAdm textarea,#ycAdm select{min-width:0;width:100%;background:var(--layout-inset-surface);color:var(--layout-ink);border:1px solid var(--layout-edge);border-radius:12px;padding:8px 10px;font:inherit;font-size:14px}
+#ycAdm textarea{min-height:70px;resize:vertical}
+#ycAdm label{display:block;font-size:12px;opacity:.65;margin:10px 0 4px}
+#ycAdm .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+#ycAdm .card{background:var(--layout-inset-surface);border:1px solid var(--layout-stroke);border-radius:12px;padding:12px}
+#ycAdm .empty{color:var(--tool-muted);padding:12px 0;font-size:13px}
+#ycAdm .person{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--layout-stroke);border-radius:12px;margin-bottom:8px}
+#ycAdm .person.stale{border-color:rgba(251,191,36,.4)}
+#ycAdm .person.restricted{border-color:rgba(239,68,68,.45)}
+#ycAdm .person .mid{flex:1;min-width:0}
+#ycAdm .person .nm{font-weight:700}
+#ycAdm .person .id{opacity:.45;font:11px ui-monospace,monospace;margin-left:6px}
+#ycAdm .person .tr{font-size:12.5px;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ycAdm .person .meta{font-size:11.5px;opacity:.55;margin-top:2px}
+#ycAdm .person .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#ycAdm .tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;font-size:10.5px;background:rgba(255,255,255,.1)}
+#ycAdm .tag.stale,#ycAdm .tag.unknown{background:rgba(251,191,36,.2);color:#fbbf24}
+#ycAdm .tag.ok{background:rgba(34,197,94,.18);color:#4ade80}
+#ycAdm .tag.m{background:rgba(239,68,68,.2);color:#f87171}
+#ycAdm .feed{max-height:230px;overflow-y:auto}
+#ycAdm .msg{display:flex;gap:8px;padding:8px 6px;border-bottom:1px solid var(--layout-stroke)}
+#ycAdm .msg:last-child{border:none}
+#ycAdm .msg .c{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#ycAdm .msg .c .hd{font-size:11.5px;opacity:.55;margin-bottom:2px}
+#ycAdm .msg .c img{display:block;max-width:140px;max-height:100px;border-radius:8px;margin-top:4px}
+#ycAdm .banner{border:1px solid var(--accent,#1db954);border-radius:10px;padding:10px;margin-top:10px;font-size:13px}
+#ycAdm .ycAdmLogRow{font-size:12.5px;padding:3px 2px;display:flex;gap:8px}
+#ycAdm .ycAdmLogRow .t{opacity:.45;flex-shrink:0}
+#ycAdm .updbar{display:flex;align-items:center;gap:10px;padding:10px;margin-bottom:10px;border-radius:10px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);font-size:13px}
+#ycAdm .updbar .txt{flex:1}
+#ycAdm .ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+#ycAdm .ver input[type=text]{width:90px}
+#ycAdm .ver label{display:flex;gap:6px;align-items:center;margin:0;opacity:.8}
+:is(#ycAdm, #devConsole) {
+  --tool-ink:var(--layout-ink,var(--text-primary)); --tool-muted:var(--layout-muted,var(--text-secondary));
+  --tool-edge:var(--layout-edge,var(--border)); --tool-inset:var(--layout-inset-surface,var(--bg-secondary));
+  --tool-surface:var(--layout-solid,var(--bg-secondary)); --tool-accent:var(--layout-focus,var(--accent));
+  --tool-active:var(--layout-active,var(--bg-hover)); --tool-error:color-mix(in srgb,#ee4657 64%,var(--tool-ink));
+  accent-color:var(--tool-accent);
+}
+#ycAdm .admin-workspace { display:grid; grid-template-columns:9.5rem minmax(0,1fr); min-height:0; }
+#ycAdm .admin-nav { display:flex; flex-direction:column; align-items:stretch; gap:5px; padding:16px 10px; border-right:1px solid var(--tool-edge); }
+#ycAdm .admin-nav button { background:transparent; border:1px solid transparent; color:var(--tool-muted); text-align:start; padding:10px 12px; }
+#ycAdm .admin-nav button:is(:hover,[aria-pressed="true"]) { color:var(--tool-ink); background:var(--tool-active); }
+#ycAdm .admin-nav button[aria-pressed="true"] { border-color:var(--tool-edge); }
+#ycAdm .admin-page[hidden] { display:none; }
+#ycAdm .admin-page { min-height:0; padding:clamp(12px,2vw,22px); }
+#ycAdm .admin-page .dialog-card { padding:clamp(14px,2vw,20px); }
+#ycAdm .dialog-card-title { font-size:1.1rem; font-weight:600; }
+#ycAdmPulse { display:flex; align-items:center; gap:6px; color:var(--tool-muted); font-size:12px; white-space:nowrap; }
+#ycAdmPulse::before, #consoleStatus::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+#ycAdm .row input[type=text] { flex:1 1 10rem; }
+#ycAdm .person .meta, #ycAdm .person .id { color:var(--tool-muted); opacity:1; }
+#ycAdm .person .nm { overflow-wrap:anywhere; }
+#ycAdm .tag { background:var(--tool-active); }
+#ycAdm .dng { color:var(--tool-error); }
+#ycAdm :is(input,select,textarea,button):focus-visible, #devConsole :focus-visible { outline:2px solid var(--tool-accent); outline-offset:2px; }
 
-    <div class="console-toolbar">
-        <button class="toolbar-btn" onclick="DevConsole.runLastCommand()">↻ Run Last</button>
-        <button class="toolbar-btn" onclick="DevConsole.copyOutput()">📋 Copy</button>
-        <div class="toolbar-separator"></div>
-        <label class="toolbar-label">
-            <input type="checkbox" id="preserveLog"> Preserve log
-        </label>
-        <label class="toolbar-label">
-            <input type="checkbox" id="catchErrors" checked=""> Catch errors
-        </label>
-    </div>
+#devConsole {
+  box-sizing:border-box; top:16px; left:16px; width:min(54rem,calc(100vw - 32px)); height:min(37rem,calc(100dvh - 32px));
+  min-width:min(21rem,calc(100vw - 32px)); min-height:min(18rem,calc(100dvh - 32px));
+  max-width:100vw; max-height:100dvh; border-radius:22px; font-family:inherit; color:var(--tool-ink);
+}
+body.big-lyrics-layout #devConsole { background:var(--layout-chat-surface,var(--layout-modal-surface)) !important; }
+body.big-lyrics-layout.performance-mode #devConsole { background:var(--tool-surface) !important; }
+#devConsole.maximized { inset:0 !important; width:100vw !important; height:100dvh !important; border-radius:0; resize:none; }
+#devConsole #consoleHeader {
+  flex:none; padding:14px 16px; gap:10px; background:transparent !important; border-bottom:1px solid var(--tool-edge);
+}
+#devConsole .console-mark { display:grid; place-items:center; width:32px; height:32px; border-radius:10px; background:var(--tool-active); color:var(--tool-accent); flex:none; }
+#devConsole svg { width:17px; height:17px; }
+#devConsole .console-title { margin:0; color:var(--tool-ink); font:inherit; font-weight:620; font-size:clamp(16px,2vw,22px); line-height:1.15; letter-spacing:-.025em; }
+#devConsole #consoleStatus { display:flex; align-items:center; gap:6px; color:var(--tool-accent); font:inherit; font-size:12px; background:none; padding:0 5px; }
+#devConsole .window-controls { display:flex; gap:3px; }
+#devConsole .console-window-action, #devConsole .console-tool-button {
+  display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:12px;
+  border:1px solid var(--tool-edge); border-radius:10px; color:var(--tool-ink); background:var(--tool-inset); cursor:pointer;
+}
+#devConsole .console-window-action { padding:0; width:32px; height:32px; border-radius:50%; }
+#devConsole .console-toolbar { gap:8px 16px; justify-content:space-between; padding:9px 16px; border-color:var(--tool-edge); background:var(--tool-inset) !important; }
+#devConsole :is(.console-actions,.console-options) { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+#devConsole .console-options { gap:12px; }
+#devConsole .console-tool-button { padding:6px 9px; }
+#devConsole :is(.console-window-action,.console-tool-button):hover { background:var(--tool-active); }
+#devConsole .toolbar-label { color:var(--tool-muted); }
+#devConsole .toolbar-label input { accent-color:var(--tool-accent); }
+#devConsole :is(#consoleOutput,#consoleInput,.input-prompt) { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+#devConsole #consoleOutput { min-height:0; color:var(--tool-ink); padding:10px 16px; scrollbar-width:thin; scroll-behavior:auto; }
+#devConsole .console-entry { animation:none; }
+#devConsole :is(.syntax-string,.entry-result .entry-body) { color:var(--tool-ink); }
+#devConsole :is(.syntax-number,.syntax-null,.syntax-bigint,.tree-key,.syntax-key,.object-preview,.entry-command .entry-body,.entry-command .entry-icon,.entry-result .entry-icon,.input-prompt) { color:var(--tool-accent); }
+#devConsole :is(.syntax-boolean,.syntax-function,.syntax-symbol) { color:color-mix(in srgb,var(--tool-accent) 70%,var(--tool-ink)); }
+#devConsole :is(.syntax-regexp,.syntax-date,.syntax-promise) { color:color-mix(in srgb,#d38f33 45%,var(--tool-ink)); }
+#devConsole :is(.syntax-undefined,.syntax-weakref,.entry-stack,.welcome-message) { color:var(--tool-muted); }
+#devConsole :is(.syntax-error,.entry-error .entry-body,.entry-error .entry-icon) { color:var(--tool-error); }
+#devConsole .object-tree, #devConsole .welcome-message { border-color:var(--tool-edge); }
+#devConsole .welcome-title { color:var(--tool-ink); }
+#devConsole .console-input-area { position:relative; flex:none; padding:10px 14px; background:transparent !important; border-color:var(--tool-edge); }
+#devConsole .input-wrapper { align-items:center; padding:5px 6px 5px 12px; gap:8px; border:1px solid var(--tool-edge); border-radius:14px; background:var(--tool-inset); }
+#devConsole .input-wrapper:focus-within { border-color:var(--tool-accent); }
+#devConsole #consoleInput { min-width:0; padding:4px 0; background:transparent !important; border:0 !important; box-shadow:none !important; color:var(--tool-ink); outline:none; }
+#devConsole #consoleInput::placeholder { color:var(--tool-muted); }
+#devConsole .input-prompt { padding:0; }
+#devConsole .console-run { border:0; cursor:pointer; padding:7px 15px; border-radius:10px; font:inherit; font-size:13px; font-weight:650; background:var(--layout-control,var(--tool-accent)); color:var(--layout-control-ink,var(--bg-primary)); }
+#devConsole #consoleHints { display:block; margin:6px 0 0 3px; font-size:11px; color:var(--tool-muted); }
+#devConsole #autocompleteBox { bottom:100%; left:14px; right:14px; background:var(--tool-surface); border-color:var(--tool-edge); border-radius:12px; }
+#devConsole .autocomplete-item { color:var(--tool-ink); border-color:var(--tool-edge); }
+#devConsole .autocomplete-item:is(:hover,.selected) { background:var(--tool-active); }
+@media (max-width:620px) {
+  #ycAdm .admin-workspace { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); }
+  #ycAdm .admin-nav { flex-direction:row; padding:8px 12px; border-right:0; border-bottom:1px solid var(--tool-edge); }
+  #ycAdm .admin-nav button { flex:1; text-align:center; }
+  #ycAdm .person { flex-wrap:wrap; }
+  #ycAdm .person .mid { flex-basis:12rem; }
+  #devConsole:not(.maximized) { left:8px !important; top:8px !important; width:calc(100vw - 16px) !important; height:min(37rem,calc(100dvh - 16px)) !important; resize:none; }
+  #devConsole #consoleHeader { gap:6px; padding:10px; cursor:default; }
+  #devConsole .console-mark { display:none; }
+  #devConsole .console-toolbar { padding:8px 10px; }
+}
 
-    <div id="consoleOutput">
-        <div class="welcome-message">
-            <div class="welcome-title">Developer Console v3.1</div>
-            <div>Type JavaScript commands below. Use ↑↓ for history, Tab for autocomplete.</div>
-            <div style="margin-top:4px;font-size:11px;">Shortcuts: Ctrl+` to open | Ctrl+K to clear | Shift+Enter new line</div>
-        </div>
-    <div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"%cDevConsole initialized"</span> <span class="syntax-string">"color:#3fb950;font-weight:bold;"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics manager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics DB opened"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ StatsManager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Initializing folder picker integration..."</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Folder picker integration ready"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"%cDevConsole initialized"</span> <span class="syntax-string">"color:#3fb950;font-weight:bold;"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"%c🔧 Memory Profiler Loaded"</span> <span class="syntax-string">"color:#ff6b9d;font-size:14px;font-weight:bold;"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Usage:
-  checkMemory()      - Run full analysis
-  monitorMemory(30)  - Monitor for 30 seconds"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"🎵 Youtify Music Player initialized!"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Shortcuts: Press / for help, L for lyrics, E for effects"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics manager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Created lyrics store"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ StatsManager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics DB opened"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Initializing folder picker integration..."</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"No saved folder handle"</span></div></div></div></div>
-
-    <div class="console-input-area">
-        <div class="input-wrapper">
-            <span class="input-prompt">❯</span>
-            <textarea id="consoleInput" placeholder="Enter JavaScript command..." rows="1" spellcheck="false"></textarea>
-            <button class="input-run-btn" onclick="DevConsole.execute()">Run</button>
-        </div>
-        <div id="autocompleteBox" style="display: none;"></div>
+</style>
+<div id="devConsole" role="dialog" aria-labelledby="consoleTitle">
+  <header id="consoleHeader">
+    <span class="console-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 5 5-5 5m8 1h6"/></svg></span>
+    <h2 id="consoleTitle" class="console-title">Developer console</h2>
+    <span id="consoleStatus" role="status">Ready</span>
+    <div class="window-controls">
+      <button type="button" class="console-window-action" onclick="DevConsole.minimize()" title="Minimize window" aria-label="Minimize window" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 16h14"/></svg></button>
+      <button type="button" class="console-window-action" onclick="DevConsole.maximize()" title="Maximize window" aria-label="Maximize window" data-console-maximize aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v14H5z"/></svg></button>
+      <button type="button" class="console-window-action" onclick="DevConsole.toggle()" title="Close console" aria-label="Close console" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
+  </header>
+  <div class="console-toolbar">
+    <div class="console-actions">
+      <button type="button" class="console-tool-button" onclick="DevConsole.runLastCommand()">Run last</button>
+      <button type="button" class="console-tool-button" onclick="DevConsole.copyOutput()">Copy output</button>
+      <button type="button" class="console-tool-button" onclick="DevConsole.clear()" title="Clear output (Ctrl+K)">Clear</button>
+    </div>
+    <div class="console-options">
+      <label class="toolbar-label"><input type="checkbox" id="preserveLog"> Preserve log</label>
+      <label class="toolbar-label"><input type="checkbox" id="catchErrors" checked> Catch errors</label>
+    </div>
+  </div>
+  <div id="consoleOutput" role="region" aria-label="Console output" tabindex="0"></div>
+  <div class="console-input-area">
+    <div class="input-wrapper">
+      <span class="input-prompt" aria-hidden="true">›</span>
+      <textarea id="consoleInput" aria-label="JavaScript command" aria-describedby="consoleHints" placeholder="Enter a JavaScript command…" rows="1" spellcheck="false"></textarea>
+      <button type="button" class="console-run" onclick="DevConsole.execute()">Run</button>
+    </div>
+    <small id="consoleHints">↑ ↓ history · Tab to complete · Shift+Enter for a new line</small>
+    <div id="autocompleteBox" style="display:none"></div>
+  </div>
 </div>
 
 <div class="app-dialog-overlay" id="changelogModal">

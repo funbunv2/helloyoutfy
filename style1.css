@@ -2366,29 +2366,23 @@ body.performance-mode .yc-announce-close {
    ------------------------------------------------------------------ */
 
 /* popovers — these were see-through before */
-body.performance-mode .yc-emoji-pop,
 body.performance-mode .yc-react-picker,
 body.performance-mode .yc-mention-pop,
 body.performance-mode .yc-share-pop {
   background: var(--bg-secondary) !important;
   border: 1px solid var(--border-hover) !important;
 }
-body.performance-mode .yc-emoji-head input,
 body.performance-mode .yc-gate input,
 body.performance-mode .yc-bio-wrap textarea,
 body.performance-mode .yc-composer-inner,
 body.performance-mode .yc-tabs {
   background: var(--bg-tertiary) !important;
 }
-body.performance-mode .yc-emoji-cell:hover,
-body.performance-mode .yc-mention-opt.sel,
-body.performance-mode .yc-mention-opt:hover,
+body.performance-mode .yc-mention-pop:not(.yc-shortcode-pop) .yc-mention-opt:is(.sel, :hover),
 body.performance-mode .yc-react-picker button:hover,
 body.performance-mode .yc-tab.active,
 body.performance-mode .yc-back,
 body.performance-mode .yc-statbtn,
-body.performance-mode .yc-msg-actions button,
-body.performance-mode .yc-emoji-cats button.on,
 body.performance-mode .yc-react-picker button.mine {
   background: var(--bg-hover) !important;
 }
@@ -2737,12 +2731,6 @@ body.lyrics-open .app {
   margin-right: 380px;
     scrollbar-width: none; 
 
-}
-
-/* chat pushes the app over instead of covering it, same as lyrics.
-   .app already has a transition, so this animates on its own. */
-body.yc-chat-open .app {
-  margin-right: 420px;
 }
 
 .lyrics-header {
@@ -5893,7 +5881,7 @@ body.effects-open .player-right .effects-toggle-btn {
     background: var(--glass-bg);
     border: 1px solid var(--border);
     overflow: hidden;
-    perspective: 1400px;
+    perspective: none;
   }
 
   .player-embed-stage {
@@ -5903,12 +5891,11 @@ body.effects-open .player-right .effects-toggle-btn {
       scrollbar-width: none; 
 
     height: 100%;
-    transform-style: preserve-3d;
-    transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    transform-style: flat;
   }
 
   .player-embed-stage.flipped {
-    transform: rotateY(180deg);
+    transform: none;
       scrollbar-width: none; 
 
   }
@@ -5921,8 +5908,8 @@ body.effects-open .player-right .effects-toggle-btn {
     flex-direction: column;
       scrollbar-width: none; 
 
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
+    backface-visibility: visible;
+    -webkit-backface-visibility: visible;
     padding: 14px;
     box-sizing: border-box;
     overflow-y: auto;
@@ -5930,7 +5917,7 @@ body.effects-open .player-right .effects-toggle-btn {
   }
 
   .player-embed-eq {
-    transform: rotateY(180deg);
+    transform: none;
       scrollbar-width: none; 
 
   }
@@ -6347,24 +6334,15 @@ body.effects-open .player-right .effects-toggle-btn {
    ========================================================================== */
 
 .yc-panel {
-  position: fixed;
-  right: 0;
-  top: 0;
-  width: 420px;
-  max-width: 100vw;
-  height: 100vh;
-  background:
-    radial-gradient(900px 340px at 100% 0%, rgba(var(--shadow-glow), 0.10), transparent 65%),
-    var(--bg-primary);
-  border-left: 1px solid var(--border);
-  transform: translateX(calc(100% + 40px));
-  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 1200;
+  position: relative;
   display: flex;
   flex-direction: column;
-  box-shadow: -18px 0 60px rgba(0,0,0,0.55);
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
-.yc-panel.open { transform: translateX(0); }
 
 /* ---------- header ---------- */
 .yc-head {
@@ -6410,14 +6388,6 @@ body.effects-open .player-right .effects-toggle-btn {
   background: linear-gradient(135deg, rgba(255,255,255,0.10), rgba(255,255,255,0.05));
   box-shadow: 0 2px 10px rgba(0,0,0,0.30), inset 0 1px 0 rgba(255,255,255,0.09);
 }
-.yc-close, .yc-iconbtn {
-  background: transparent; border: 1px solid transparent; color: var(--text-muted);
-  font-size: 16px; cursor: pointer; padding: 6px; border-radius: 50%;
-  flex-shrink: 0; display: grid; place-items: center; width: 32px; height: 32px;
-  transition: var(--transition); line-height: 1;
-}
-.yc-close:hover, .yc-iconbtn:hover { color: var(--text-primary); background: var(--bg-hover); }
-
 /* self avatar button in header */
 .yc-me-btn {
   background: none; border: none; padding: 0; cursor: pointer;
@@ -6683,68 +6653,220 @@ body.effects-open .player-right .effects-toggle-btn {
 .yc-send svg { width: 18px; height: 18px; }
 .yc-send:disabled { opacity: 0.35; cursor: not-allowed; transform: none; box-shadow: none; }
 
-/* upload progress chip */
+/* Emoji picker */
 .yc-emoji-pop {
-  display: none; position: absolute; z-index: 40;
-  left: 12px; right: 12px; bottom: 76px;
-  background: var(--bg-secondary); border: 1px solid var(--border-hover);
-  border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,0.55);
+  --yc-emoji-edge: 12px;
+  --yc-emoji-bottom: 76px;
+  position: absolute;
+  z-index: 40;
+  inset-inline-start: var(--yc-emoji-edge);
+  bottom: var(--yc-emoji-bottom);
+  width: min(388px, calc(100% - var(--yc-emoji-edge) * 2));
+  max-height: calc(100% - var(--yc-emoji-bottom) - 8px);
+  display: none;
+  flex-direction: column;
   overflow: hidden;
+  color: var(--layout-ink, var(--text-primary));
+  background: var(--layout-solid, var(--bg-secondary));
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 30px #0005;
 }
-.yc-emoji-pop.open { display: block; }
-.yc-emoji-head { display: flex; gap: 6px; padding: 8px 8px 6px; align-items: center; }
-.yc-emoji-head input {
-  flex: 1; min-width: 0; background: rgba(255,255,255,0.06);
-  border: 1px solid var(--border); border-radius: 10px;
-  color: var(--text-primary); padding: 7px 10px; font: inherit; font-size: 13px; outline: none;
+.yc-emoji-pop.open { display: flex; }
+.yc-emoji-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  padding: 8px 8px 6px;
 }
-.yc-emoji-head input:focus { border-color: var(--accent); }
-.yc-emoji-close {
-  background: none; border: none; color: var(--text-muted); font-size: 18px;
-  cursor: pointer; padding: 0 6px; line-height: 1;
+.yc-emoji-search {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+  min-height: 34px;
+  padding-inline: 9px;
+  color: var(--layout-muted, var(--text-muted));
+  background: var(--layout-inset-surface, var(--bg-tertiary));
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: var(--radius-md);
 }
-.yc-emoji-close:hover { color: var(--text-primary); }
-.yc-emoji-cats {
-  display: flex; gap: 2px; padding: 0 8px 6px; overflow-x: auto;
-  scrollbar-width: none;
+.yc-emoji-search:focus-within { border-color: var(--layout-focus, var(--accent)); }
+.yc-emoji-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--layout-ink, var(--text-primary));
+  font: inherit;
+  font-size: .82rem;
 }
-.yc-emoji-cats::-webkit-scrollbar { display: none; }
-.yc-emoji-cats button {
-  background: none; border: none; cursor: pointer; font-size: 16px;
-  padding: 4px 7px; border-radius: 8px; line-height: 1; opacity: .55;
-}
-.yc-emoji-cats button:hover { opacity: 1; background: rgba(255,255,255,0.08); }
-.yc-emoji-cats button.on { opacity: 1; background: rgba(var(--shadow-glow), 0.22); }
-.yc-emoji-scroll {
-  height: 232px; overflow-y: auto; overflow-x: hidden; position: relative;
-  padding: 0 8px; scrollbar-width: thin;
-}
-.yc-emoji-layer { position: relative; width: 100%; }
+.yc-emoji-search input::placeholder { color: var(--layout-muted, var(--text-muted)); }
+.yc-emoji-head svg { flex: none; width: 16px; height: 16px; }
+.yc-emoji-close,
+.yc-emoji-cats button,
 .yc-emoji-cell {
-  position: absolute; top: 0; left: 0; width: 34px; height: 34px;
-  display: grid; place-items: center; font-size: 21px; line-height: 1;
-  background: none; border: none; cursor: pointer; border-radius: 8px; padding: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
 }
-.yc-emoji-cell:hover { background: rgba(255,255,255,0.12); }
-.yc-emoji-foot {
-  height: 26px; padding: 0 12px; display: flex; align-items: center;
-  font-size: 11.5px; color: var(--text-muted); border-top: 1px solid var(--border);
+.yc-emoji-close {
+  width: 32px;
+  height: 32px;
+  color: var(--layout-muted, var(--text-muted));
 }
-.yc-emoji-empty { padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px; }
+.yc-emoji-cats {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(20px, 1fr));
+  flex: none;
+  gap: 2px;
+  margin-inline: 8px;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--layout-inset-surface, var(--bg-tertiary));
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: var(--radius-md);
+}
+.yc-emoji-cats button {
+  min-height: 28px;
+  font-size: 15px;
+  line-height: 1;
+}
+.yc-emoji-cats button .yc-twemoji { width: 1em; height: 1em; margin: 0; }
+.yc-emoji-cats button:not(:is([aria-pressed="true"], :hover, :focus-visible)) {
+  filter: saturate(.45);
+  opacity: .75;
+}
+.yc-emoji-close:is(:hover, :focus-visible),
+.yc-emoji-cats button:is(:hover, :focus-visible),
+.yc-emoji-cell:is(:hover, :focus-visible) {
+  color: var(--layout-ink, var(--text-primary));
+  background: var(--layout-hover, var(--bg-hover));
+}
+.yc-emoji-cats button[aria-pressed="true"],
+#ycEmojiBtn[aria-expanded="true"] {
+  color: var(--layout-ink, var(--text-primary));
+  border-color: var(--layout-edge, var(--border));
+  background: var(--layout-active, var(--bg-hover));
+}
+.yc-emoji-pop button:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: -2px;
+}
+.yc-emoji-label {
+  display: flex;
+  justify-content: space-between;
+  flex: none;
+  gap: 8px;
+  padding: 7px 12px 4px;
+  color: var(--layout-muted, var(--text-muted));
+  font-size: .75rem;
+  font-weight: 600;
+}
+.yc-emoji-label > :first-child { flex: none; }
+.yc-emoji-active-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--layout-ink, var(--text-primary));
+}
+.yc-emoji-scroll {
+  position: relative;
+  height: 204px;
+  min-height: 0;
+  padding-inline: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--layout-track, var(--border-hover)) transparent;
+  scrollbar-gutter: stable;
+}
+.yc-emoji-layer { position: relative; outline: none; }
+.yc-emoji-cell {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34px;
+  height: 34px;
+  font-size: 21px;
+  line-height: 1;
+}
+.yc-emoji-layer:focus .yc-emoji-cell[aria-selected="true"] {
+  border-color: var(--layout-focus, var(--accent));
+  background: var(--layout-active, var(--bg-hover));
+}
+.yc-emoji-empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--layout-muted, var(--text-muted));
+  text-align: center;
+  font-size: .82rem;
+}
+body.performance-mode .yc-emoji-pop { background: var(--bg-secondary) !important; }
 
 .yc-react-picker {
-  display: none; position: absolute; z-index: 30;
-  background: var(--bg-secondary); border: 1px solid var(--border-hover);
-  border-radius: 999px; padding: 5px 7px; gap: 2px;
-  box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+  --yc-reaction-cols: 9;
+  --yc-reaction-size: 34px;
+  --yc-reaction-radius: 999px;
+  display: none; position: absolute; z-index: 41;
+  box-sizing: border-box; width: max-content; max-width: calc(100% - 16px);
+  grid-template-columns: repeat(var(--yc-reaction-cols), var(--yc-reaction-size));
+  align-items: center; justify-content: center; gap: 2px; padding: 5px;
 }
-.yc-react-picker.open { display: flex; }
-.yc-react-picker button {
-  background: none; border: none; cursor: pointer; font-size: 18px;
-  line-height: 1; padding: 4px 5px; border-radius: 8px;
+/* The reaction picker is an extension of the message-action toolbar,
+   not a separate rectangular menu. Use the same surface and circular controls. */
+#ycPanel #ycReactPicker {
+  background: var(--yc-action-surface, var(--bg-elevated, var(--bg-secondary))) !important;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: var(--yc-reaction-radius);
+  color: var(--layout-ink, var(--text-primary));
+  box-shadow: 0 4px 12px #0003;
+  backdrop-filter: blur(14px) saturate(115%);
+  -webkit-backdrop-filter: blur(14px) saturate(115%);
 }
-.yc-react-picker button:hover { background: rgba(255,255,255,0.12); transform: scale(1.15); }
-.yc-react-picker button.mine { background: rgba(var(--shadow-glow), 0.22); }
+body.performance-mode #ycPanel #ycReactPicker {
+  background: var(--bg-secondary) !important;
+  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.yc-react-picker.open { display: grid; }
+#ycPanel #ycReactPicker button {
+  display: grid; place-items: center; box-sizing: border-box;
+  width: var(--yc-reaction-size); height: var(--yc-reaction-size);
+  padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer;
+  font: inherit; font-size: 20px; line-height: 1; color: inherit;
+}
+#ycPanel #ycReactPicker button .yc-twemoji {
+  display: block; width: 20px; height: 20px; margin: 0; object-fit: contain;
+}
+#ycPanel #ycReactPicker button:is(:hover, :focus-visible) {
+  background: var(--layout-hover, var(--bg-hover)) !important;
+  transform: none;
+}
+#ycPanel #ycReactPicker button.mine {
+  background: var(--layout-active, var(--bg-hover)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+#ycPanel #ycReactPicker button:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px;
+}
+#ycPanel #ycReactPicker .yc-react-more {
+  color: var(--layout-muted, var(--text-secondary));
+}
+#ycPanel #ycReactPicker .yc-react-more:hover { color: var(--layout-ink, var(--text-primary)); }
+#ycPanel #ycReactPicker .yc-react-more svg { display: block; width: 17px; height: 17px; }
+
 
 .yc-jam {
   display: none; align-items: center; gap: 9px;
@@ -6805,22 +6927,43 @@ body.effects-open .player-right .effects-toggle-btn {
 }
 .yc-receipt.seen { color: var(--accent); font-weight: 600; }
 
-.yc-reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.yc-reacts {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px;
+  margin: 0; min-width: 0; max-width: 100%;
+}
 .yc-msg.mine .yc-reacts { justify-content: flex-end; }
-.yc-react {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: rgba(255,255,255,0.07); border: 1px solid var(--border);
-  border-radius: 999px; padding: 2px 8px; cursor: pointer;
-  font-size: 12.5px; line-height: 1.5; font-family: inherit;
-  color: var(--text-secondary); transition: var(--transition);
+#ycPanel .yc-react {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  flex: none; box-sizing: border-box; height: 23px; min-width: 32px;
+  padding: 0 6px; border-radius: 999px; cursor: pointer;
+  background: var(--layout-inset-surface, var(--bg-tertiary)) !important;
+  border: 1px solid var(--layout-stroke, var(--border));
+  color: var(--layout-muted, var(--text-secondary));
+  font: inherit; font-size: 12px; line-height: 1;
+  box-shadow: none;
 }
-.yc-react:hover { background: rgba(255,255,255,0.14); border-color: var(--border-hover); }
-.yc-react.mine {
-  background: rgba(var(--shadow-glow), 0.18);
-  border-color: var(--accent);
-  color: var(--text-primary);
+#ycPanel .yc-react:is(:hover, :focus-visible) {
+  background: var(--layout-hover, var(--bg-hover)) !important;
+  border-color: var(--layout-edge, var(--border-hover));
+  color: var(--layout-ink, var(--text-primary));
 }
-.yc-react .n { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#ycPanel .yc-react.mine {
+  background: color-mix(in srgb, var(--accent) 13%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--layout-edge, var(--border)));
+  color: var(--layout-ink, var(--text-primary));
+}
+#ycPanel .yc-react.mine:hover {
+  background: color-mix(in srgb, var(--accent) 23%, var(--layout-inset-surface, var(--bg-tertiary))) !important;
+}
+#ycPanel .yc-react:focus-visible { outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: 1px; }
+.yc-react .n { font-size: 10px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+#ycPanel .yc-react .yc-reaction-emoji {
+  display: grid; place-items: center; flex: none;
+  width: 14px; height: 14px; font-size: 13px; line-height: 1;
+}
+#ycPanel .yc-react .yc-twemoji {
+  display: block; width: 14px; height: 14px; margin: 0; object-fit: contain;
+}
 
 .yc-emoji-fallback { cursor: help; }
 .yc-twemoji {
@@ -6828,7 +6971,7 @@ body.effects-open .player-right .effects-toggle-btn {
   vertical-align: baseline; display: inline-block; object-fit: contain;
 }
 .yc-msg-bubble.jumbo .yc-twemoji { height: 1.05em; width: 1.05em; margin-bottom: -0.12em; }
-.yc-react .yc-twemoji, .yc-emoji-cell .yc-twemoji { height: 1.15em; width: 1.15em; margin-bottom: -0.2em; }
+.yc-emoji-cell .yc-twemoji { height: 1.15em; width: 1.15em; margin-bottom: -0.2em; }
 .yc-mention { color: var(--accent); font-weight: 700; }
 .yc-msg.mine .yc-msg-bubble .yc-mention { color: var(--accent-ink, #0a0a0f); text-decoration: underline; }
 .yc-mention.me {
@@ -6855,6 +6998,56 @@ body.effects-open .player-right .effects-toggle-btn {
 .yc-mention-opt.sel, .yc-mention-opt:hover { background: rgba(255,255,255,0.09); }
 .yc-mention-opt .nm { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
 .yc-mention-opt .sub { font-size: 11px; color: var(--text-muted); margin-left: auto; }
+
+/* Emoji shortcode suggestions */
+.yc-mention-pop.yc-shortcode-pop {
+  inset-inline: var(--yc-pane-gutter, 12px) auto;
+  width: min(336px, calc(100% - var(--yc-pane-gutter, 12px) * 2));
+  padding: 4px;
+  color: var(--layout-ink, var(--text-primary));
+  background: var(--layout-solid, var(--bg-secondary));
+  border-color: var(--layout-edge, var(--border));
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 30px #0005;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--layout-track, var(--border-hover)) transparent;
+}
+.yc-shortcode-pop .yc-mention-opt {
+  gap: 8px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+.yc-shortcode-pop .yc-mention-opt:hover {
+  background: var(--layout-hover, var(--bg-hover));
+}
+.yc-shortcode-pop .yc-mention-opt.sel {
+  border-color: var(--layout-focus, var(--accent));
+  background: var(--layout-active, var(--bg-hover));
+}
+.yc-shortcode-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--layout-inset-surface, var(--bg-tertiary));
+  font: 17px / 1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.yc-shortcode-icon .yc-twemoji {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+}
+.yc-shortcode-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 .82rem / 1.35 ui-monospace, Consolas, monospace;
+}
 
 /* reply / edit chip above the composer */
 .yc-compose-chip {
@@ -6919,20 +7112,85 @@ body.effects-open .player-right .effects-toggle-btn {
 
 .yc-edited { font-size: 10.5px; opacity: .6; margin-left: 5px; }
 
-/* hover actions */
+/* Align the controls to the bubble, independently of quotes and receipts. */
+.yc-msg-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.yc-msg.mine .yc-msg-line { flex-direction: row-reverse; }
+.yc-msg-line > .yc-msg-bubble { min-width: 0; }
+
+/* Shared glass surface for message actions and their reaction picker. */
+#ycPanel {
+  --yc-action-surface: color-mix(in srgb, var(--layout-solid, var(--bg-secondary)) 78%, transparent);
+}
+/* Reserve the same space before and after showing the actions. */
 .yc-msg-actions {
-  display: flex; gap: 2px; align-self: center; flex-shrink: 0;
-  opacity: 0; transition: opacity .15s ease;
+  --yc-actions-enter: -3px;
+  display: flex;
+  align-self: center;
+  flex: none;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 999px;
+  background: var(--bg-elevated, var(--bg-secondary));
+  background: var(--yc-action-surface, var(--bg-elevated, var(--bg-secondary)));
+  opacity: 0;
+  pointer-events: none;
 }
-.yc-msg:hover .yc-msg-actions { opacity: 1; }
-.yc-msg-actions button {
-  background: rgba(255,255,255,0.07); border: 1px solid var(--border);
-  color: var(--text-muted); width: 26px; height: 26px; border-radius: 8px;
-  cursor: pointer; display: grid; place-items: center; padding: 0;
+.yc-msg.mine .yc-msg-actions { --yc-actions-enter: 3px; }
+.yc-msg:is(:hover, :focus-within) .yc-msg-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
-.yc-msg-actions button:hover { color: var(--text-primary); background: rgba(255,255,255,0.15); }
-.yc-msg-actions svg { width: 13px; height: 13px; }
-@media (hover: none) { .yc-msg-actions { opacity: .55; } }
+.yc-msg-actions > button {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--layout-muted, var(--text-secondary));
+  background: transparent;
+  cursor: pointer;
+}
+.yc-msg-actions > button:is(:hover, :focus-visible) {
+  color: var(--layout-ink, var(--text-primary));
+  background: var(--layout-hover, var(--bg-hover));
+}
+.yc-msg-actions > button:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent)) !important;
+  outline-offset: -2px;
+}
+.yc-msg-actions > .yc-msg-delete:is(:hover, :focus-visible) {
+  color: var(--layout-ink, var(--text-primary));
+  background: color-mix(in srgb, #db565f 28%, var(--layout-hover, var(--bg-hover)));
+}
+.yc-msg-actions > button:disabled { opacity: .45; cursor: default; }
+.yc-msg-actions svg { width: 15px; height: 15px; pointer-events: none; }
+
+body.performance-mode .yc-msg-actions { background: var(--bg-secondary); }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) .yc-msg-actions {
+    transition: opacity 130ms ease, translate 200ms cubic-bezier(.22, 1, .36, 1);
+  }
+  body:not(.performance-mode) .yc-msg-actions > button {
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) .yc-msg:not(:hover, :focus-within) .yc-msg-actions {
+      translate: var(--yc-actions-enter) 0;
+    }
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .yc-msg-actions { opacity: 1; pointer-events: auto; }
+}
 
 .yc-uploading {
   display: none; align-items: center; gap: 8px;
@@ -7271,10 +7529,7 @@ body.performance-mode .yc-handle-wrap { background: var(--bg-tertiary) !importan
 }
 
 @media (max-width: 900px) {
-  .yc-panel { width: 100vw; }
   .yc-announce-label { display: none; }
-  /* panel covers the screen at this size, so there's nothing left to squish */
-  body.yc-chat-open .app { margin-right: 0; }
 }
 
 
@@ -7456,58 +7711,6 @@ body.sidebar-bottom .app .player    { grid-column: 2 !important; grid-row: 1 / -
   body.sidebar-bottom .app { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) auto auto !important; }
   body.sidebar-bottom .app .player  { grid-column: 1 !important; grid-row: 2 !important; }
   body.sidebar-bottom .app > .sidebar { grid-column: 1 !important; grid-row: 3 !important; }
-}
-
-/* ==========================================================================
-   YOUTIFY CHAT — mix of original chat + lyrics panel
-   (floating + rounded + pushes app like lyrics; keeps the chat's accent glow,
-   deeper shadow and smoother slide-in)
-   ========================================================================== */
-.yc-panel {
-  width: 410px;
-  max-width: none;
-  top: 12px;
-  right: 12px;
-  height: calc(100vh - 24px);
-  border-radius: 26px;
-  overflow: hidden;
-  transform: translateX(calc(100% + 28px));
-  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-  background:
-    radial-gradient(900px 340px at 100% 0%, rgba(var(--shadow-glow), 0.14), transparent 65%),
-    color-mix(in srgb, var(--bg-primary) 80%, transparent);
-  border: 1px solid var(--glass-border-color, var(--border));
-  backdrop-filter: blur(14px) saturate(125%);
-  -webkit-backdrop-filter: blur(14px) saturate(125%);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--glass-tint, #fff) 16%, rgba(255,255,255,0.2)),
-    -18px 0 60px rgba(0,0,0,0.45);
-}
-
-.yc-panel.open {
-  transform: translateX(0);
-}
-
-body.yc-chat-open .app {
-  margin-right: 422px;
-}
-
-@media (max-width: 900px) {
-  .yc-panel {
-    inset: 10px;
-    width: auto;
-    height: auto;
-    border-radius: 24px;
-    transform: translateY(calc(100% + 20px));
-  }
-
-  .yc-panel.open {
-    transform: translateY(0);
-  }
-
-  body.yc-chat-open .app {
-    margin-right: 0;
-  }
 }
 
 /* ==========================================================================
@@ -7698,3 +7901,1195 @@ html.christmas { color-scheme:dark; --bg-primary:#081e19!important; --bg-seconda
     .winter-snake canvas {display:block;width:min(100%,52dvh);height:auto;aspect-ratio:1;margin:0 auto;border:1px solid #345b42;border-radius:12px;touch-action:none;background:#061610;}
     .snake-note {color:#b8cdbd;font-size:12px;line-height:1.5;margin:10px 0}.snake-status {min-height:20px;color:#f5d38e;margin:8px 0;text-align:center;}
     .snake-pad {display:grid;grid-template-columns:repeat(3,38px);grid-template-rows:repeat(2,34px);gap:4px;justify-content:center;margin-top:10px}.snake-pad button{padding:3px}.snake-pad [data-dir=up]{grid-column:2}.snake-pad [data-dir=left]{grid-column:1;grid-row:2}.snake-pad [data-dir=down]{grid-column:2;grid-row:2}.snake-pad [data-dir=right]{grid-column:3;grid-row:2}
+
+/* ===== Dev motion studies: flat, interaction-driven microanimations =====
+   Keep the existing layout, hit targets, artwork and audio-clock rendering.
+   No continuous animation, 3D transforms, animated blur or layout transitions. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) {
+    --ym-spring: cubic-bezier(.22, 1.35, .36, 1);
+    --ym-settle: cubic-bezier(.22, 1, .36, 1);
+    --ym-fast: 140ms;
+    --ym-normal: 240ms;
+  }
+
+  /* The hit target stays in place; only its icon compresses and rebounds. */
+  body:not(.performance-mode) :is(.player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .lyrics-toggle-btn, .effects-toggle-btn, .yc-attach,
+    .yc-send, .app-dialog-close, .sidecar-icon-button, .nav-item, .nav-item-click,
+    .settings-tab, .yc-tab, .yc-me-btn) > :is(svg, .nav-icon, .yc-exp-tab-icon) {
+    transition: scale var(--ym-normal) var(--ym-spring),
+      opacity var(--ym-fast) ease, color var(--ym-fast) ease;
+  }
+  body:not(.performance-mode) :is(.player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .lyrics-toggle-btn, .effects-toggle-btn, .yc-attach,
+    .yc-send, .app-dialog-close, .sidecar-icon-button, .nav-item, .nav-item-click,
+    .settings-tab, .yc-tab, .yc-me-btn):not(:disabled):not([aria-disabled="true"]):active
+    > :is(svg, .nav-icon, .yc-exp-tab-icon) {
+    scale: .83;
+    transition-duration: 80ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Soft tactile feedback on standalone buttons; keep menus and rows anchored. */
+  body:not(.performance-mode) :is(.btn, .player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .yc-send, .yc-attach, .app-dialog-close, .sidecar-icon-button) {
+    transition-property: scale, transform, opacity, color, background-color, border-color;
+    transition-duration: var(--ym-normal), var(--ym-normal), var(--ym-fast),
+      var(--ym-fast), var(--ym-fast), var(--ym-fast);
+    transition-timing-function: var(--ym-spring), var(--ym-settle), ease, ease, ease, ease;
+  }
+  body:not(.performance-mode) :is(.btn, .player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .yc-send, .yc-attach, .app-dialog-close, .sidecar-icon-button)
+    :where(svg) { transform-origin: center; }
+  body:not(.performance-mode) :is(.btn, .player-btn, .volume-btn, .queue-utility-btn,
+    .queue-action-btn, .yc-send, .yc-attach, .app-dialog-close, .sidecar-icon-button):not(:disabled):not([aria-disabled="true"]):active {
+    scale: .96;
+    transition-duration: 80ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Navigation changes are a restrained color/ink transition, not moving rows. */
+  body:not(.performance-mode) :is(#app .nav-item, #app .nav-item-click,
+    #settingsModal .settings-tab, #ycWorkspace #ycPanel .yc-tab, #ycPanel .yc-tab) {
+    transition: background-color 180ms ease, border-color 180ms ease, color 140ms ease;
+  }
+
+  /* Springy switch thumb using the existing checked state and travel distance. */
+  body:not(.performance-mode) .toggle-slider {
+    transition: background-color 180ms ease, border-color 180ms ease;
+  }
+  body:not(.performance-mode) .toggle-slider .slider-thumb {
+    transition: transform 280ms var(--ym-spring), scale 200ms var(--ym-spring),
+      background-color 140ms ease;
+    transform-origin: center;
+  }
+  body:not(.performance-mode) .toggle-slider:not(:disabled):active .slider-thumb {
+    scale: 1.13 .88;
+    transition-duration: 90ms;
+  }
+
+  /* Existing open states drive one-shot entrances, with no JS timers or reflow. */
+  @keyframes ym-dialog-in {
+    from { opacity: 0; translate: 0 9px; scale: .975; }
+    70% { opacity: 1; translate: 0 -1px; scale: 1.005; }
+    to { opacity: 1; translate: 0 0; scale: 1; }
+  }
+  @keyframes ym-popover-in {
+    from { opacity: 0; scale: .96; }
+    to { opacity: 1; scale: 1; }
+  }
+  body:not(.performance-mode) :is(.app-dialog-overlay.active > .app-dialog,
+    dialog.app-dialog[open], .modal-overlay.active > .modal) {
+    animation: ym-dialog-in 270ms var(--ym-settle);
+  }
+  body:not(.performance-mode) :is(.yc-emoji-pop.open, .yc-mention-pop.open,
+    .yc-react-picker.open, .queue-overflow-menu.open) {
+    animation: ym-popover-in 180ms var(--ym-settle);
+  }
+  body:not(.performance-mode) :is(.yc-emoji-pop.open, .yc-mention-pop.open) {
+    transform-origin: bottom left;
+  }
+  body:not(.performance-mode) .queue-overflow-menu.open {
+    transform-origin: top right;
+  }
+
+  /* Do not animate virtualized emoji positions or keyboard navigation. */
+  body:not(.performance-mode) .yc-emoji-cats button {
+    transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  }
+  body:not(.performance-mode) .yc-emoji-cell > .yc-twemoji {
+    transition: scale 200ms var(--ym-spring);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) .yc-emoji-cell:hover > .yc-twemoji { scale: 1.12; }
+  }
+  body:not(.performance-mode) .yc-emoji-cell:active > .yc-twemoji {
+    scale: .88;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) .yc-emoji-search {
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  /* Keep toast centering and visibility behavior; refine only the travel curve. */
+  body:not(.performance-mode) .toast {
+    transition: transform 300ms var(--ym-spring), opacity 180ms ease,
+      visibility 0s linear 300ms;
+  }
+  body:not(.performance-mode) .toast.show {
+    transition: transform 300ms var(--ym-spring), opacity 180ms ease, visibility 0s;
+  }
+}
+
+/* ===== Dev motion studies, pass 2: playback, selection and feedback ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* Animate the glyph, not the playback control or its surrounding layout.
+     The player updates the glyph only when its actual state changes. */
+  @keyframes ym-glyph-in {
+    from { opacity: .35; scale: .76; }
+    65% { opacity: 1; scale: 1.055; }
+    to { opacity: 1; scale: 1; }
+  }
+  body:not(.performance-mode) :is(#playPauseBtn > svg > rect,
+    #playPauseBtn > svg > polygon, #fullLyricsPlayIcon > rect,
+    #fullLyricsPlayIcon > path, #repeatBtn > svg > text,
+    #fullLyricsRepeatOne) {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ym-glyph-in 220ms var(--ym-settle);
+  }
+
+  /* Match the main player feel in Big Lyrics without touching lyric timing,
+     the artwork, the seek clock, or existing view transitions. */
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon {
+    transition: transform 220ms var(--ym-spring), color 140ms ease,
+      background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon > svg {
+    transition: scale 220ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon:not(:disabled):active > svg {
+    scale: .88;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer .full-lyrics-icon:not(:disabled):active {
+    transition-duration: 85ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Selection feedback on existing check marks, without moving the row. */
+  body:not(.performance-mode) .track-select-item .checkbox {
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+  body:not(.performance-mode) .track-select-item .checkbox::after {
+    scale: .65;
+    transition: scale 230ms var(--ym-spring), opacity 100ms ease;
+  }
+  body:not(.performance-mode) .track-select-item.selected .checkbox::after {
+    scale: 1;
+  }
+  body:not(.performance-mode) .color-swatch {
+    transition: transform 240ms var(--ym-spring), border-color 160ms ease,
+      opacity 140ms ease;
+  }
+  body:not(.performance-mode) .color-swatch:active {
+    scale: .92;
+    transition: scale 80ms ease-out, transform 160ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .color-swatch:not(:active) {
+    transition-property: scale, transform, border-color, opacity;
+    transition-duration: 220ms, 240ms, 160ms, 140ms;
+    transition-timing-function: var(--ym-spring), var(--ym-spring), ease, ease;
+  }
+
+  /* Match menu motion to the existing positioning and open-state handlers. */
+  body:not(.performance-mode) :is(.track-context-menu.open, .yc-share-pop.open) {
+    animation: ym-popover-in 180ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .track-context-menu.open { transform-origin: top left; }
+  body:not(.performance-mode) .yc-share-pop.open { transform-origin: bottom left; }
+  body:not(.performance-mode) :is(.track-context-menu, .queue-overflow-menu) button {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  /* Reactions respond to the pointer only; message rendering stays unchanged. */
+  body:not(.performance-mode) :is(.yc-react, .yc-react-picker button) {
+    transition: background-color 140ms ease, border-color 140ms ease,
+      color 140ms ease, transform 220ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.yc-react, .yc-react-picker button) .yc-twemoji {
+    transition: scale 220ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body:not(.performance-mode) :is(.yc-react, .yc-react-picker button):active .yc-twemoji {
+    scale: .8;
+    transition-duration: 80ms;
+  }
+
+  /* Shortcode suggestions stay stationary. Arrow-key selection remains instant. */
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) .yc-shortcode-pop .yc-mention-opt:not(.sel):hover
+      .yc-shortcode-icon .yc-twemoji { scale: 1.12; }
+  }
+  body:not(.performance-mode) .yc-shortcode-pop .yc-shortcode-icon .yc-twemoji {
+    transition: scale 170ms var(--ym-spring);
+  }
+  body:not(.performance-mode) .yc-shortcode-pop .yc-mention-opt:active
+    .yc-shortcode-icon .yc-twemoji {
+    scale: .88;
+    transition-duration: 80ms;
+  }
+
+  /* Subtle focus feedback without transitions on textarea dimensions. */
+  body:not(.performance-mode) #ycPanel .yc-composer {
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+}
+
+/* ===== Dev motion studies, pass 3: navigation and panel continuity ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* The marker travels between actual tab positions, including wrapped mobile
+     settings tabs. Existing selected fills, focus rings and hit areas remain. */
+  @keyframes ym-tab-travel {
+    from { translate: var(--ym-tab-x, 0px) var(--ym-tab-y, 0px); opacity: .65; }
+    to { translate: 0 0; opacity: 1; }
+  }
+  body:not(.performance-mode) :is(#settingsModal .settings-tab, #ycPanel .yc-tab) {
+    position: relative;
+  }
+  body:not(.performance-mode) :is(#settingsModal .settings-tab[aria-selected="true"],
+    #ycPanel .yc-tab.active)::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+    inset-inline-start: calc(50% - 8px);
+    bottom: 2px;
+    width: 16px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--layout-focus, var(--accent));
+    animation: ym-tab-travel 290ms var(--ym-spring);
+  }
+
+  /* One short section entrance, not an animation on each card or control. */
+  @keyframes ym-section-in {
+    from { opacity: .65; translate: 0 5px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  body:not(.performance-mode) #settingsModal .settings-page:not([hidden]) {
+    animation: ym-section-in 210ms var(--ym-settle);
+  }
+
+  /* Queue opening: animate the panel once instead of every regenerated row.
+     No change to autoplay, queue ordering, seek position or the lyric renderer. */
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsQueuePanel:not([hidden]) {
+    animation: ym-section-in 230ms var(--ym-settle);
+  }
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsQueuePanel button {
+    animation: none;
+    transition: background-color 140ms ease, transform 200ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .uq-panel.open {
+    animation: ym-dialog-in 240ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .uq-menu {
+    transform-origin: top left;
+    animation: ym-popover-in 170ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .uq-menu button {
+    transition: background-color 130ms ease, color 130ms ease;
+  }
+
+  /* Tactile feedback on queue tools without animating drag/reorder rows. */
+  body:not(.performance-mode) :is(.uq-clear, .uq-item-more, .uq-item-remove,
+    .uq-toggle-btn, .lyrics-fetch-btn, .lyrics-popout-btn) {
+    transition: color 140ms ease, background-color 140ms ease,
+      border-color 140ms ease, opacity 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.uq-clear, .uq-item-more, .uq-item-remove,
+    .uq-toggle-btn, .lyrics-fetch-btn, .lyrics-popout-btn):not(:disabled):active {
+    scale: .94;
+    transition-duration: 80ms;
+  }
+}
+
+/* ===== Dev motion studies, pass 4: library interactions ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep cards and list rows stationary. Animate only the cover and existing
+     affordances, and never start animations when search results are rebuilt. */
+  body:not(.performance-mode) #mainContent .album-card {
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+  body:not(.performance-mode) #mainContent .album-card:is(:hover, :active) {
+    transform: none;
+  }
+  body:not(.performance-mode) #mainContent .album-card::before {
+    transition: opacity 150ms ease;
+  }
+  body:not(.performance-mode) #mainContent .album-card :is(img, .pl-cover) {
+    transition: scale 240ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body:not(.performance-mode) #mainContent .album-card:hover img {
+    transform: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) #mainContent .album-card:hover > :is(img, .pl-cover) {
+      scale: 1.025;
+    }
+  }
+  body:not(.performance-mode) #mainContent .album-card:active > :is(img, .pl-cover) {
+    scale: .97;
+    transition-duration: 90ms;
+  }
+
+  /* No transition on row layout, positioning, drag state or artwork filters. */
+  body:not(.performance-mode) #mainContent :is(.queue-item, .result-item,
+    .top-track-item, .saved-track-item, .tracklist-row, .pl-row) {
+    transition-property: background-color, border-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease;
+  }
+  body:not(.performance-mode) #mainContent :is(.queue-item, .top-track-item)
+    :is(.queue-img, img) {
+    transition: scale 220ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #mainContent .queue-item:hover .queue-img {
+    transform: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) #mainContent :is(.queue-item, .top-track-item):hover
+      :is(.queue-img, img) { scale: 1.035; }
+  }
+
+  /* Focus feedback on the existing inputs, with no change to width or position. */
+  body:not(.performance-mode) #mainContent :is(.search-input, .search-panel-input) {
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  }
+  body:not(.performance-mode) #mainContent .search-icon > svg {
+    transition: scale 220ms var(--ym-spring), opacity 140ms ease;
+  }
+  body:not(.performance-mode) #mainContent .search-input:focus + .search-icon > svg {
+    scale: 1.09;
+  }
+
+  body:not(.performance-mode) #mainContent :is(.album-actions, .layout-playlist-actions)
+    button > svg,
+  body:not(.performance-mode) #mainContent .pl-icon-btn > svg {
+    transition: scale 220ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #mainContent :is(.album-actions, .layout-playlist-actions)
+    button:not(:disabled):active > svg,
+  body:not(.performance-mode) #mainContent .pl-icon-btn:not(:disabled):active > svg {
+    scale: .8;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #mainContent .pl-icon-btn {
+    transition: background-color 140ms ease, color 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #mainContent .pl-icon-btn:not(:disabled):active {
+    scale: .93;
+  }
+}
+
+/* ===== Dev motion studies, pass 5: tactile tools and sliders ===== */
+@media (prefers-reduced-motion: no-preference) {
+  /* Only the thumb scales; the seek and volume positions remain exact. */
+  body.big-lyrics-layout:not(.performance-mode) #player
+    :is(#progressBar, .player-right .volume-slider)::after {
+    transition: scale 200ms var(--ym-spring);
+    transform-origin: center;
+  }
+  body.big-lyrics-layout:not(.performance-mode) #player
+    :is(#progressBar, .player-right .volume-slider):is(:active, .is-dragging)::after {
+    scale: 1.22;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsProgressFill::after {
+    transition: opacity 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #fullLyricsPlayer #fullLyricsProgress:is(:active, .is-dragging)
+    #fullLyricsProgressFill::after {
+    scale: 1.2;
+    transition-duration: 80ms;
+  }
+
+  /* Native range controls respond independently of playback and EQ values.
+     Browser-specific thumb rules are kept separate for compatibility. */
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"])::-webkit-slider-thumb {
+    transition: scale 200ms var(--ym-spring), transform 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"]):active::-webkit-slider-thumb {
+    scale: 1.18;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"])::-moz-range-thumb {
+    transition: scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(.eq-slider input[type="range"],
+    #fullLyricsVolume, .crossfade-control input[type="range"]):active::-moz-range-thumb {
+    scale: 1.18;
+    transition-duration: 80ms;
+  }
+
+  /* Layout editing: never interpolate element geometry or drag positions. */
+  body:not(.performance-mode) #devLayoutCanvas .dev-editor-tabs span {
+    transition: color 150ms ease, background-color 180ms ease;
+  }
+  body:not(.performance-mode) #devLayoutCanvas .dev-editor-icon > svg {
+    transition: transform 240ms var(--ym-settle), scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #devLayoutCanvas .dev-editor-icon:active > svg {
+    scale: .83;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) #devLayoutCanvas:not([data-dragging]) .dev-panel-tools {
+    transition: opacity 180ms ease;
+  }
+  body:not(.performance-mode) #devLayoutCanvas[data-dragging] .dev-panel-tools {
+    transition: none;
+  }
+  body:not(.performance-mode) #devLayoutCanvas .dev-piece > span:first-child {
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  /* Duplicate layout widgets and developer tools share the same feedback. */
+  body:not(.performance-mode) :is(.layout-widget button, #devConsole .console-tool-button,
+    #devConsole .console-window-action, #devConsole .console-run) {
+    transition: scale 210ms var(--ym-spring), color 140ms ease,
+      background-color 140ms ease, border-color 140ms ease;
+  }
+  body:not(.performance-mode) :is(.layout-widget button, #devConsole .console-tool-button,
+    #devConsole .console-window-action, #devConsole .console-run):not(:disabled):active {
+    scale: .95;
+    transition-duration: 80ms;
+  }
+  body:not(.performance-mode) .layout-widget button > svg {
+    transition: scale 210ms var(--ym-spring);
+  }
+  body:not(.performance-mode) .layout-widget button:not(:disabled):active > svg {
+    scale: .84;
+    transition-duration: 80ms;
+  }
+}
+
+/* ===== Dev motion studies, pass 6: flat mini-player and remaining tools ===== */
+/* The existing flipped/show-queue classes remain the single source of truth.
+   Keep all three faces mounted for native lyrics, EQ and queue state. */
+#player #playerEmbedStage {
+  transform: none;
+  transform-style: flat;
+}
+#player #playerEmbedStage .player-embed-face {
+  transform: none;
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+#player #playerEmbedStage:not(.flipped):not(.show-queue) .player-embed-lyrics,
+#player #playerEmbedStage.flipped:not(.show-queue) .player-embed-eq,
+#player #playerEmbedStage.show-queue .player-embed-queue {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+/* No large lyric surface is transformed or animated; only its header enters. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) #player #playerEmbedStage .player-embed-face {
+    transition: opacity 160ms var(--ym-settle);
+  }
+  body:not(.performance-mode) #player #playerEmbedStage .player-embed-lyrics {
+    transition: none;
+  }
+  body:not(.performance-mode) #player #playerEmbedStage:not(.flipped):not(.show-queue)
+    .player-embed-lyrics > .player-embed-header {
+    animation: ym-section-in 190ms var(--ym-settle);
+  }
+
+  body:not(.performance-mode) #layoutMobileTools:popover-open {
+    transform-origin: bottom right;
+    animation: ym-popover-in 180ms var(--ym-settle);
+  }
+  body:not(.performance-mode) #layoutMobileTools button {
+    transition: background-color 140ms ease, color 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #layoutMobileTools button:not(:disabled):active {
+    scale: .97;
+    transition-duration: 80ms;
+  }
+
+  body:not(.performance-mode) :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker)
+    :is(.full-lyrics-source-option, .full-lyrics-settings-action) {
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  body:not(.performance-mode) :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker)
+    .full-lyrics-settings-action > svg {
+    transition: scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker)
+    .full-lyrics-settings-action:not(:disabled):active > svg {
+    scale: .83;
+    transition-duration: 80ms;
+  }
+
+  body:not(.performance-mode) .yc-lightbox.show img {
+    animation: ym-dialog-in 230ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .yc-lightbox-bar :is(a, button) {
+    transition: background-color 140ms ease, scale 200ms var(--ym-spring);
+  }
+  body:not(.performance-mode) .yc-lightbox-bar :is(a, button):active {
+    scale: .95;
+    transition-duration: 80ms;
+  }
+}
+
+/* ===== Dev motion studies, pass 7: reversible menu transitions ===== */
+/* Progressive enhancement: unsupported browsers keep the one-shot entrances
+   from earlier passes. Closing never delays the actual menu state or focus. */
+@supports (transition-behavior: allow-discrete) {
+  @media (prefers-reduced-motion: no-preference) {
+    body:not(.performance-mode) :is(.queue-overflow-menu, .track-context-menu,
+      .yc-emoji-pop, .yc-share-pop, .yc-react-picker) {
+      animation: none;
+      opacity: 0;
+      scale: .975;
+      pointer-events: none;
+      transition: opacity 135ms ease, scale 150ms var(--ym-settle),
+        display 150ms allow-discrete;
+    }
+    body:not(.performance-mode) :is(.queue-overflow-menu.open, .track-context-menu.open,
+      .yc-emoji-pop.open, .yc-share-pop.open, .yc-react-picker.open) {
+      animation: none;
+      opacity: 1;
+      scale: 1;
+      pointer-events: auto;
+      transition: opacity 160ms ease, scale 200ms var(--ym-settle),
+        display 200ms allow-discrete;
+    }
+    @starting-style {
+      body:not(.performance-mode) :is(.queue-overflow-menu.open, .track-context-menu.open,
+        .yc-emoji-pop.open, .yc-share-pop.open, .yc-react-picker.open) {
+        opacity: 0;
+        scale: .975;
+      }
+    }
+    body:not(.performance-mode) :is(.queue-overflow-menu, .track-context-menu) {
+      transform-origin: top left;
+    }
+    body:not(.performance-mode) .queue-overflow-menu { transform-origin: top right; }
+    body:not(.performance-mode) :is(.yc-emoji-pop, .yc-share-pop) {
+      transform-origin: bottom left;
+    }
+  }
+}
+
+/* Fade outgoing EQ/queue faces only; lyrics never become a large animated
+   layer. Inactive faces remain inert from the synchronous switching logic. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) #player #playerEmbedStage
+    :is(.player-embed-eq, .player-embed-queue) {
+    transition: opacity 150ms var(--ym-settle), visibility 0s linear 150ms;
+  }
+  body:not(.performance-mode) #player #playerEmbedStage.flipped:not(.show-queue) .player-embed-eq,
+  body:not(.performance-mode) #player #playerEmbedStage.show-queue .player-embed-queue {
+    transition: opacity 180ms var(--ym-settle), visibility 0s;
+  }
+}
+
+/* Feedback for changes to the library, search and chat. */
+.ym-count { white-space: nowrap; }
+.ym-count-digit { display: inline-block; }
+
+.ym-confetti,
+.ym-input-ghost {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+.ym-confetti > span {
+  position: absolute;
+  width: 4px;
+  height: 8px;
+  border-radius: 2px;
+}
+.ym-confetti > span:nth-child(3n) { height: 4px; }
+.ym-input-ghost {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.ym-search-status { padding: 0 0 4px; }
+.ym-search-skeleton { display: grid; gap: 10px; }
+.ym-search-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--layout-inset-surface, var(--bg-secondary));
+}
+.ym-search-placeholder > span { flex: 0 0 min(100px, 28%); height: 70px; }
+.ym-search-placeholder div { flex: 1; display: grid; gap: 8px; }
+.ym-search-placeholder div span:first-child { width: 64%; height: 13px; }
+.ym-search-placeholder div span:last-child { width: 40%; height: 10px; }
+.ym-search-placeholder span {
+  position: relative;
+  display: block;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--layout-ink, var(--text-primary)) 11%, transparent);
+}
+
+#ycThreadAv.ym-group-avatars {
+  display: flex;
+  justify-content: center;
+  width: 75px;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+#ycThreadAv .ym-group-avatar {
+  width: 25px;
+  height: 25px;
+  font-size: 10px;
+  border: 2px solid var(--layout-surface, var(--bg-primary));
+  background-color: var(--bg-secondary);
+}
+#ycThreadAv .ym-group-avatar:not(:first-child) { margin-inline-start: -6px; }
+
+.ym-checkbox {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.ym-checkbox input[type="checkbox"] {
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 1px solid var(--border-hover, var(--border));
+  border-radius: 5px;
+  cursor: inherit;
+}
+.ym-checkbox input:checked { background: var(--accent); border-color: var(--accent); }
+.ym-checkbox input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ym-checkbox input:disabled { opacity: .6; }
+.ym-checkbox svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--accent-ink, var(--bg-primary));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ym-checkbox path { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.ym-checkbox input:checked + svg path { stroke-dashoffset: 0; }
+
+@media (forced-colors: active) {
+  .ym-checkbox input[type="checkbox"] { appearance: auto; }
+  .ym-checkbox svg { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ym-loading-sweep {
+    from { translate: -105% 0; }
+    to { translate: 105% 0; }
+  }
+  body:not(.performance-mode) .ym-search-placeholder span::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, #ffffff38 0%, #ffffff17 39%, transparent 72%);
+    animation: ym-loading-sweep 1.3s ease-in-out 4 both;
+  }
+  @supports (background-clip: text) {
+    @keyframes ym-text-shimmer {
+      from { background-position: 100% 50%; }
+      to { background-position: 0 50%; }
+    }
+    body:not(.performance-mode) .ym-search-status {
+      width: fit-content;
+      background-image: linear-gradient(105deg, currentColor 40%,
+        var(--text-primary) 50%, currentColor 60%);
+      background-clip: text;
+      background-size: 230% 100%;
+      -webkit-text-fill-color: transparent;
+      animation: ym-text-shimmer 1.3s linear 3;
+    }
+  }
+
+  body:not(.performance-mode) .ym-checkbox path {
+    transition: stroke-dashoffset 180ms var(--ym-settle);
+  }
+  body:not(.performance-mode) .ym-checkbox input { transition: background-color 130ms ease; }
+
+  @keyframes ym-draw-check {
+    0% { stroke-dashoffset: 1; opacity: .5; filter: blur(1px); }
+    70% { filter: blur(0); }
+    100% { stroke-dashoffset: 0; opacity: 1; }
+  }
+  @keyframes ym-favorite-pop {
+    0% { scale: .55; rotate: -12deg; }
+    55% { scale: 1.27; rotate: 8deg; }
+    78% { scale: .94; rotate: -3deg; }
+    100% { scale: 1; rotate: 0deg; }
+  }
+  body:not(.performance-mode) #ynStack .ym-success-check {
+    stroke-dasharray: 1;
+    animation: ym-draw-check 310ms 50ms var(--ym-settle) backwards;
+  }
+  body:not(.performance-mode) #ynStack .ym-favorite-heart {
+    animation: ym-favorite-pop 330ms var(--ym-settle);
+  }
+
+  body:not(.performance-mode) #ycSharePop {
+    transform-origin: var(--ym-menu-origin, 36px) bottom;
+  }
+  @supports (transition-behavior: allow-discrete) {
+    body:not(.performance-mode) #ycSharePop:not(.open) { scale: .9 .82; }
+    body:not(.performance-mode) #ycSharePop.open {
+      transition: opacity 135ms ease, scale 245ms var(--ym-spring), display 245ms allow-discrete;
+    }
+    @starting-style {
+      body:not(.performance-mode) #ycSharePop.open { scale: .84 .69; }
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    body:not(.performance-mode) .ym-playlist-stack { position: relative; isolation: isolate; }
+    body:not(.performance-mode) .ym-playlist-stack::before,
+    body:not(.performance-mode) .ym-playlist-stack::after {
+      content: '';
+      position: absolute;
+      inset: 6px 5px;
+      z-index: -1;
+      border: 1px solid var(--layout-edge, var(--border));
+      border-radius: 8px;
+      background: var(--bg-secondary);
+      transition: translate 280ms var(--ym-spring), rotate 280ms var(--ym-spring);
+    }
+    body:not(.performance-mode) .album-card:hover .ym-playlist-stack::before {
+      translate: -3px -4px;
+      rotate: -5deg;
+    }
+    body:not(.performance-mode) .album-card:hover .ym-playlist-stack::after {
+      translate: 3px -4px;
+      rotate: 5deg;
+    }
+    body:not(.performance-mode) .album-card .ym-playlist-art .pl-cover {
+      transition: scale 260ms var(--ym-spring), translate 260ms var(--ym-spring);
+    }
+    body:not(.performance-mode) .album-card:hover .ym-playlist-art .pl-cover {
+      scale: .965;
+      translate: 0 3px;
+    }
+
+    body:not(.performance-mode) #ycThreadAv .ym-group-avatar {
+      transition: translate 250ms var(--ym-spring), scale 250ms var(--ym-spring);
+    }
+    body:not(.performance-mode) .yc-thread-head:hover #ycThreadAv.ym-group-avatars > :first-child {
+      translate: -5px;
+      scale: 1.06;
+    }
+    body:not(.performance-mode) .yc-thread-head:hover #ycThreadAv.ym-group-avatars > :last-child {
+      translate: 5px;
+      scale: 1.06;
+    }
+  }
+
+  body:not(.performance-mode) .ym-back-arrow {
+    display: inline-block;
+    transition: translate 220ms var(--ym-spring), scale 220ms var(--ym-spring);
+    transform-origin: right;
+  }
+  body:not(.performance-mode) button:is(:hover, :focus-visible) > .ym-back-arrow {
+    translate: -3px;
+    scale: 1.18 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ym-confetti, .ym-input-ghost { display: none; }
+}
+body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
+
+@media (forced-colors: active) {
+  body:not(.performance-mode) .ym-search-status { -webkit-text-fill-color: currentColor; }
+}
+
+/* Motion for opening controls and committing a selection. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ym-control-reveal {
+    from { opacity: 0; translate: 0 var(--ym-reveal-y, 5px); scale: var(--ym-reveal-scale, .94); }
+    to { opacity: 1; translate: none; scale: 1; }
+  }
+
+  @keyframes ym-menu-bloom {
+    from { opacity: 0; scale: var(--ym-menu-start, .86 .70); }
+    to { opacity: 1; scale: 1; }
+  }
+
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu) {
+    transform-origin: calc(100% - 20px) top;
+  }
+  body:not(.performance-mode) #ycReactPicker {
+    --ym-menu-start: .73 .62;
+    transform-origin: var(--ym-reaction-origin, 50% bottom);
+  }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open {
+    animation: ym-menu-bloom 240ms var(--ym-spring);
+  }
+
+  @supports (transition-behavior: allow-discrete) {
+    body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker):not(.open) {
+      scale: .96 .88;
+    }
+    body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open {
+      animation: none;
+      transition: opacity 160ms ease, scale 240ms var(--ym-spring), display 240ms allow-discrete;
+    }
+    @starting-style {
+      body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open {
+        scale: var(--ym-menu-start, .86 .70);
+      }
+    }
+  }
+
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker).open
+    > button:not(:focus-visible),
+  body:not(.performance-mode) .ym-playlist-name-form > :not(:focus-visible) {
+    animation: ym-control-reveal 200ms var(--ym-settle) var(--ym-reveal-delay, 18ms) backwards;
+  }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu).open > button {
+    --ym-reveal-y: -5px;
+    --ym-reveal-scale: .99;
+  }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(2),
+  body:not(.performance-mode) .ym-playlist-name-form > :nth-child(2) { --ym-reveal-delay: 34ms; }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(3),
+  body:not(.performance-mode) .ym-playlist-name-form > :nth-child(3) { --ym-reveal-delay: 50ms; }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(4) { --ym-reveal-delay: 66ms; }
+  body:not(.performance-mode) :is(#queueOverflowMenu, .queue-sort-menu, #ycReactPicker)
+    > button:nth-child(n + 5) { --ym-reveal-delay: 82ms; }
+
+  body:not(.performance-mode) #queueOverflowToggle > span {
+    display: inline-block;
+    transition: rotate 230ms var(--ym-spring), scale 230ms var(--ym-spring);
+  }
+  body:not(.performance-mode) #queueOverflowToggle[aria-expanded="true"] > span {
+    rotate: 90deg;
+    scale: .85;
+  }
+}
+
+/* Skip offscreen chat painting without dropping history, anchors or replies. */
+@supports (content-visibility: auto) {
+  :is(#ycThreadScroll, #ycRoomScroll, #ycNewsScroll) > .yc-msg {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 64px;
+  }
+}
+
+
+/* Directory, news and profiles stay inside the chat pane and use the same
+   surfaces as conversation rows, message bubbles and the composer. */
+#ycPanel :is(#ycViewMe, #ycViewProfile, #ycViewPeople, #ycViewNews) {
+  --yc-detail-line: var(--layout-stroke, var(--border));
+  --yc-detail-ink: var(--layout-ink, var(--text-primary));
+  --yc-detail-muted: var(--layout-muted, var(--text-secondary));
+  --yc-detail-fill: var(--layout-inset-surface, var(--bg-secondary));
+  --yc-detail-hover: var(--layout-hover, var(--bg-hover));
+  --yc-detail-gutter: clamp(10px, 1.6vw, 20px);
+  min-width: 0;
+  overflow: hidden;
+}
+#ycPanel :is(#ycViewPeople, #ycViewNews, .yc-identity-head) h2 { margin: 0; }
+#ycPanel .yc-identity-head .yc-back svg { width: 16px; height: 16px; }
+#ycPanel .yc-identity-head .yc-row-sub { min-width: 0; }
+#ycPanel .yc-me-btn[aria-current="true"] { outline: 1px solid var(--layout-focus, var(--accent)); outline-offset: 2px; }
+#ycPanel .yc-chat-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 10px;
+  color: var(--yc-detail-ink);
+  background: var(--yc-detail-fill);
+  font: inherit;
+  font-size: .78rem;
+  line-height: 1.25;
+  cursor: pointer;
+}
+#ycPanel .yc-chat-action svg { width: 15px; height: 15px; flex: none; }
+#ycPanel .yc-chat-action.quiet { border-color: transparent; background: transparent; color: var(--yc-detail-muted); }
+#ycPanel .yc-chat-action:hover { color: var(--yc-detail-ink); background: var(--yc-detail-hover); }
+#ycPanel .yc-chat-action.primary {
+  border-color: transparent;
+  color: var(--layout-control-ink, var(--accent-ink, #10141d));
+  background: var(--layout-control, var(--accent));
+}
+#ycPanel .yc-chat-action.primary:hover { background: var(--layout-control-hover, var(--accent-hover)); }
+#ycPanel .yc-chat-action:focus-visible,
+#ycPanel .yc-identity-head button:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: -2px;
+}
+#ycPanel .yc-section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--yc-detail-muted);
+  font-size: .8rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* People uses the inbox's search field and stacked rows. A message action
+   remains visible so it is just as easy to reach by touch. */
+#ycPanel .yc-directory-tools,
+#ycWorkspace #ycPanel :is(#ycPeopleList, .yc-account-page) {
+  width: 100%;
+  max-width: 720px;
+  box-sizing: border-box;
+  align-self: center;
+  padding: 10px var(--yc-detail-gutter) 16px;
+  gap: 14px;
+}
+#ycPanel .yc-directory-tools { padding-bottom: 1px; flex: none; }
+#ycWorkspace #ycPanel #ycViewPeople .yc-dm-search { margin: 0; min-height: 36px; }
+#ycPanel .yc-people-section { min-width: 0; flex: none; }
+#ycPanel .yc-people-section .yc-section-label { padding-inline: 3px; }
+#ycPanel .yc-people-rows { display: grid; gap: 4px; }
+#ycWorkspace #ycPanel #ycPeopleList .yc-person-row {
+  min-width: 0;
+  padding: 0 7px 0 0;
+  gap: 4px;
+  cursor: default;
+}
+#ycPeopleList .yc-person-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+#ycWorkspace #ycPanel #ycPeopleList .yc-av { width: 36px; height: 36px; font-size: 14px; }
+#ycPeopleList .yc-row-sub { display: block; }
+#ycPeopleList .yc-person-handle { color: var(--yc-detail-muted); font-weight: 400; font-size: .74rem; }
+#ycPeopleList .yc-row-name > :first-child { flex-shrink: 0; max-width: 100%; }
+#ycPeopleList .yc-statbtn { width: 34px; height: 34px; background: var(--yc-detail-fill); border-radius: 10px; }
+#ycPeopleList .yc-statbtn:hover { background: var(--yc-detail-hover); }
+
+/* Announcements use the same incoming message styling and date separators
+   as the public room. They retain the original scrollport and notice keys. */
+#ycWorkspace #ycPanel #ycNewsScroll .yc-news-entry {
+  max-width: min(95%, 680px);
+  flex-shrink: 0;
+}
+#ycNewsScroll .yc-news-avatar {
+  color: var(--layout-focus, var(--accent));
+  background: var(--yc-detail-fill);
+  border: 1px solid var(--yc-detail-line);
+  box-shadow: none;
+}
+#ycNewsScroll .yc-news-avatar svg { width: 16px; height: 16px; }
+#ycNewsScroll .yc-news-entry .yc-msg-meta { flex-wrap: wrap; }
+#ycNewsScroll .yc-news-entry .yc-msg-bubble { max-width: 100%; }
+
+#ycNewsScroll .yc-news-entry .yc-reacts { gap: 4px; }
+#ycNewsScroll .yc-news-react-add {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  min-height: 29px;
+  padding: 0;
+  color: var(--yc-detail-muted);
+}
+#ycNewsScroll .yc-news-react-add svg { width: 16px; height: 16px; }
+
+#ycWorkspace #ycPanel .yc-profile-page {
+  width: 100%;
+  max-width: 620px;
+  align-self: center;
+  box-sizing: border-box;
+  padding: 12px var(--yc-detail-gutter) 18px;
+  gap: 10px;
+  container-type: inline-size;
+}
+#ycWorkspace #ycPanel .yc-account-page { max-width: 620px; gap: 10px; }
+#ycPanel :is(.yc-profile-intro, .yc-profile-panel) {
+  border: 1px solid var(--yc-detail-line);
+  border-radius: 16px;
+  min-width: 0;
+  flex: none;
+  background: var(--yc-detail-fill);
+}
+#ycPanel .yc-profile-intro {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px 12px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--layout-active, var(--bg-hover)) 42%, var(--yc-detail-fill));
+}
+#ycPanel .yc-profile-intro .yc-av { width: 58px; height: 58px; font-size: 21px; }
+#ycPanel .yc-profile-identity { min-width: 0; }
+#ycPanel .yc-profile-identity h3 { font-size: 1.18rem; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+#ycPanel :is(#ycMeSub, .yc-profile-byline) { margin: 4px 0 0; color: var(--yc-detail-muted); font-size: .8rem; }
+#ycPanel .yc-profile-byline { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+#ycProfileHandle { overflow-wrap: anywhere; }
+#ycProfilePresence { flex: none; white-space: nowrap; }
+#ycProfilePresence::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: .11em;
+}
+#ycProfilePresence.online::before { background: #4ade80; }
+#ycPanel #ycProfileBio {
+  grid-column: 1 / -1;
+  padding: 9px 0 2px;
+  border-top: 1px solid var(--yc-detail-line);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--yc-detail-ink);
+  font-size: .86rem;
+  line-height: 1.45;
+}
+#ycPanel #ycProfileAction { grid-column: 1 / -1; }
+#ycPanel #ycPreviewProfile { grid-column: 1 / -1; }
+#ycPanel .yc-photo-controls { display: flex; flex-wrap: wrap; gap: 2px; margin: 5px -4px -4px; }
+#ycPanel .yc-photo-controls .yc-chat-action { padding-inline: 4px; min-height: 31px; }
+#ycPanel .yc-chat-action:disabled { opacity: .55; cursor: default; background: transparent; }
+#ycPanel .yc-photo-controls svg { width: 14px; height: 14px; }
+#ycPanel .yc-edit-disclosure > summary,
+#ycPanel .yc-profile-chart > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  list-style: none;
+  font-size: .88rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 12px;
+}
+#ycPanel :is(.yc-edit-disclosure, .yc-profile-chart) > summary::-webkit-details-marker { display: none; }
+#ycPanel :is(.yc-edit-disclosure, .yc-profile-chart) > summary:hover { background: var(--yc-detail-hover); }
+#ycPanel :is(.yc-edit-disclosure, .yc-profile-chart) > summary:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: -2px;
+}
+#ycPanel .yc-profile-chevron { width: 16px; height: 16px; color: var(--yc-detail-muted); flex: none; }
+#ycPanel .yc-profile-chart > summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 3px;
+  border: solid var(--yc-detail-muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+#ycPanel .yc-edit-disclosure[open] .yc-profile-chevron { transform: rotate(180deg); }
+#ycPanel .yc-profile-chart[open] > summary::after { transform: rotate(225deg); }
+
+#ycViewMe .yc-account-editor { padding: 4px 12px 12px; color: var(--yc-detail-ink); }
+#ycViewMe .yc-account-fields {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 9px;
+}
+#ycViewMe .yc-field { display: grid; min-width: 0; gap: 4px; }
+#ycViewMe .yc-field label { font-size: .8rem; font-weight: 600; }
+#ycViewMe .yc-bio-field { grid-column: 1 / -1; }
+#ycViewMe :is(.yc-field > input, .yc-handle-wrap, .yc-bio-wrap textarea) {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  border: 1px solid var(--yc-detail-line);
+  border-radius: 9px;
+  background: var(--yc-detail-fill);
+  box-shadow: none;
+  color: var(--yc-detail-ink);
+  font: inherit;
+  font-size: .85rem;
+}
+#ycViewMe :is(.yc-field > input, .yc-handle-wrap) { height: 36px; padding: 0 8px; }
+#ycViewMe .yc-handle-wrap input { padding: 6px 3px !important; font-size: .85rem; }
+#ycViewMe .yc-handle-note { margin: 0; min-height: 0; overflow-wrap: anywhere; }
+#ycViewMe .yc-handle-wrap:focus-within,
+#ycViewMe :is(.yc-field > input, .yc-bio-wrap textarea):focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: -2px;
+}
+#ycViewMe .yc-bio-wrap { margin: 0; }
+#ycViewMe .yc-bio-wrap textarea { display: block; min-height: 64px; padding: 7px 8px 20px; resize: vertical; }
+#ycViewMe .yc-bio-count { bottom: 4px; }
+#ycViewMe .yc-account-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+#ycViewMe .yc-account-actions .primary { margin-inline-start: auto; }
+#ycViewMe .yc-account-actions .yc-note { margin: 0; overflow-wrap: anywhere; }
+#ycViewMe .yc-account-actions .yc-note:empty { display: none; }
+#ycViewMe .yc-account-preferences { padding: 11px 12px 2px; }
+#ycViewMe .yc-account-preferences .setting-toggle-row { padding: 8px 0; border-color: var(--yc-detail-line); }
+#ycViewMe .yc-account-preferences .setting-toggle-label { min-width: 0; }
+#ycViewMe .yc-account-footer { display: flex; justify-content: flex-end; }
+#ycViewMe .yc-account-logout { color: var(--text-danger, var(--yc-detail-muted)); }
+
+#ycProfileDetails { display: grid; gap: 10px; }
+#ycProfileDetails :is(.yc-profile-listening, .yc-profile-stats) { padding: 11px 12px; }
+#ycProfileDetails .yc-profile-track {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--yc-detail-ink);
+  overflow-wrap: anywhere;
+  font-size: .88rem;
+}
+#ycProfileDetails .yc-profile-track > span:last-child { min-width: 0; }
+#ycProfileDetails .yc-profile-stats > p { color: var(--yc-detail-muted); font-size: .82rem; }
+#ycProfileDetails .yc-profile-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 1px 0 0;
+}
+#ycProfileDetails .yc-profile-facts > div { min-width: 0; padding-block: 5px; }
+#ycProfileDetails .yc-profile-facts dt { color: var(--yc-detail-muted); font-size: .75rem; }
+#ycProfileDetails .yc-profile-facts dd { margin: 2px 0 0; font-size: .94rem; overflow-wrap: anywhere; }
+#ycProfileDetails .yc-profile-chart + .yc-profile-chart { border-top: 1px solid var(--yc-detail-line); }
+#ycProfileDetails .yc-profile-track-list { padding: 0 12px 5px; }
+#ycProfileDetails .yc-trow { min-width: 0; padding: 7px 2px; border: 0; background: none; }
+#ycProfileDetails .yc-trow + .yc-trow { border-top: 1px solid var(--yc-detail-line); }
+#ycProfileDetails .yc-trow-p { max-width: 40%; overflow-wrap: anywhere; padding: 0; background: none; color: var(--yc-detail-muted); }
+#ycProfileDetails .yc-profile-updated { margin: 0 2px; color: var(--yc-detail-muted); font-size: .73rem; }
+@container (min-width: 430px) {
+  #ycProfileDetails .yc-profile-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #ycPanel .yc-visitor-intro { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #ycPanel #ycProfileAction { grid-column: 3; grid-row: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ycProfileDetails .yc-eq i { animation: none; }
+}
+body.performance-mode #ycProfileDetails .yc-eq i { animation: none; }

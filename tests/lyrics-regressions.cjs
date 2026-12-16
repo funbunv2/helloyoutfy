@@ -37,17 +37,7 @@ test('a delayed storage lookup cannot overwrite a manual refresh', async () => {
   assert.equal(m.currentSource, 'amlyrics');
   assert.equal(m.parsedLines[0].text, 'Fresh lyrics');
 });
-test('a delayed storage lookup cannot overwrite imported lyrics', async () => {
-  const { manager: m } = fixture();
-  let resolve;
-  m.getLyricsFromDB = () => new Promise(done => resolve = done);
-  const old = m.onTrackChange();
-  await m.importLyricsFile({ size: 20, text: async () => '[00:01]Imported lyrics' });
-  resolve({ source: 'genius', lyrics: 'Old lyrics', parsedLines: [{ text: 'Old lyrics' }] });
-  await old;
-  assert.equal(m.currentSource, 'imported-lrc');
-  assert.equal(m.parsedLines[0].text, 'Imported lyrics');
-});
+
 function popoutFixture() {
   const { ctx, manager } = fixture();
   const doc = { createElement(tag) {
@@ -980,9 +970,11 @@ test('a fresh Genius fallback uses the am-lyrics plain-text display', async () =
   assert.equal(m.currentSource, 'amlyrics'); assert.equal(requests(), 0);
   assert.equal(el.lyrics.length, 2); assert.equal(m.hasSyncedLyrics(), false);
 });
-test('a new LRC import immediately uses am-lyrics display without any provider calls', async () => {
-  const { manager: m, el, requests } = cachedRendererFixture();
-  await m.importLyricsFile({ size: 60, text: async () => '[00:01]First local line\n[00:05]Next local line' });
+test('previously cached local LRC lyrics still use am-lyrics without provider calls', async () => {
+  const { manager: m, track, el, requests } = cachedRendererFixture();
+  const lines = [{text:'First local line',startMs:1000,durMs:4000,index:0},{text:'Next local line',startMs:5000,durMs:3000,index:1}];
+  m.cache.set(m.getLyricsTrackId(track), { source:'imported-lrc', lyrics:lines, parsedLines:lines });
+  await m.onTrackChange();
   assert.equal(m.currentSource, 'amlyrics'); assert.equal(requests(), 0);
   assert.equal(el.lyrics[0].text[0].text, 'First local line');
   assert.equal(el.lyrics[1].timestamp, 5000);
@@ -1342,7 +1334,6 @@ function crossfadeFixture(speed = 1) {
   const run = key => { const timer = timers.get(key); assert(timer); timers.delete(key); timer.fn(); };
   const start = async () => {
     const promise = ctx.Player.startCrossfade(ctx.audio);
-    if (!dev) run([...timers].find(([, timer]) => timer.ms === 20)[0]);
     await Promise.resolve();
     return promise;
   };
@@ -1460,7 +1451,7 @@ test('browsers without view transitions switch directly without hiding song cont
 });
 
 
-if (dev) {
+{
   test('overlapping backing vocals remain visible until their own end even during predictive scrolling', () => {
     const {manager} = fixture();
     const el = {

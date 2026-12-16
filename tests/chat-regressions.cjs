@@ -101,9 +101,9 @@ check('a read receipt replaces only its message row', () => {
 check('appending and removing a message preserves all unaffected rows', () => {
   const f = fixture(), msgs = f.messages(100); f.render(msgs);
   f.reset(); f.render([...msgs, { key: '100', uid: 'peer', ts: 100000, text: 'New' }]);
-  assert.equal(f.counts.inserts, dev ? 2 : 1); assert.equal(f.counts.removes, dev ? 1 : 0);
+  assert.equal(f.counts.inserts, 2); assert.equal(f.counts.removes, 1);
   f.reset(); f.render(msgs.filter(m => m.key !== '50'));
-  assert.equal(f.counts.inserts, dev ? 1 : 0); assert.equal(f.counts.removes, dev ? 3 : 2);
+  assert.equal(f.counts.inserts, dev ? 1 : 0); assert.equal(f.counts.removes, 3);
 });
 
 check('older messages keep chronological order and one pagination marker', () => {
@@ -158,7 +158,7 @@ check('people and DM lists refresh when reopening their panel', () => {
   f.find('ycPanel').classList.remove('open'); f.context.renderVisibleChat(); assert.equal(f.counts.dms, 1);
 });
 
-if (dev) check('avatars follow the last message of each sender group without rebuilding other rows', () => {
+check('avatars follow the last message of each sender group without rebuilding other rows', () => {
   const f = fixture(), msgs = f.messages(4);
   msgs[2].uid = 'me'; msgs[3].uid = 'me';
   f.render(msgs);

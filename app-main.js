@@ -1,6 +1,20 @@
 /* ===================== changelog.js ===================== */
-var version = "2.1";
+var version = "2.2";
 const CHANGELOG_DATA = {
+  "Release 2.2": [
+    `Redid the chat again (<(including the People, News, You and profile pages)>)`,
+    `You can react to announcements now`,
+    `Redid the message actions, replies, emoji picker and song/theme sharing to match the apps theme`,
+    `Fixed a bug where your next message could reply to the same person if you were lagging`,
+    `Redid how chat loads messages and pictures (<(it should be less laggy now)>)`,
+    `Redid the notifications, they actually tell you what message you got and take you to it`,
+    `The unread number in the title counts messages now instead of conversations`,
+    `Added a bunch of little animations around the app`,
+    `Redid the admin panel and dev console`,
+    `Fixed some of the lag when typing in chat and switching songs`,
+    `Made lyrics and background vocals follow the audio clock (<(no more cutting off background vocals early)>)`,
+    `Added lyric credits to the mini lyrics`
+  ],
   "Release 2.1": [
     "You can change your layout now, its in settings",
     `Redid the mini lyrics and the lyrics popout (<(they both use am-lyrics now)>)`,
@@ -217,6 +231,505 @@ try { backgroundImages = localStorage.getItem('youtifiy_bgimage') || ''; } catch
 // UTILS — static helpers used everywhere
 // ============================================================================
 
+/* Dev notification manager: bounded session history, stacked toasts and native alerts.
+   Uses one expiry timer, no polling or synchronous layout reads. */
+const AppNotifications = (() => {
+  const LIMIT = 80, MAX_VISIBLE = 4, GROUP_MS = 8000;
+  const history = [], visible = new Map(), native = new Map();
+  let serial = 0, timer = null, ui = null, filter = 'all';
+  const POSITION_KEY = 'youtify_dev_notification_positions_v1';
+  const MARGIN = 16;
+  const positions = {stack:null,center:null};
+  let drag = null, preview = null, layoutBackup = null, layoutDialog = null;
+  const clamp01 = n => Math.max(0,Math.min(1,n));
+  try {
+    const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || '{}') || {};
+    for (const kind of ['stack','center']) {
+      const p = saved[kind];
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) positions[kind] = {x:clamp01(p.x),y:clamp01(p.y)};
+    }
+  } catch {}
+  function savePositions() {
+    try { localStorage.setItem(POSITION_KEY,JSON.stringify(positions)); } catch {}
+  }
+  const icon = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>';
+  const chatIcons = {
+    dm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1.5-5A8 8 0 1 1 21 11Z"/></svg>',
+    mention:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
+    news:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l10 5V5L7 10H3Zm4 4 2 7m11-12 2-2m-2 8 2 2"/></svg>'
+  };
+  const css = [
+    '#ynCenter .yn-row[data-yn-unread]{background:color-mix(in srgb,var(--accent) 8%,transparent)}#ynCenter .yn-row[data-yn-unread] .yn-icon{outline:1px solid var(--accent)}#ynCenter .yn-preview{color:var(--layout-ink,var(--text-primary));font-size:13px;white-space:pre-wrap;-webkit-line-clamp:6;opacity:.9}#ynCenter .yn-dismiss{font-size:17px;line-height:1;padding:4px 7px;color:var(--layout-muted,var(--text-secondary))}#ynCenter .yn-row{border-radius:12px;margin:3px 0;border-bottom:1px solid var(--layout-stroke,var(--border))}',
+    '#ycPanel .yc-msg:not(.system){gap:7px;margin-top:12px;position:relative}#ycPanel .yc-msg.grouped:not(.system){margin-top:2px}#ycPanel .yc-msg .yc-msg-col{gap:2px;min-width:0}#ycPanel .yc-msg .yc-group-avatar{flex:0 0 28px;align-self:flex-end;margin-bottom:2px}#ycPanel .yc-msg:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 17px 6px;padding:7px 12px;box-shadow:none}#ycPanel .yc-msg.mine:not(.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-radius:17px 17px 6px 17px}#ycPanel .yc-msg.continues:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-left-radius:5px}#ycPanel .yc-msg.grouped:not(.mine,.system) .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-left-radius:5px}#ycPanel .yc-msg.continues.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-bottom-right-radius:5px}#ycPanel .yc-msg.grouped.mine .yc-msg-bubble:not(.jumbo,.img,.embed-only,.yc-sharecard){border-top-right-radius:5px}#ycPanel .yc-msg .yc-msg-meta{padding:0 5px 2px}#ycPanel .yc-msg .yc-msg-bubble{max-width:100%;box-sizing:border-box}#ycPanel .yc-msg .yc-edited{align-self:flex-start}#ycPanel .yc-msg.mine .yc-edited{align-self:flex-end}',
+    '#ynCenter .yn-row[data-yn-open]{cursor:pointer;border-radius:10px;transition:background .12s ease}#ynCenter .yn-row[data-yn-open]:hover{background:var(--layout-hover,var(--bg-hover))}#ynCenter .yn-row[data-yn-open]:focus-visible{outline:2px solid var(--layout-focus,var(--accent));outline-offset:-2px}#ynCenter .yn-row[data-yn-open] .yn-open-hint{color:var(--layout-muted,var(--text-secondary));font-size:11px;margin-top:4px}',
+    /* Use the same glass surface as the app in normal mode; solid backing in performance mode. */
+    '#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:var(--layout-surface,color-mix(in srgb,var(--bg-primary,#171820) 74%,transparent))!important;color:var(--layout-ink,var(--text-primary,#fff));backdrop-filter:blur(32px) saturate(125%)!important;-webkit-backdrop-filter:blur(32px) saturate(125%)!important;border:1px solid var(--layout-edge,var(--glass-border-color,var(--border)));box-shadow:inset 0 1px 0 var(--layout-stroke,#ffffff12),0 12px 30px #0004}#ynCenter .yn-meta,#ynCenter .yn-category,#ynStack .yn-preview,#ynStack .yn-meta{color:var(--layout-muted,var(--text-secondary,#bfc0cb))}#ynCenter button:hover,#ynStack button:hover{background:var(--layout-hover,var(--bg-hover))}#ynFilters button[aria-pressed=true]{background:var(--layout-active,var(--bg-hover))}',
+    'body.performance-mode #ynCenter,body.performance-mode #ynStack .yn-card,body.performance-mode #devLayoutCanvas .yn-center-preview,body.performance-mode #devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),linear-gradient(var(--bg-primary,#171820),var(--bg-primary,#171820)),#171820!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none}@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#ynCenter,#ynStack .yn-card,#devLayoutCanvas .yn-center-preview,#devLayoutCanvas .yn-editor-preview .yn-card{background:linear-gradient(var(--bg-secondary,#20212b),var(--bg-secondary,#20212b)),linear-gradient(var(--bg-primary,#171820),var(--bg-primary,#171820)),#171820!important}}',
+    '#devLayoutCanvas .yn-layout-section{margin:0 0 10px;padding:10px;border:1px solid var(--editor-edge);border-radius:12px;background:var(--editor-solid);display:grid;gap:6px}#devLayoutCanvas .yn-layout-section strong{font-size:.9rem;color:var(--editor-ink)}#devLayoutCanvas .yn-layout-section .yn-layout-actions{margin:0;gap:5px}#devLayoutCanvas .yn-layout-section p{font-size:.76rem;color:var(--editor-muted);margin:0}#devLayoutCanvas .yn-editor-preview{max-height:calc(100dvh - 32px);overflow:auto}',
+    '#devLayoutCanvas .yn-layout-actions{margin:10px 0 4px}#devLayoutCanvas .yn-editor-preview{position:absolute;z-index:2147483647;width:min(370px,calc(100% - 32px));right:16px;bottom:94px;cursor:grab;touch-action:none;user-select:none;box-sizing:border-box;color:var(--text-primary);font-size:13px;line-height:1.45}#devLayoutCanvas .yn-editor-preview:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:16px}#devLayoutCanvas .yn-editor-preview[data-dragging]{cursor:grabbing}#devLayoutCanvas .yn-editor-preview .yn-card{animation:none;pointer-events:none;border-style:dashed}#devLayoutCanvas .yn-center-preview{top:64px;bottom:auto;padding:14px;border:1px dashed var(--border-hover);border-radius:16px;background:var(--bg-elevated);box-shadow:0 8px 24px #0003}#devLayoutCanvas .yn-example-row{padding:12px 0;border-top:1px solid var(--border);color:var(--text-secondary)}#devLayoutCanvas .yn-editor-preview[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty)}#devLayoutCanvas .yn-editor-preview .yn-drag-note{margin-bottom:8px}#ynStack .yn-icon{cursor:default!important;touch-action:auto!important;user-select:auto!important}@media(max-width:860px){#devLayoutCanvas .yn-editor-preview{bottom:120px}#devLayoutCanvas .yn-center-preview{top:52px;bottom:auto}}',
+    /* Let navigation grow to its content, preserving the user's saved minimum width.
+       Safe alignment leaves the first and last buttons reachable on tiny screens. */
+    '#app #sidebar #sidecarNavButton{display:flex!important;flex-shrink:0}#app #sidebar #ynNav{flex-shrink:0}#app #sidebar>.nav-item-click[onclick^="openSettings"]{flex-shrink:0}body.big-lyrics-layout #app > #sidebar{justify-content:safe center!important;width:max-content;max-width:calc(100vw - 20px)}body.big-lyrics-layout #app > #sidebar > :is(#ynNav,.nav-item-click[onclick^="openSettings"]){position:relative;right:auto;z-index:auto}body.big-lyrics-layout #app > #sidebar > .nav,body.big-lyrics-layout #app > #sidebar > .sidebar-section{flex-shrink:0}',
+    'body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] > #sidebar:not([data-dev-removed]){width:max-content!important;min-width:min(var(--piece-w,0px),calc(100vw - 20px))!important;max-width:calc(100vw - 20px)!important;max-inline-size:calc(100vw - 20px)!important;left:clamp(0px,var(--piece-x,0px),max(0px,calc(100% - var(--yn-bar-width,0px))))!important;justify-content:safe center!important;overflow-x:auto!important;overflow-y:hidden!important}body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] > #sidebar > :is(.nav,.sidebar-section,.nav-item-click,#layoutMobileToolsToggle){flex-shrink:0!important}',
+    '@media(min-width:861px){body:not(.big-lyrics-layout):not(.sidebar-bottom) #app:not([data-free-layout]){grid-template-rows:minmax(68px,auto) minmax(0,1fr)}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar{height:auto;min-height:68px;flex-wrap:wrap;overflow:visible;align-content:center}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar > :is(.nav,.sidebar-section){flex-wrap:wrap;max-width:100%}body:not(.big-lyrics-layout) #app:not([data-free-layout]) > #sidebar .sb-search-slot{min-width:100px;flex:1 1 152px}}',
+    '@media(max-width:860px){#app #sidebar #sidecarNavButton,#app #sidebar #ynNav{flex:0 0 36px!important;width:36px!important;min-width:36px!important;height:40px!important;min-height:40px!important;padding:0!important;margin:0!important;border-radius:12px}#app #sidebar #sidecarNavButton .btn-text{display:none!important}body:not(.big-lyrics-layout) #app > #sidebar{overflow-x:auto;justify-content:safe center}body:not(.big-lyrics-layout) #app > #sidebar .nav{flex:0 0 auto;justify-content:flex-start}body:not(.big-lyrics-layout) #app > #sidebar .nav-item{flex:0 0 34px;min-width:34px;padding-inline:4px}}',
+    '#ynStack[data-positioned],#ynCenter[data-positioned]{left:var(--yn-left);top:var(--yn-top);right:auto;bottom:auto;translate:var(--yn-tx) var(--yn-ty);max-height:calc(100dvh - 32px)}#ynStack{max-height:calc(100dvh - 140px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}#ynStack .yn-card{flex-shrink:0}#ynStack .yn-message{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}#ynStack .yn-icon,[data-yn-move]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}#ynStack[data-dragging],#ynCenter[data-dragging],#ynStack[data-dragging] .yn-icon,#ynCenter[data-dragging] [data-yn-move]{cursor:grabbing;animation:none!important}#ynStack .yn-icon:focus-visible,[data-yn-move]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.yn-position-controls{display:flex;gap:4px;padding:5px 10px;border-bottom:1px solid var(--border)}.yn-position-controls button{font-size:12px!important;color:var(--text-secondary)!important}.yn-position-controls button:hover{color:var(--text-primary)!important}#ynStack .yn-preview-card{border-style:dashed}.yn-drag-note{font-size:11px;color:var(--text-secondary);margin-top:4px}@media(max-width:860px){body.big-lyrics-layout #app > #sidebar > #ynNav{display:flex!important;flex:0 0 36px;width:36px;min-width:36px;height:40px;min-height:40px;padding:0!important;margin:0!important;border-radius:12px}#ynStack:not([data-positioned]){max-height:calc(100dvh - 150px)}}',
+    '#ynFilters{display:flex;flex-wrap:wrap;gap:5px;padding:7px 10px;border-bottom:1px solid var(--border)}#ynFilters button[aria-pressed=true]{background:var(--bg-hover);color:var(--accent);font-weight:600}#ynChatNav{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer}#ynChatNav:hover{background:var(--bg-hover)}#ynChatNav svg{width:19px;height:19px}#ynChatNav:focus-visible{outline:2px solid var(--accent)}.yn-category{font-size:10px;letter-spacing:.04em;color:var(--text-secondary);margin-bottom:2px}.yn-preview{font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    '#ynStack,#ynCenter{position:fixed;z-index:24000;right:max(16px,env(safe-area-inset-right));width:min(370px,calc(100vw - 32px));color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.45}',
+    '#ynStack{bottom:max(94px,calc(env(safe-area-inset-bottom) + 84px));display:flex;flex-direction:column;gap:8px;pointer-events:none}',
+    '.yn-card,#ynCenter{background:var(--bg-elevated);background:color-mix(in srgb,var(--bg-elevated) 94%,transparent);border:1px solid var(--border-hover);border-radius:var(--radius-lg,16px);box-shadow:0 8px 24px #0003}',
+    '.yn-card{display:flex;align-items:flex-start;gap:10px;padding:12px;pointer-events:auto;animation:ynIn 240ms cubic-bezier(.22,1,.36,1);min-width:0}',
+    '.yn-icon{width:29px;height:29px;display:grid;place-items:center;flex:none;border-radius:10px;color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}',
+    '.yn-icon svg{width:17px;height:17px}.yn-content{flex:1;min-width:0;overflow-wrap:anywhere}.yn-message{font-weight:600;white-space:pre-wrap}.yn-meta{color:var(--text-secondary);font-size:11px;margin-top:3px}',
+    '#ynCenter button,#ynStack button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;border-radius:8px;padding:5px 8px;flex:none}',
+    '#ynCenter button:hover,#ynStack button:hover{background:var(--bg-hover)}#ynCenter button:focus-visible,#ynStack button:focus-visible,#ynNav:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
+    '#ynStack .yn-close{font-size:19px;line-height:1;color:var(--text-secondary);padding:3px 6px}.yn-action{color:var(--accent)!important;font-weight:600!important;margin-top:4px}',
+    '#ynCenter{top:max(64px,calc(env(safe-area-inset-top) + 12px));overflow:hidden;max-height:calc(100dvh - 160px);display:flex;flex-direction:column;animation:ynIn .18s ease-out}',
+    '#ynCenter[hidden]{display:none!important}.yn-head{padding:12px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border)}.yn-head strong{font-size:15px;flex:1}.yn-head button{color:var(--text-secondary)!important;font-size:12px!important}',
+    '#ynList{overflow:auto;overscroll-behavior:contain;min-height:0;max-height:440px;padding:5px}.yn-row{display:flex;gap:10px;align-items:flex-start;padding:11px 9px;border-bottom:1px solid var(--border)}.yn-row:last-child{border-bottom:0}.yn-empty{text-align:center;padding:28px 10px;color:var(--text-secondary)}',
+    '#app #sidebar #ynNav{position:relative;font-family:inherit;background:transparent;color:var(--text-primary);border:0}#app #sidebar #ynNav:hover{background:var(--bg-hover)}.yn-badge{position:absolute;top:0;right:0;min-width:15px;height:15px;border-radius:99px;background:var(--accent);color:var(--accent-ink,#fff);font-size:9px;display:grid;place-items:center;padding:0 3px}.yn-badge[hidden]{display:none!important}',
+    '@keyframes ynIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}',
+    '@media(max-width:860px){#ynStack{bottom:max(120px,calc(env(safe-area-inset-bottom) + 100px))}#ynCenter{top:max(52px,env(safe-area-inset-top));max-height:calc(100dvh - 175px)}}',
+    '@media(prefers-reduced-motion:reduce){.yn-card,#ynCenter{animation:none!important}}body.performance-mode .yn-card,body.performance-mode #ynCenter{animation:none!important;box-shadow:none;background:var(--bg-elevated)}'
+  ].join('\n');
+  const stamp = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+  function el(tag, cls, value) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (value != null) node.textContent = value;
+    return node;
+  }
+  function button(label, cls, fn, aria) {
+    const node = el('button', cls, label);
+    node.type = 'button';
+    if (aria) node.setAttribute('aria-label', aria);
+    node.addEventListener('click', fn);
+    return node;
+  }
+  function init() {
+    if (ui?.stack.isConnected) return true;
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar || !document.body) return false;
+    const style = el('style'); style.id = 'ynStyles'; style.textContent = css;
+    document.head.append(style);
+    const stack = el('section'); stack.id = 'ynStack'; stack.setAttribute('aria-label','Notifications');
+    const live = el('div'); live.setAttribute('role','status'); live.setAttribute('aria-live','polite');
+    live.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
+    const center = el('section'); center.id = 'ynCenter'; center.hidden = true;
+    center.setAttribute('role','region'); center.setAttribute('aria-label','Notification center');
+    const head = el('div','yn-head'), title = el('strong','','Notifications');
+    const clear = button('Clear all','',() => clearEntries(entry => filter === 'all' || entry.scope === filter));
+    const close = button('×','',() => setOpen(false,true),'Close notifications');
+    head.append(title,clear,close);
+    const filters = el('div'); filters.id = 'ynFilters';
+    const filterButtons = ['all','app','chat'].map(key => {
+      const b = button(key === 'all' ? 'All' : key === 'app' ? 'App' : 'Chat','',() => setOpen(true,false,key,false));
+      b.setAttribute('aria-pressed',String(key === filter));
+      filters.append(b); return b;
+    });
+    const mark = button('Mark chat read','',() => window.YoutifyChat?.markAllRead?.());
+    filters.append(mark);
+    const list = el('div'); list.id = 'ynList'; center.append(head,filters,list);
+    const nav = button('','nav-item-click',() => setOpen(center.hidden,false,'all'),'Notifications');
+    nav.id = 'ynNav'; nav.title = 'Notifications'; nav.setAttribute('aria-controls','ynCenter'); nav.setAttribute('aria-expanded','false');
+    const sym = el('span','nav-icon'); sym.innerHTML = icon;
+    const count = el('span','yn-badge'); count.hidden = true;
+    nav.append(sym,el('span','btn-text','Notifications'),count);
+    // Sidecar belongs with Home, Search, Downloads, Stats, Albums and Playlists.
+    const primaryNav = sidebar.querySelector(':scope > .nav');
+    const sidecar = document.getElementById('sidecarNavButton');
+    if (primaryNav && sidecar) {
+      primaryNav.append(sidecar);
+      // The primary control is now available at every viewport size.
+      document.querySelector('#layoutMobileTools [data-open-sidecar]')?.remove();
+    }
+    // Keep the notification bell immediately before Settings, on every layout.
+    const barAnchor = sidebar.querySelector(':scope > [onclick^="openSettings"]');
+    if (barAnchor) barAnchor.before(nav); else sidebar.append(nav);
+    // Only observe the bar itself; CSS handles intrinsic sizing and viewport limits.
+    // This measurement is used to move an expanded custom bar inward near an edge.
+    if (typeof ResizeObserver === 'function') {
+      let lastWidth = -1;
+      const syncBar = () => {
+        const width = sidebar.offsetWidth;
+        if (width && width !== lastWidth) {
+          lastWidth = width;
+          sidebar.style.setProperty('--yn-bar-width',width+'px');
+        }
+      };
+      syncBar();
+      new ResizeObserver(syncBar).observe(sidebar);
+    }
+    document.body.append(stack,center,live);
+    ui = {stack,live,center,list,nav,count,clear,close,title,filterButtons};
+    applyPosition('stack'); applyPosition('center');
+    installLayoutControls();
+
+    document.addEventListener('keydown',e => {
+      if (e.key === 'Escape' && !center.hidden) { e.preventDefault(); e.stopPropagation(); setOpen(false,true); }
+    },true);
+    document.addEventListener('pointerdown',e => {
+      if (!center.hidden && !center.contains(e.target) && !nav.contains(e.target)) setOpen(false);
+    });
+    badge();
+    return true;
+  }
+  function badge() {
+    if (!ui) return;
+    const n = history.filter(x => x.unread).length;
+    ui.count.hidden = n === 0;
+    ui.count.textContent = n > 99 ? '99+' : String(n);
+    ui.nav.setAttribute('aria-label',n ? 'Notifications, '+n+' unread' : 'Notifications');
+
+  }
+  function setOpen(open,focusBack = false,nextFilter = filter,focusClose = true) {
+    if (!init()) return;
+    filter = nextFilter;
+    ui.center.hidden = !open;
+    ui.title.textContent = filter === 'chat' ? 'Chat notifications' : 'Notifications';
+    ui.filterButtons.forEach((b,i) => b.setAttribute('aria-pressed',String(['all','app','chat'][i] === filter)));
+    ui.nav.setAttribute('aria-expanded',String(open));
+    if (open) {
+      history.forEach(x => { if (x.scope !== 'chat' && (filter === 'all' || x.scope === filter)) x.unread = false; });
+      badge(); renderHistory(); if (focusClose) ui.close.focus({preventScroll:true});
+    } else if (focusBack) {
+      const trigger = ui.nav.getClientRects().length ? ui.nav : document.getElementById('layoutMobileToolsToggle');
+      trigger?.focus({preventScroll:true});
+    }
+  }
+  function applyPosition(kind,node = ui?.[kind]) {
+    if (!node) return;
+    const p = positions[kind];
+    if (!p) {
+      delete node.dataset.positioned;
+      for (const key of ['--yn-left','--yn-top','--yn-tx','--yn-ty']) node.style.removeProperty(key);
+      return;
+    }
+    node.dataset.positioned = '1';
+    // Relative anchors keep all edges on screen as notifications or viewport size change.
+    const inset = n => 'calc('+n*100+'% + '+(MARGIN-2*MARGIN*n)+'px)';
+    node.style.setProperty('--yn-left',inset(p.x));
+    node.style.setProperty('--yn-top',inset(p.y));
+    node.style.setProperty('--yn-tx',(-p.x*100)+'%');
+    node.style.setProperty('--yn-ty',(-p.y*100)+'%');
+  }
+  function geometry(node) {
+    const rect = node.getBoundingClientRect();
+    return {left:rect.left,top:rect.top,w:Math.max(0,document.documentElement.clientWidth-rect.width-2*MARGIN),h:Math.max(0,document.documentElement.clientHeight-rect.height-2*MARGIN)};
+  }
+  function setPosition(kind,g,left,top) {
+    positions[kind] = {x:g.w ? clamp01((left-MARGIN)/g.w) : .5,y:g.h ? clamp01((top-MARGIN)/g.h) : .5};
+    applyPosition(kind);
+    if (preview?.dataset.kind === kind) applyPosition(kind,preview);
+  }
+  function bindMove(node,kind) {
+    node.addEventListener('pointerdown',e => {
+      if (!layoutDialog?.open || drag || e.button !== 0) return;
+      e.preventDefault();
+      node.focus({preventScroll:true});
+      const g=geometry(node);
+      drag={kind,id:e.pointerId,g,x:e.clientX,y:e.clientY};
+      node.dataset.dragging='1'; layoutDialog.dataset.dragging='';
+      try { node.setPointerCapture(e.pointerId); } catch {}
+    });
+    node.addEventListener('pointermove',e => {
+      if (!drag || drag.kind !== kind || drag.id !== e.pointerId) return;
+      setPosition(kind,drag.g,drag.g.left+e.clientX-drag.x,drag.g.top+e.clientY-drag.y);
+    });
+    const finish=e => {
+      if (!drag || drag.kind !== kind || drag.id !== e.pointerId) return;
+      drag=null; delete node.dataset.dragging;
+      if (layoutDialog) delete layoutDialog.dataset.dragging;
+    };
+    for (const event of ['pointerup','pointercancel','lostpointercapture']) node.addEventListener(event,finish);
+    node.addEventListener('keydown',e => {
+      if (!layoutDialog?.open || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      const g=geometry(node),step=e.shiftKey?40:12;
+      setPosition(kind,g,g.left+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0),g.top+(e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0));
+    });
+  }
+  function removePreview() {
+    preview?.remove(); preview=null; drag=null;
+    if (layoutDialog) delete layoutDialog.dataset.dragging;
+  }
+  function showMovePreview(kind) {
+    if (!layoutDialog?.open) return;
+    removePreview();
+    const card=el('div','yn-editor-preview');
+    card.dataset.kind=kind; card.tabIndex=0;
+    card.setAttribute('role','group');
+    card.setAttribute('aria-label',kind==='stack'?'Move notifications':'Move notification center');
+    const label=el('strong','',kind==='stack'?'Notification alerts':'Notification center');
+    const detail=el('div','yn-drag-note','Drag anywhere on this preview. Arrow keys also work.');
+    if (kind==='stack') {
+      const row=el('div','yn-card'),content=el('div','yn-content');
+      content.append(label,detail);
+      row.append(makeIcon(null),content);
+      card.append(row);
+    } else {
+      card.classList.add('yn-center-preview');
+      card.append(label,detail,el('div','yn-example-row','Example notification'),el('div','yn-example-row','Example chat alert'));
+    }
+    layoutDialog.append(card); preview=card;
+    card.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();removePreview();layoutDialog?.querySelector('[data-yn-layout-controls] button')?.focus();}});
+    applyPosition(kind,card); bindMove(card,kind);
+    card.focus({preventScroll:true});
+  }
+  function installLayoutControls() {
+    const dialog=document.getElementById('devLayoutCanvas');
+    if (!dialog || dialog.querySelector('[data-yn-layout-controls]')) return;
+    const section=el('section','yn-layout-section');
+    section.dataset.ynLayoutControls='';
+    section.append(el('strong','','Notification positions'));
+    const group=el('div','dev-editor-actions yn-layout-actions');
+    group.append(button('Move alerts','btn secondary',()=>{beginLayout(dialog);showMovePreview('stack');}),
+      button('Move notification center','btn secondary',()=>{beginLayout(dialog);showMovePreview('center');}),
+      button('Reset positions','btn secondary',()=>{beginLayout(dialog);resetLayoutPositions();}),
+      button('Hide preview','btn secondary',removePreview));
+    section.append(group,el('p','','Drag the preview, then press Save layout.'));
+    const tabs=dialog.querySelector('.dev-editor-tabs');
+    if (tabs) tabs.before(section); else dialog.querySelector('.dev-editor-body')?.prepend(section);
+    // Works even when an older dev gate is cached.
+    let saving=false;
+    dialog.addEventListener('click',e=>{
+      if (!dialog.open || !e.target.closest('[data-save]')) return;
+      saving=true;
+      queueMicrotask(()=>{if(dialog.open)saving=false;});
+    },true);
+    const observer=new MutationObserver(()=>{
+      if (dialog.open) { saving=false;beginLayout(dialog); }
+      else { finishLayout(saving);saving=false; }
+    });
+    observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+    dialog.addEventListener('close',()=>{finishLayout(saving);saving=false;});
+  }
+  function beginLayout(dialog) {
+    if (!init() || !dialog || !dialog.open || layoutBackup) return;
+    layoutDialog=dialog;
+    layoutBackup={stack:positions.stack,center:positions.center};
+    setOpen(false);
+    installLayoutControls();
+  }
+  function resetLayoutPositions() {
+    if (!layoutBackup) return;
+    positions.stack=positions.center=null;
+    for (const kind of ['stack','center']) applyPosition(kind);
+    if (preview) applyPosition(preview.dataset.kind,preview);
+  }
+  function finishLayout(commit=false) {
+    if (!layoutBackup) return;
+    if (commit) savePositions();
+    else {
+      positions.stack=layoutBackup.stack; positions.center=layoutBackup.center;
+      applyPosition('stack'); applyPosition('center');
+    }
+    removePreview(); layoutBackup=null; layoutDialog=null;
+  }
+  function actionValid(entry) {
+    return typeof entry.action === 'function' && entry.actionUntil > Date.now();
+  }
+  function activateEntry(entry) {
+    if (!actionValid(entry)) return;
+    const action = entry.action;
+    try { if (action() === false) return; } catch (err) { console.warn('[Notifications] action failed',err); return; }
+    if (entry.scope === 'chat') {
+      clearEntries(x => x.id === entry.id);
+      if (ui && !ui.center.hidden) setOpen(false);
+    } else {
+      entry.action = null;
+      entry.unread = false;
+      dismiss(entry.id,true);
+      badge(); renderHistory();
+    }
+  }
+  function makeContent(entry, isHistory) {
+    const content = el('div','yn-content');
+    if (entry.category) content.append(el('div','yn-category',entry.category));
+    content.append(el('div','yn-message',entry.message));
+    if (entry.preview) content.append(el('div','yn-preview',entry.preview));
+    const meta = el('div','yn-meta');
+    if (isHistory) meta.textContent = stamp.format(entry.at);
+    if (entry.count > 1) meta.textContent += (meta.textContent ? ' · ' : '') + (entry.scope === 'chat' ? entry.count+' alerts' : 'Repeated '+entry.count+' times');
+    if (meta.textContent) content.append(meta);
+    if (actionValid(entry)) {
+      if (isHistory && entry.scope === 'chat') content.append(el('div','yn-open-hint',entry.actionLabel));
+      else content.append(button(entry.actionLabel,'yn-action',() => activateEntry(entry)));
+    }
+    return content;
+  }
+  function makeIcon(entry) {
+    const node = el('span','yn-icon');
+    node.setAttribute('aria-hidden', 'true');
+    if (entry.icon === 'success') {
+      node.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="ym-success-check" pathLength="1" d="m5 12 4 4L19 6"/></svg>';
+    } else if (entry.icon === 'favorite') {
+      node.innerHTML = '<svg class="ym-favorite-heart" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.7 13a5.2 5.2 0 0 1 7.4-7.4l.9.9.9-.9a5.2 5.2 0 0 1 7.4 7.4Z"/></svg>';
+    } else {
+      node.innerHTML = chatIcons[entry.icon] || icon;
+    }
+    return node;
+  }
+  function renderHistory() {
+    if (!ui || ui.center.hidden) return;
+    const fragment = document.createDocumentFragment();
+    const entries = history.filter(x => filter === 'all' || x.scope === filter);
+    if (!entries.length) fragment.append(el('div','yn-empty',filter === 'chat' ? 'No chat notifications yet' : 'No notifications yet'));
+    for (const entry of entries) {
+      const row = el('div','yn-row');
+      if (entry.unread) row.dataset.ynUnread = '';
+      if (entry.scope === 'chat' && actionValid(entry)) {
+        row.dataset.ynOpen = '';
+        row.tabIndex = 0;
+        row.setAttribute('role','button');
+        row.setAttribute('aria-label',[entry.actionLabel,entry.message,entry.preview].filter(Boolean).join(': '));
+        row.addEventListener('click',() => activateEntry(entry));
+        row.addEventListener('keydown',e => {
+          if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateEntry(entry); }
+        });
+      }
+      row.append(makeIcon(entry),makeContent(entry,true));
+      const remove = button('×','yn-dismiss',e => { e.stopPropagation(); clearEntries(x => x.id === entry.id); },'Dismiss notification');
+      row.append(remove);
+      fragment.append(row);
+    }
+    ui.list.replaceChildren(fragment);
+    ui.clear.disabled = !entries.length;
+  }
+  function paintToast(entry) {
+    const item = visible.get(entry.id);
+    if (item) {
+      item.node.replaceChildren(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+      item.until = Date.now() + entry.duration;
+      return;
+    }
+    if (visible.size >= MAX_VISIBLE) {
+      const victim = [...visible.values()].find(x => !actionValid(x.entry)) || visible.values().next().value;
+      dismiss(victim.entry.id,true,false);
+    }
+    const node = el('article','yn-card');
+    node.append(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
+    ui.stack.append(node);
+    visible.set(entry.id,{entry,node,until:Date.now()+entry.duration});
+  }
+  function dismiss(id, immediate = false, reschedule = true) {
+    const item = visible.get(id);
+    if (!item) return;
+    visible.delete(id);
+    const node = item.node;
+    // No separate cleanup timer: Web Animations owns the short exit, or remove immediately.
+    if (!immediate && node.animate && !document.body.classList.contains('performance-mode') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.style.pointerEvents = 'none'; node.inert = true;
+      const style = getComputedStyle(node);
+      const anim = node.animate([
+        { opacity: style.opacity, transform: style.transform },
+        { opacity: 0, transform: 'translateY(5px) scale(.98)' }
+      ], { duration: 130, easing: 'ease-in', fill: 'forwards' });
+      anim.finished.then(() => node.remove(),() => node.remove());
+    } else node.remove();
+    if (reschedule) schedule();
+  }
+  function closeNative(tag) {
+    const item = native.get(tag);
+    if (!item) return;
+    native.delete(tag);
+    item.notification.onclick = item.notification.onclose = null;
+    try { item.notification.close(); } catch {}
+  }
+  function clearEntries(test) {
+    for (let i = history.length-1; i >= 0; i--) {
+      const entry = history[i];
+      if (!test(entry)) continue;
+      history.splice(i,1);
+      entry.action = null; entry.preview = '';
+      dismiss(entry.id,true,false);
+      if (entry.nativeTag && !history.some(x => x.nativeTag === entry.nativeTag)) closeNative(entry.nativeTag);
+    }
+    badge(); renderHistory(); schedule();
+  }
+  function markChatRead(tag, prefix = false, through = Infinity) {
+    clearEntries(entry => entry.scope === 'chat' &&
+        (prefix ? entry.nativeTag.startsWith(tag) : entry.nativeTag === tag) &&
+        entry.messageTs <= through);
+  }
+  function clearChat() {
+    clearEntries(entry => entry.scope === 'chat');
+    for (const tag of native.keys()) if (tag.startsWith('yc:')) closeNative(tag);
+    if (ui) ui.live.textContent = '';
+    schedule();
+  }
+  function expire() {
+    const now = Date.now();
+    for (const [id,item] of visible) if (item.until <= now) dismiss(id,false,false);
+    for (const [tag,item] of native) if (item.until <= now) closeNative(tag);
+    let changed = false;
+    for (const entry of history) if (entry.action && entry.actionUntil <= now) { entry.action = null; changed = true; }
+    if (changed) renderHistory();
+    schedule();
+  }
+  function schedule() {
+    clearTimeout(timer); timer = null;
+    let next = Infinity;
+    for (const item of visible.values()) next = Math.min(next,item.until);
+    for (const item of native.values()) next = Math.min(next,item.until);
+    for (const entry of history) if (entry.action) next = Math.min(next,entry.actionUntil);
+    if (Number.isFinite(next)) timer = setTimeout(expire,Math.max(0,next-Date.now()));
+  }
+  // Routine feedback stays visible in the toast stack and history, without
+  // counting as unread. Chat alerts and actual failures still count.
+  function countsAsAlert(message,scope,options) {
+    if (typeof options.badge === 'boolean') return options.badge;
+    if (scope === 'chat') return true;
+    return /^(?:⚠|📢|error\b|could(?: not|n't)\b|cannot\b|can't\b|failed\b|invalid\b|playback stopped\b|lyrics refresh failed\b|theme sync blocked\b|download not available\b)/i.test(message);
+  }
+  function show(message,duration = 3000,options = {}) {
+    message = String(message ?? '').trim();
+    if (!message || !init()) return;
+    const now = Date.now();
+    duration = Number.isFinite(duration) ? Math.max(1000,Math.min(60000,duration)) : 3000;
+    const key = options.key || message;
+    const scope = options.scope === 'chat' ? 'chat' : 'app';
+    let entry = history.find(x => x.scope === scope && x.key === key && (scope === 'chat' || now-x.at <= GROUP_MS || (options.key && visible.has(x.id))));
+    if (entry) {
+      history.splice(history.indexOf(entry),1);
+      entry.count++;
+    } else entry = {id:++serial,key,count:1};
+    Object.assign(entry,{message,at:now,duration,scope,category:options.category || '',icon:options.icon || '',preview:options.preview || '',nativeTag:options.nativeTag || '',messageTs:Number(options.messageTs)||now,unread:countsAsAlert(message,scope,options) && (scope === 'chat' || ui.center.hidden || (filter !== 'all' && filter !== scope) || document.hidden),action:options.action || null,actionLabel:options.actionLabel || 'Open',actionUntil:options.keepAction ? Infinity : now+duration});
+    history.unshift(entry);
+    while (history.length > LIMIT) {
+      const old = history.pop();
+      old.action = null;
+      if (old.nativeTag && !history.some(x => x.nativeTag === old.nativeTag)) closeNative(old.nativeTag);
+      dismiss(old.id,true,false);
+    }
+    badge(); renderHistory();
+    if (!options.quiet && !document.hidden) {
+      paintToast(entry);
+      ui.live.textContent = message + (entry.count > 1 ? ' (repeated '+entry.count+' times)' : '');
+    }
+    schedule();
+    return entry.id;
+  }
+  function desktop(title,body,tag,onClick) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+      closeNative(tag);
+      while (native.size >= MAX_VISIBLE) closeNative(native.keys().next().value);
+      const notification = new Notification(title,{body:String(body || '').slice(0,140),tag,silent:false});
+      native.set(tag,{notification,until:Date.now()+12000});
+      notification.onclick = () => { try { window.focus(); onClick?.(); } finally { closeNative(tag); schedule(); } };
+      notification.onclose = () => { if (native.get(tag)?.notification === notification) { native.delete(tag); schedule(); } };
+      schedule();
+    } catch (err) { console.debug('[Notifications] desktop alert unavailable',err); }
+  }
+  return {init,show,desktop,clearChat,markChatRead,beginLayout,finishLayout,resetLayoutPositions,openEntry:id=>{const entry=history.find(x=>x.id===id); if(entry) activateEntry(entry);}};
+})();
+window.YoutifyNotificationLayout = {
+  begin: AppNotifications.beginLayout,
+  finish: AppNotifications.finishLayout,
+  reset: AppNotifications.resetLayoutPositions
+};
+
 class Utils {
   static escapeHtml(text) {
     if (!text) return '';
@@ -225,11 +738,25 @@ class Utils {
     return div.innerHTML;
   }
 
-  static matchesTrack(track, query) {
+  static trackSearchText = new WeakMap();
+
+  static trackMatcher(query) {
     const normalize = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
     const words = normalize(query).trim().split(/\s+/).filter(Boolean);
-    const text = [track.title, track.artist, track.album].map(normalize).join(' ');
-    return words.every(word => text.includes(word));
+    if (!words.length) return () => true;
+    return track => {
+      const { title, artist, album } = track;
+      let cached = this.trackSearchText.get(track);
+      if (!cached || cached.title !== title || cached.artist !== artist || cached.album !== album) {
+        cached = { title, artist, album, text: [title, artist, album].map(normalize).join(' ') };
+        this.trackSearchText.set(track, cached);
+      }
+      return words.every(word => cached.text.includes(word));
+    };
+  }
+
+  static matchesTrack(track, query) {
+    return this.trackMatcher(query)(track);
   }
 
   static formatTime(seconds) {
@@ -263,6 +790,21 @@ class Utils {
       songwriters: credits?.songwriters || '',
       ...(Array.isArray(credits?.contributors) ? { contributors: credits.contributors } : {})
     };
+  }
+
+  static lyricsProviderLabel(attribution, source = attribution?.source || '', hybrid) {
+    let provider = source;
+    if (Array.isArray(attribution?.contributors)) {
+      const names = attribution.contributors.map(person => String(person?.username || '').trim()).filter(Boolean);
+      const handles = names.map(name => name.startsWith('@') ? name : `@${name}`);
+      provider = handles.length ? `Community lyrics · Made by ${handles.join(', ')}` : 'Community lyrics';
+    } else if (source && !/^(saved$|local\b)/i.test(source)) {
+      provider = `Provided by ${source.replace(/^Spicy Lyrics \((.+)\)$/, '$1')}`;
+    }
+
+    if (hybrid?.timingSource) provider += ' · syllable timing: ' + hybrid.timingSource;
+    if (hybrid?.backingSource) provider += ' · backing vocals: ' + hybrid.backingSource;
+    return provider;
   }
 
   static lyricsBoundsNeedScroll(viewport, bounds, margin) {
@@ -313,29 +855,8 @@ class Utils {
     return `${Math.floor(hours / 24)}d ago`;
   }
 
-  static toast(message, duration = 3000) {
-    const toastEl = document.getElementById('toast');
-    const messageEl = document.getElementById('toastMessage');
-    if (!toastEl || !messageEl) return;
-
-    // Cancel any pending hide from a previous toast. Without this, an earlier
-    // toast's timer fires partway through the new one and cuts it off, so
-    // back-to-back messages would flash and vanish.
-    clearTimeout(Utils._toastHideTimer);
-    clearTimeout(Utils._toastVisTimer);
-
-    messageEl.textContent = message;
-    toastEl.style.visibility = "visible";
-    toastEl.setAttribute('role', 'status');
-    toastEl.setAttribute('aria-live', 'polite');
-
-    // Restart the slide-in even if a toast is already on screen.
-    toastEl.classList.remove('show');
-    void toastEl.offsetWidth;
-    toastEl.classList.add('show');
-
-    Utils._toastHideTimer = setTimeout(() => toastEl.classList.remove('show'), duration);
-    Utils._toastVisTimer  = setTimeout(() => { toastEl.style.visibility = "hidden"; }, duration + 400);
+  static toast(message, duration = 3000, options) {
+    return AppNotifications.show(message, duration, options);
   }
 
   static createModal(title, wide = false, onClose) {
@@ -429,6 +950,8 @@ class Utils {
 // Expose globally for legacy HTML inline calls
 const escapeHtml    = (...args) => Utils.escapeHtml(...args);
 const toast         = (...args) => Utils.toast(...args);
+window.toast = toast;
+if (!AppNotifications.init()) document.addEventListener('DOMContentLoaded', () => AppNotifications.init(), {once:true});
 const formatTime    = (...args) => Utils.formatTime(...args);
 const formatFileSize = (...args) => Utils.formatFileSize(...args);
 const formatDuration = (...args) => Utils.formatDuration(...args);
@@ -469,7 +992,7 @@ class DevConsoleClass {
     window.$_ = undefined;
     window.DevConsole = this;
 
-    console.log('%cDevConsole initialized', 'color:#3fb950;font-weight:bold;');
+    console.log('Developer console ready');
     return this;
   }
 
@@ -539,7 +1062,7 @@ class DevConsoleClass {
     let isDragging = false, startX, startY, startLeft, startTop;
 
     header.addEventListener('mousedown', (e) => {
-      if (e.target.closest('button')) return;
+      if (e.button !== 0 || e.target.closest('button') || container.classList.contains('maximized') || matchMedia('(max-width: 620px)').matches) return;
       isDragging = true;
       startX = e.clientX; startY = e.clientY;
       const rect = container.getBoundingClientRect();
@@ -610,16 +1133,16 @@ class DevConsoleClass {
     this.printCommand(code);
 
     try {
-      this.setStatus('Running...', '#f0883e');
+      this.setStatus('Running...', 'var(--tool-accent)');
       const startTime = performance.now();
       const result = (0, eval)(code);
       const duration = (performance.now() - startTime).toFixed(2);
       window.$_ = result;
       this.printResult(result, duration);
-      this.setStatus('Ready', '#3fb950');
+      this.setStatus('Ready', 'var(--tool-accent)');
     } catch (err) {
       this.printError(err);
-      this.setStatus('Error', '#f85149');
+      this.setStatus('Error', 'var(--tool-error)');
     }
 
     input.value = '';
@@ -632,7 +1155,7 @@ class DevConsoleClass {
 
   printResult(result, duration) {
     const formatted = this.formatValue(result, true, 0, new WeakSet());
-    const timeStr = `<span style="color:#8b949e;font-size:11px;margin-left:8px;">(${duration}ms)</span>`;
+    const timeStr = `<span style="color:var(--tool-muted);font-size:11px;margin-left:8px;">(${duration}ms)</span>`;
     const entry = document.createElement('div');
     entry.className = 'console-entry entry-result';
     entry.innerHTML = `<div class="entry-content"><span class="entry-icon">◀</span><div class="entry-body">${formatted + timeStr}</div></div>`;
@@ -687,18 +1210,18 @@ class DevConsoleClass {
     if (type === 'function') {
       const name = val.name || 'anonymous';
       const preview = val.toString().substring(0, 50).replace(/\n/g, ' ');
-      return `<span class="syntax-function">ƒ ${name}()</span> <span style="color:#8b949e;font-size:11px;">{${this.escapeHtml(preview)}${preview.length > 50 ? '...' : ''}}</span>`;
+      return `<span class="syntax-function">ƒ ${name}()</span> <span style="color:var(--tool-muted);font-size:11px;">{${this.escapeHtml(preview)}${preview.length > 50 ? '...' : ''}}</span>`;
     }
-    if (val instanceof Date)    return `<span class="syntax-date">Date</span> <span style="color:#c9d1d9;">"${val.toISOString()}"</span>`;
+    if (val instanceof Date)    return `<span class="syntax-date">Date</span> <span style="color:var(--tool-ink);">"${val.toISOString()}"</span>`;
     if (val instanceof RegExp)  return `<span class="syntax-regexp">${val.toString()}</span>`;
     if (val instanceof Error)   return `<span class="syntax-error">${val.name}: ${val.message}</span>`;
     if (val instanceof Promise) return `<span class="syntax-promise">Promise</span> {<pending>}`;
 
     if (Array.isArray(val)) {
-      if (val.length === 0) return '<span style="color:#ffa657;">[]</span>';
+      if (val.length === 0) return '<span style="color:var(--tool-accent);">[]</span>';
       if (!allowExpand || depth > 2) {
         const preview = Array.from({ length: Math.min(3, val.length) }, (_, i) => this.formatValue(val[i], false, depth + 1, seen));
-        return `<span style="color:#ffa657;">Array(${val.length})</span> <span style="color:#8b949e;">[${preview.join(', ')}${val.length > 3 ? ', ...' : ''}]</span>`;
+        return `<span style="color:var(--tool-accent);">Array(${val.length})</span> <span style="color:var(--tool-muted);">[${preview.join(', ')}${val.length > 3 ? ', ...' : ''}]</span>`;
       }
       const id = 'arr-' + (++this.objectIdCounter);
       let html = `<div style="display:inline-block;vertical-align:top;"><span class="object-preview tree-expanded" onclick="DevConsole.toggleExpand('${id}',this)" data-target="${id}">Array(${val.length})</span><div id="${id}" class="object-tree">`;
@@ -710,24 +1233,24 @@ class DevConsoleClass {
 
     if (type === 'object') {
       const keys = Object.keys(val);
-      if (keys.length === 0) return '<span style="color:#ffa657;">{}</span>';
+      if (keys.length === 0) return '<span style="color:var(--tool-accent);">{}</span>';
       if (!allowExpand || depth > 2) {
         const preview = [];
         for (let i = 0; i < Math.min(3, keys.length); i++) {
           try { preview.push(`${keys[i]}: ${this.formatValue(val[keys[i]], false, depth + 1, seen)}`); }
           catch { preview.push(`${keys[i]}: [Error]`); }
         }
-        return `<span style="color:#ffa657;">Object</span> <span style="color:#8b949e;">{${preview.join(', ')}${keys.length > 3 ? ', ...' : ''}}</span>`;
+        return `<span style="color:var(--tool-accent);">Object</span> <span style="color:var(--tool-muted);">{${preview.join(', ')}${keys.length > 3 ? ', ...' : ''}}</span>`;
       }
       const id = 'obj-' + (++this.objectIdCounter);
       let html = `<div style="display:inline-block;vertical-align:top;"><span class="object-preview tree-expanded" onclick="DevConsole.toggleExpand('${id}',this)" data-target="${id}">Object</span><div id="${id}" class="object-tree">`;
       for (const key of keys) {
         try { html += `<div class="tree-item"><span class="tree-key">${key}:</span> ${this.formatValue(val[key], true, depth + 1, seen)}</div>`; }
-        catch { html += `<div class="tree-item"><span class="tree-key">${key}:</span> <span style="color:#f85149;">[Error accessing]</span></div>`; }
+        catch { html += `<div class="tree-item"><span class="tree-key">${key}:</span> <span style="color:var(--tool-error);">[Error accessing]</span></div>`; }
       }
       const proto = Object.getPrototypeOf(val);
       if (proto && proto !== Object.prototype) {
-        html += `<div class="tree-item" style="color:#8b949e;font-style:italic;">[[Prototype]]: ${proto.constructor?.name || 'Object'}</div>`;
+        html += `<div class="tree-item" style="color:var(--tool-muted);font-style:italic;">[[Prototype]]: ${proto.constructor?.name || 'Object'}</div>`;
       }
       return html + '</div></div>';
     }
@@ -754,22 +1277,22 @@ class DevConsoleClass {
     else Object.keys(data).forEach(k => allKeys.add(k));
     const keys = columns || Array.from(allKeys).slice(0, 10);
 
-    let html = '<div style="margin:8px 0;overflow-x:auto;"><table style="border-collapse:collapse;font-size:12px;border:1px solid #30363d;"><thead><tr style="background:#161b22;">';
-    if (!isArray) html += '<th style="padding:6px 12px;border:1px solid #30363d;color:#8b949e;">(key)</th>';
-    keys.forEach(key => { html += `<th style="padding:6px 12px;border:1px solid #30363d;color:#8b949e;">${this.escapeHtml(String(key))}</th>`; });
+    let html = '<div style="margin:8px 0;overflow-x:auto;"><table style="border-collapse:collapse;font-size:12px;border:1px solid var(--tool-edge);"><thead><tr style="background:var(--tool-inset);">';
+    if (!isArray) html += '<th style="padding:6px 12px;border:1px solid var(--tool-edge);color:var(--tool-muted);">(key)</th>';
+    keys.forEach(key => { html += `<th style="padding:6px 12px;border:1px solid var(--tool-edge);color:var(--tool-muted);">${this.escapeHtml(String(key))}</th>`; });
     html += '</tr></thead><tbody>';
 
     entries.forEach(([key, row], idx) => {
       const actualRow = isArray ? row : key;
-      html += `<tr style="background:${idx % 2 === 0 ? '#0d1117' : '#161b22'};">`;
-      if (!isArray) html += `<td style="padding:6px 12px;border:1px solid #30363d;color:#8b949e;font-style:italic;">${this.escapeHtml(String(key))}</td>`;
+      html += `<tr style="background:${idx % 2 === 0 ? 'var(--tool-surface)' : 'var(--tool-inset)'};">`;
+      if (!isArray) html += `<td style="padding:6px 12px;border:1px solid var(--tool-edge);color:var(--tool-muted);font-style:italic;">${this.escapeHtml(String(key))}</td>`;
       keys.forEach(k => {
         const v = isArray ? row?.[k] : actualRow?.[k];
-        let display = v === undefined ? '<span style="color:#8b949e;">-</span>'
+        let display = v === undefined ? '<span style="color:var(--tool-muted);">-</span>'
           : v === null ? '<span class="syntax-null">null</span>'
-          : typeof v === 'object' ? `<span style="color:#ffa657;">{${Object.keys(v).length}}</span>`
+          : typeof v === 'object' ? `<span style="color:var(--tool-accent);">{${Object.keys(v).length}}</span>`
           : this.escapeHtml(String(v).substring(0, 50));
-        html += `<td style="padding:6px 12px;border:1px solid #30363d;">${display}</td>`;
+        html += `<td style="padding:6px 12px;border:1px solid var(--tool-edge);">${display}</td>`;
       });
       html += '</tr>';
     });
@@ -865,11 +1388,11 @@ class DevConsoleClass {
 
   maximize() {
     const c = this.elements.container;
-    if (c.style.width === '100vw') {
-      Object.assign(c.style, { width: '900px', height: '600px', top: '20px', left: '20px' });
-    } else {
-      Object.assign(c.style, { width: '100vw', height: '100vh', top: '0', left: '0' });
-    }
+    const expanded = c.classList.toggle('maximized');
+    const button = c.querySelector('[data-console-maximize]');
+    button.setAttribute('aria-pressed', String(expanded));
+    button.title = expanded ? 'Restore window' : 'Maximize window';
+    button.setAttribute('aria-label', button.title);
   }
 
   clear() {
@@ -1194,8 +1717,8 @@ function uqRender() {
   for (const list of document.querySelectorAll('#uqList, #uqEmbedList, [data-widget="queue"] .uq-embed-list')) list.innerHTML = html;
   const badge = document.getElementById('uqBadge');
   if (badge) {
-    badge.textContent = userQueue.length > 99 ? '99+' : userQueue.length;
     badge.classList.toggle('show', userQueue.length > 0);
+    updateDevCountBadge(badge, userQueue.length > 99 ? '99+' : String(userQueue.length));
   }
   ['uqCount', 'uqEmbedCount'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = userQueue.length; });
   uqRenderNow();
@@ -1282,7 +1805,10 @@ let trebleNode = null;
 // newly-built chain (e.g. audio2's, built lazily on first crossfade) with whatever the
 // user already has dialed in, instead of the new chain silently starting flat/unequalized.
 let eqSettings = { bass: 0, mid: 0, treble: 0, gain: 1 };
-let waveformData = new Map();
+// Hardware hints are coarse and may be missing. Keep the layout and effects
+// preferences, but use smaller work budgets on devices such as 4 GB Chromebooks.
+const constrainedHardware = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) ||
+  (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
 let lyricsManager = null;
 let albumArtBackground = false; // Deprecated in the dev layout.
 let performanceModeEnabled = localStorage.getItem('youtify_performance_mode') === 'on';
@@ -1477,11 +2003,9 @@ const youtubeAPI = new YouTubeAPI(apiKey);
 
 class StreamingAudioManager {
   constructor() {
-    this.currentSource = null;
     this.db = null;
-    this.currentTrackId = null;
     this.activeURLs = new Set();
-    this.folderSources = new WeakMap();
+    this.playbackSources = new WeakMap();
     this.isInitialized = false;
     this.initPromise = null;
     this.dbReady = false;
@@ -1562,17 +2086,9 @@ class StreamingAudioManager {
 
   async createStreamingURL(trackId, _retryCount = 0) {
     try {
-      await this.ensureConnection();
-      this.cleanup();
       const track = await this.getTrackFromDB(trackId);
       if (!track?.audioData) throw new Error('Track not found in database');
-      this.currentTrackId = trackId;
-      const blob = new Blob([track.audioData], { type: track.mimeType || 'audio/mpeg' });
-      const url = URL.createObjectURL(blob);
-      this.activeURLs.add(url);
-      this.currentSource = url;
-      console.log(`✅ Created streaming URL for track ${trackId}`);
-      return url;
+      return this.createPlaybackURL(new Blob([track.audioData], { type: track.mimeType || 'audio/mpeg' }));
     } catch (error) {
       console.error('Error creating streaming URL:', error);
       if (error.name === 'InvalidStateError' && error.message.includes('database connection is closing')) {
@@ -1605,59 +2121,62 @@ class StreamingAudioManager {
     });
   }
 
-  cleanup() {
-    if (this.currentSource) {
-      URL.revokeObjectURL(this.currentSource);
-      this.activeURLs.delete(this.currentSource);
-      this.currentSource = null;
-      this.currentTrackId = null;
-    }
+  createPlaybackURL(file) {
+    const url = URL.createObjectURL(file);
+    this.activeURLs.add(url);
+    return url;
   }
 
-  cleanupAll() {
-    this.activeURLs.forEach(url => URL.revokeObjectURL(url));
-    this.activeURLs.clear();
-    this.currentSource = null;
-    this.currentTrackId = null;
+  releasePlaybackURL(url) {
+    if (this.activeURLs.delete(url)) URL.revokeObjectURL(url);
   }
 
   async prepareTrackForPlayback(track) {
     if (track.type === 'folder' && track.fileHandle) {
       const file = await track.fileHandle.getFile();
-      return URL.createObjectURL(file);
+      return this.createPlaybackURL(file);
     }
     if (track.type === 'import' && track.file) {
-      return URL.createObjectURL(track.file);
+      return this.createPlaybackURL(track.file);
     }
     if (track.type === 'local' && track.idbId) return await this.createStreamingURL(track.idbId);
     return track.src;
   }
 
   setPlaybackSource(element, track, url) {
+    const previous = this.playbackSources.get(element);
     element.src = url;
-    if (track.type === 'folder' && track.fileHandle) {
-      this.folderSources.set(element, { handle: track.fileHandle, url });
+    if (this.activeURLs.has(url)) {
+      this.playbackSources.set(element, { handle: track.fileHandle, url });
     } else {
-      this.folderSources.delete(element);
+      this.playbackSources.delete(element);
     }
+    if (previous?.url !== url) this.releasePlaybackURL(previous?.url);
+  }
+
+  resetPlaybackSource(element) {
+    element.removeAttribute('src');
+    element.load();
+    const previous = this.playbackSources.get(element);
+    this.playbackSources.delete(element);
+    this.releasePlaybackURL(previous?.url);
   }
 
   async refreshFolderPlayback(track) {
     // Saving invalidates File snapshots behind existing object URLs.
     let file;
     for (const element of [audio, audio2]) {
-      const source = this.folderSources.get(element);
-      if (source?.handle !== track.fileHandle || source.url !== element.src) continue;
+      const source = this.playbackSources.get(element);
+      if (!source || source.handle !== track.fileHandle || source.url !== element.src) continue;
       file ??= await track.fileHandle.getFile();
-      if (element.src !== source.url) continue;
+      if (this.playbackSources.get(element) !== source || element.src !== source.url) continue;
 
       const position = element.currentTime;
       const rate = element.playbackRate;
       const wasPlaying = !element.paused;
-      this.setPlaybackSource(element, track, URL.createObjectURL(file));
+      this.setPlaybackSource(element, track, this.createPlaybackURL(file));
       element.currentTime = position;
       element.playbackRate = rate;
-      URL.revokeObjectURL(source.url);
       if (wasPlaying) {
         void element.play().catch(error => {
           if (error.name !== 'AbortError') console.warn('Could not resume edited track:', error);
@@ -1818,23 +2337,6 @@ class AudioEngine {
     if (!isOpen && !audioContext) AudioEngine.init();
   }
 
-  static async generateWaveform(track) {
-    if (waveformData.has(track.uid) || !track.src || !audioContext) return;
-    try {
-      const buffer = await fetch(track.src).then(r => r.arrayBuffer());
-      const audioBuffer = await audioContext.decodeAudioData(buffer);
-      const rawData = audioBuffer.getChannelData(0);
-      const samples = 100;
-      const blockSize = Math.floor(rawData.length / samples);
-      const filtered = Array.from({ length: samples }, (_, i) => {
-        let sum = 0;
-        for (let j = 0; j < blockSize; j++) sum += Math.abs(rawData[i * blockSize + j]);
-        return sum / blockSize;
-      });
-      const max = Math.max(...filtered);
-      waveformData.set(track.uid, filtered.map(n => n / max));
-    } catch (e) { console.error('Waveform error:', e); }
-  }
 }
 
 // Legacy global wrappers for HTML inline handlers
@@ -2941,10 +3443,7 @@ isPlaying2 = false;
 
   static next(where = 0, isCrossfade = false, fromEnded = false) {
     if (!queue.length) { PlayerController.pause(); return; }
-    // Manual next must cancel any crossfade still in flight, or its setInterval keeps
-    // running against stale audio elements and clobbers currentTrackIndex a few seconds
-    // later. (Crossfade completion does not go through this function — it swaps
-    // audio/audio2 directly inside its own setInterval tick — so this is always safe here.)
+    // Cancel timers tied to the previous pair of tracks before navigating.
     PlayerController.cancelCrossfade();
     if (repeatMode === 'one' && fromEnded) { audio.currentTime = 0; void PlayerController.resume(); return; }
     const nextIndex = PlayerController.getNextIndex(true);
@@ -3038,7 +3537,15 @@ isPlaying2 = false;
   static updatePlayPauseBtn() {
     const btn = document.getElementById('playPauseBtn');
     if (!btn) return;
-    btn.innerHTML = (isPlaying1 || isPlaying2)
+    const playing = !!(isPlaying1 || isPlaying2);
+    const label = playing ? 'Pause' : 'Play';
+    if (btn.getAttribute('aria-label') !== label) {
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+    // Keep the existing icon when duplicate audio events report the same state.
+    if (btn.querySelector(playing ? 'svg > rect' : 'svg > polygon')) return;
+    btn.innerHTML = playing
       ? `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`
       : `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
   }
@@ -3081,23 +3588,32 @@ isPlaying2 = false;
     const liveSeconds = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
     const currentSeconds = Math.max(0, Math.min(durationSeconds,
       Number.isFinite(previewSeconds) ? previewSeconds : liveSeconds));
-    const percent = durationSeconds > 0 ? currentSeconds / durationSeconds * 100 : 0;
-    if (fill) fill.style.width = percent + '%';
+    const percent = (durationSeconds > 0 ? currentSeconds / durationSeconds * 100 : 0) + '%';
+    const currentLabel = Utils.formatTime(currentSeconds);
+    const durationLabel = Utils.formatTime(audio.duration);
+    if (fill && fill.style.width !== percent) fill.style.width = percent;
     if (progressSlider) {
-      progressSlider.style.setProperty('--slider-progress', percent + '%');
-      progressSlider.setAttribute('aria-valuemax', String(Math.round(durationSeconds)));
-      progressSlider.setAttribute('aria-valuenow', String(Math.round(currentSeconds)));
-      progressSlider.setAttribute('aria-valuetext', `${Utils.formatTime(currentSeconds)} of ${Utils.formatTime(durationSeconds)}`);
+      if (progressSlider.style.getPropertyValue('--slider-progress') !== percent) {
+        progressSlider.style.setProperty('--slider-progress', percent);
+      }
+      const max = String(Math.round(durationSeconds));
+      const value = String(Math.round(currentSeconds));
+      const label = `${currentLabel} of ${Utils.formatTime(durationSeconds)}`;
+      if (progressSlider.getAttribute('aria-valuemax') !== max) progressSlider.setAttribute('aria-valuemax', max);
+      if (progressSlider.getAttribute('aria-valuenow') !== value) progressSlider.setAttribute('aria-valuenow', value);
+      if (progressSlider.getAttribute('aria-valuetext') !== label) progressSlider.setAttribute('aria-valuetext', label);
     }
-    if (current) current.textContent = Utils.formatTime(currentSeconds);
-    if (duration) duration.textContent = Utils.formatTime(audio.duration);
-    if (lyricsManager?.isOpen && !lyricsManager.amEl?.hasAttribute('data-yl-mini-big')) lyricsManager.handleTimeUpdate(false);
+    if (current && current.textContent !== currentLabel) current.textContent = currentLabel;
+    if (duration && duration.textContent !== durationLabel) duration.textContent = durationLabel;
+    // The lyric RAF owns playback timing; progress events are only a fallback while it is idle.
+    if (lyricsManager?.isOpen && (!lyricsManager.lyricsSyncRunning || document.hidden || audio.paused)) lyricsManager.handleTimeUpdate(false);
   }
 
   static highlightCurrentTrack() {
     document.querySelectorAll('.queue-item').forEach((item, index) => {
       const queueIndex = Number(item.dataset.queueIndex ?? index);
-      item.classList.toggle('playing', queueIndex === currentTrackIndex);
+      const playing = queueIndex === currentTrackIndex;
+      if (item.classList.contains('playing') !== playing) item.classList.toggle('playing', playing);
     });
   }
 
@@ -3217,13 +3733,15 @@ isPlaying2 = false;
       outChain.fadeNode.gain.setValueAtTime(1, audioContext.currentTime);
 
       fadingIn.pause();
-      fadingIn.removeAttribute('src');
-      fadingIn.load();
-      await new Promise(r => setTimeout(r, 20));
+      // Assigning the prepared source below resets the media element itself.
+      // Do not start an empty media load or wait before preparing the next track.
       if (stale()) return;
 
       const audioSrc = await streamingManager.prepareTrackForPlayback(nextTrack);
-      if (stale()) return;
+      if (stale()) {
+        streamingManager.releasePlaybackURL(audioSrc);
+        return;
+      }
 
       streamingManager.setPlaybackSource(fadingIn, nextTrack, audioSrc);
       fadingIn.currentTime = 0;
@@ -3235,6 +3753,7 @@ isPlaying2 = false;
       if (stale()) return;
       console.error('Crossfade start failed:', err);
       try { fadingIn.pause(); } catch (e) {}
+      streamingManager.resetPlaybackSource(fadingIn);
       inChain.fadeNode.gain.cancelScheduledValues(audioContext.currentTime);
       inChain.fadeNode.gain.setValueAtTime(0, audioContext.currentTime);
       outChain.fadeNode.gain.cancelScheduledValues(audioContext.currentTime);
@@ -3482,7 +4001,8 @@ try {
     const fadeSeconds = Number(crossfadeDuration) || 0;
     const remaining = trackDuration - audio.currentTime;
 
-    if (!isCrossfading && !crossfadeTriggered && fadeSeconds > 0 &&
+    if (!PlayerController.loadingTrackRequest && !audio.paused && !audio.seeking &&
+        !isCrossfading && !crossfadeTriggered && fadeSeconds > 0 &&
         trackDuration > 0 && remaining > 0 && remaining <= fadeSeconds) {
       crossfadeTriggered = true;
       try {
@@ -3517,15 +4037,18 @@ async function playTrackAtIndex(where, a, index) {
   currentTrackIndex = index;
   const track = queue[index];
   const request = PlayerController.trackRequest = (PlayerController.trackRequest || 0) + 1;
+  PlayerController.loadingTrackRequest = request;
   const stale = () => request !== PlayerController.trackRequest || queue[currentTrackIndex]?.uid !== track.uid;
   lyricsManager?.beginTrackPlayback(track, where, request);
-  if (lyricsManager) void lyricsManager.onTrackChange().catch(error => console.warn('Lyrics track change failed', error));
+  if (lyricsManager) {
+    setTimeout(() => {
+      if (!stale()) void lyricsManager.onTrackChange().catch(error => console.warn('Lyrics track change failed', error));
+    }, 0);
+  }
   console.log('playTrackAtIndex called, track:', track?.title);
 
   try {
     if (!a.paused) a.pause();
-    a.src = ''; a.load();
-    await new Promise(r => setTimeout(r, 50));
     if (stale()) return;
 
     if (track.type === 'youtube' && !track.src) { toast('Track still loading...'); return; }
@@ -3543,8 +4066,15 @@ async function playTrackAtIndex(where, a, index) {
     audio.playbackRate = playbackSpeed;
     audio2.playbackRate = playbackSpeed;
 
-    const audioSrc = await streamingManager.prepareTrackForPlayback(track);
+    // Coalesce synchronous queue changes before opening files or creating
+    // object URLs. A microtask keeps a single selection in the same turn.
+    await Promise.resolve();
     if (stale()) return;
+    const audioSrc = await streamingManager.prepareTrackForPlayback(track);
+    if (stale()) {
+      streamingManager.releasePlaybackURL(audioSrc);
+      return;
+    }
     streamingManager.setPlaybackSource(a, track, audioSrc);
     a.currentTime = where;
     lyricsManager?.finishTrackPlayback(track, request);
@@ -3562,22 +4092,10 @@ isPlaying2 = true;
 
     recordPlay(track);
     const imagethingy = document.getElementById('playerImg');
-    imagethingy.style.display = "";
+    if (imagethingy) imagethingy.style.display = "";
     updatePlayerUI(track);
     PlayerController.updatePlayPauseBtn();
     PlayerController.highlightCurrentTrack();
-    if (!waveformData.has(track.uid)) AudioEngine.generateWaveform(track);
-    if (lyricsManager?.isOpen) lyricsManager.onTrackChange();
-
-    const theArtist = document.getElementById('playerArtist').innerText.split(',')[0];
-    const img = document.getElementById('playerImg');
-    const theTtitle = document.getElementById('playerTitle').innerText;
-
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: theTtitle,
-      artist: theArtist,
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-    });
   } catch (error) {
     if (stale()) return;
     console.error('Error playing track:', error);
@@ -3601,14 +4119,8 @@ isPlaying2 = false;
     const imagethingy = document.getElementById('playerImg');
     imagethingy.style.display = "";
     updatePlayerUI(queue[currentTrackIndex]);
-    const theArtist = document.getElementById('playerArtist').innerText.split(',')[0];
-    const img = document.getElementById('playerImg');
-    const theTtitle = document.getElementById('playerTitle').innerText;
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: theTtitle,
-      artist: theArtist,
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-    });
+  } finally {
+    if (PlayerController.loadingTrackRequest === request) PlayerController.loadingTrackRequest = null;
   }
 }
 
@@ -3627,17 +4139,6 @@ function recordPlay(track) {
   }
   playStats.trackStats[track.uid].plays++;
   playStats.totalPlays++;
-
-  if (lyricsManager?.isOpen) lyricsManager.onTrackChange();
-  
-  const img = document.getElementById('playerImg');
-  const theTtitle = document.getElementById('playerTitle').innerText;
-  const theArtist = document.getElementById('playerArtist').innerText.split(',')[0];
-   navigator.mediaSession.metadata = new MediaMetadata({
-      title: theTtitle,
-      artist: theArtist,
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-    });
 }
 
 function updatePlayTime(seconds) {
@@ -3671,61 +4172,73 @@ function updateGlassHomeHero(track) {
   const queueSongs = Array.isArray(queue) ? queue.length : 0;
   const activeTrack = track || queue[currentTrackIndex];
 
-  if (heroTrackCount) heroTrackCount.textContent = totalSongs.toLocaleString();
-  if (heroQueueCount) heroQueueCount.textContent = queueSongs.toLocaleString();
-  if (heroTitle) heroTitle.textContent = activeTrack?.title || 'No track playing';
-  if (heroArtist) heroArtist.textContent = activeTrack?.artist || (totalSongs ? 'Choose something from your library' : 'Select a track to begin');
+  setPlayerText(heroTrackCount, totalSongs.toLocaleString());
+  setPlayerText(heroQueueCount, queueSongs.toLocaleString());
+  setPlayerText(heroTitle, activeTrack?.title || 'No track playing');
+  setPlayerText(heroArtist, activeTrack?.artist || (totalSongs ? 'Choose something from your library' : 'Select a track to begin'));
   if (heroStatus) {
     const queueText = queueSongs === 1 ? '1 song in queue' : `${queueSongs} songs in queue`;
     const libraryText = totalSongs === 1 ? '1 saved song' : `${totalSongs} saved songs`;
-    heroStatus.textContent = totalSongs ? `${queueText} • ${libraryText}` : '0 songs ready';
+    setPlayerText(heroStatus, totalSongs ? `${queueText} • ${libraryText}` : '0 songs ready');
   }
-  if (heroArt) {
-    if (activeTrack?.albumArt) {
-      heroArt.style.backgroundImage = `linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0)), url("${activeTrack.albumArt}")`;
-    } else {
-      heroArt.style.backgroundImage = '';
-    }
+  if (heroArt && heroArt.__youtifyArtwork !== (activeTrack?.albumArt || '')) {
+    const artwork = activeTrack?.albumArt || '';
+    heroArt.style.backgroundImage = artwork ? `linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0)), url("${artwork}")` : '';
+    heroArt.__youtifyArtwork = artwork;
   }
   updateFavoriteNowButton();
 }
 
-function updatePlayerUIWithoutAAB(track) {
-  const title = document.getElementById('playerTitle');
-  const artist = document.getElementById('playerArtist');
-  const img = document.getElementById('playerImg');
-
-  if (title) title.textContent = track.title || 'Unknown Track';
-  if (artist) artist.textContent = track.artist || 'Unknown Artist';
-  if (img) img.src = track.albumArt || '';
-
-  updateGlassHomeHero(track);
-  updateMiniPlayer(track);
-  navigator.mediaSession.metadata = new MediaMetadata({
-      title: title.textContent,
-      artist: artist.textContent.split(",")[0],
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-  });
+function setPlayerText(node, value, animate = false) {
+  if (!node || node.textContent === value) return;
+  node.textContent = value;
+  if (!animate || !devMotionEnabled() || !node.animate) return;
+  node.devTextAnimation?.cancel();
+  node.devTextAnimation = node.animate([
+    { opacity: .4, translate: '0 4px' },
+    { opacity: 1, translate: 'none' }
+  ], { duration: 190, easing: 'ease-out' });
+}
+function setPlayerArtwork(node, value) {
+  if (!node || node.getAttribute('src') === value) return;
+  node.devCoverAnimation?.cancel();
+  node.setAttribute('src', value);
 }
 
-function updatePlayerUI(track) {
-  const title = document.getElementById('playerTitle');
-  const artist = document.getElementById('playerArtist');
-  const img = document.getElementById('playerImg');
-
-  if (title) title.textContent = track.title || 'Unknown Track';
-  if (artist) artist.textContent = track.artist || 'Unknown Artist';
-  if (img) img.src = track.albumArt || '';
-
+document.getElementById('playerImg')?.addEventListener('load', ({ currentTarget: cover }) => {
+  if (!cover.naturalWidth || !cover.animate || !devMotionEnabled()) return;
+  cover.devCoverAnimation?.cancel();
+  cover.devCoverAnimation = cover.animate([
+    { opacity: .42, scale: '.95' },
+    { opacity: 1, scale: '1' }
+  ], { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+});
+let lastMediaSessionTrack = null;
+function updatePlayerMediaMetadata(track) {
+  if (!navigator.mediaSession || typeof MediaMetadata !== 'function') return;
+  const fields = [track.title || 'Unknown Track', (track.artist || 'Unknown Artist').split(",")[0],
+    track.albumArt || 'data:image/png;base64,'];
+  if (lastMediaSessionTrack?.every((value, i) => value === fields[i])) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: fields[0], artist: fields[1],
+    artwork: [{ src: fields[2], sizes: '512x512', type: 'image/jpeg' }]
+  });
+  lastMediaSessionTrack = fields;
+}
+function updatePlayerUIWithoutAAB(track) {
+  if (!track) return;
+  setPlayerText(document.getElementById('playerTitle'), track.title || 'Unknown Track', true);
+  setPlayerText(document.getElementById('playerArtist'), track.artist || 'Unknown Artist', true);
+  setPlayerArtwork(document.getElementById('playerImg'), track.albumArt || '');
   updateGlassHomeHero(track);
   updateMiniPlayer(track);
+  updatePlayerMediaMetadata(track);
+}
+function updatePlayerUI(track) {
+  if (!track) return;
+  updatePlayerUIWithoutAAB(track);
   ThemeManager.applyAlbumColors(track);
   FullLyricsPlayer.syncTrackInfo();
-  navigator.mediaSession.metadata = new MediaMetadata({
-      title: title.textContent,
-      artist: artist.textContent.split(",")[0],
-      artwork: [{ src: img.src || 'data:image/png;base64,', sizes: '512x512', type: 'image/jpeg' }]
-  });
 }
 
 function noAlbumArtBackground() {
@@ -3764,11 +4277,11 @@ function updateMiniPlayer(track) {
   const title  = document.getElementById('miniTitle');
   const artist = document.getElementById('miniArtist');
   const btn    = document.getElementById('miniPlayBtn');
-  if (img)    img.src         = track.albumArt || '';
-  if (title)  title.textContent  = track.title || 'Unknown';
-  if (artist) artist.textContent = track.artist || 'Unknown Artist';
-  if (btn)    btn.textContent = (isPlaying1 || isPlaying2) ? '⏸' : '▶';
-  mini.classList.add('show');
+  setPlayerArtwork(img, track.albumArt || '');
+  setPlayerText(title, track.title || 'Unknown');
+  setPlayerText(artist, track.artist || 'Unknown Artist');
+  setPlayerText(btn, (isPlaying1 || isPlaying2) ? '⏸' : '▶');
+  if (!mini.classList.contains('show')) mini.classList.add('show');
 }
 
 function initMiniPlayer() {
@@ -3800,12 +4313,7 @@ class QueueManager {
       return;
     }
 
-    const entries = queue
-      .map((track, index) => ({ track, index }))
-      .filter(({ track }) => {
-        if (!isFiltered) return true;
-        return Utils.matchesTrack(track, normalizedQuery);
-      });
+    const entries = getVisibleQueueEntries(normalizedQuery);
     QueueManager.updateSearchControls(entries.length, queue.length, isFiltered, entries.map(entry => entry.track));
 
     if (entries.length === 0) {
@@ -3818,7 +4326,7 @@ class QueueManager {
       const dragAttrs = isFiltered ? '' : `draggable="true" ondragstart="queueDragStart(event,${index})" ondragover="queueDragOver(event)" ondragleave="queueDragLeave(event)" ondrop="queueDrop(event,${index})" ondragend="queueDragEnd(event)"`;
       return `<div class="queue-item ${index === currentTrackIndex ? 'playing' : ''}" data-queue-index="${index}" onclick="playTrackAtIndex(0,audio,${index})" oncontextmenu="openTrackContextMenu(event,${index})" id="${Utils.escapeHtml(track.title || 'track')}" ${dragAttrs}>
         <div class="queue-number">${index + 1}</div>
-        <img src="${track.albumArt || ''}" alt="" class="queue-img" onclick="event.stopPropagation();openTrackInfo('${track.uid}')" style="cursor:pointer;" title="Click for track info">
+        <img src="${track.albumArt || ''}" alt="" loading="lazy" decoding="async" class="queue-img" onclick="event.stopPropagation();openTrackInfo('${track.uid}')" style="cursor:pointer;" title="Click for track info">
         <div class="queue-info">
           <div class="queue-track-title">${Utils.escapeHtml(track.title || 'Unknown Track')}</div>
           <div class="queue-track-artist">${Utils.escapeHtml(track.artist || 'Unknown Artist')}</div>
@@ -3860,21 +4368,30 @@ class QueueManager {
     QueueManager.updateSearchControls(entries.length, queue.length, isFiltered, entries.map(entry => entry.track));
   }
 
-  static durationPending = new Map();
+  static durationPending = new Set();
   static durationReading = new Set();
   static durationWorkers = 0;
+  static durationStatusFrame = null;
 
   static loadMissingDurations() {
+    const now = Date.now();
+    this.durationPending.clear();
     for (const track of queue) {
       if (Number.isFinite(Number(track.duration)) && Number(track.duration) > 0) continue;
       if (track.type === 'youtube' && !track.src) continue;
-      if (track.durationRetryAfter > Date.now() || this.durationReading.has(track)) continue;
-      this.durationPending.set(track, track);
+      if (track.durationRetryAfter > now || this.durationReading.has(track)) continue;
+      this.durationPending.add(track);
     }
-    while (this.durationWorkers < 3 && this.durationPending.size) {
-      const track = this.durationPending.keys().next().value;
+    this.drainMissingDurations();
+  }
+
+  static drainMissingDurations() {
+    const workerLimit = constrainedHardware ? 1 : 3;
+    while (this.durationWorkers < workerLimit && this.durationPending.size) {
+      const track = this.durationPending.values().next().value;
       this.durationPending.delete(track);
-      if (!queue.includes(track)) continue;
+      const duration = Number(track.duration);
+      if (!queue.includes(track) || (Number.isFinite(duration) && duration > 0)) continue;
       this.durationWorkers++; this.durationReading.add(track);
       this.getAudioDuration(track).then(duration => {
         if (!Number.isFinite(duration) || duration <= 0) throw new Error('Duration unavailable');
@@ -3883,34 +4400,34 @@ class QueueManager {
         if (el) el.textContent = Utils.formatTime(duration);
       }).catch(() => { track.durationRetryAfter = Date.now() + 60000; }).finally(() => {
         this.durationWorkers--; this.durationReading.delete(track);
-        QueueManager.refreshSearchStatus();
-        QueueManager.loadMissingDurations();
+        if (this.durationStatusFrame === null) {
+          this.durationStatusFrame = requestAnimationFrame(() => {
+            this.durationStatusFrame = null;
+            this.refreshSearchStatus();
+          });
+        }
+        this.drainMissingDurations();
       });
     }
   }
 
   static getAudioDuration(track) {
     return new Promise((resolve, reject) => {
-      let probe = null, src = '', temporary = false, finished = false;
+      let probe = null, src = '', finished = false;
       const finish = (error, duration) => {
         if (finished) return;
         finished = true; clearTimeout(timeout);
         if (probe) { probe.onloadedmetadata = probe.onerror = null; probe.removeAttribute('src'); probe.load(); }
-        if (temporary && src) URL.revokeObjectURL(src);
+        streamingManager.releasePlaybackURL(src);
         if (error) reject(error); else resolve(duration);
       };
       const timeout = setTimeout(() => finish(new Error('Timeout loading duration')), 10000);
       (async () => {
-        if (track.type === 'import' && track.file) {
-          src = URL.createObjectURL(track.file); temporary = true;
-        } else if (track.type === 'folder' && track.fileHandle) {
-          const file = await track.fileHandle.getFile();
-          if (finished) return;
-          src = URL.createObjectURL(file); temporary = true;
-        } else if (track.type === 'local' && track.idbId) {
-          src = await streamingManager.prepareTrackForPlayback(track);
-        } else { src = track.src; }
-        if (finished) return;
+        src = await streamingManager.prepareTrackForPlayback(track);
+        if (finished) {
+          streamingManager.releasePlaybackURL(src);
+          return;
+        }
         if (!src) throw new Error('No source available');
         probe = new Audio();
         probe.preload = 'metadata';
@@ -3936,13 +4453,11 @@ class QueueManager {
 
   static rememberRemoval(entries) {
     this.lastRemoval = { entries, expires: Date.now() + 30000 };
-    toast('Removed from queue', 30000);
-    const host = document.getElementById('toastMessage');
-    if (!host) return;
-    const undo = document.createElement('button');
-    undo.type = 'button'; undo.className = 'btn secondary queue-undo'; undo.textContent = 'Undo';
-    undo.addEventListener('click', () => QueueManager.undoRemoval());
-    host.appendChild(undo);
+    const removal = this.lastRemoval;
+    toast('Removed from queue', 30000, {
+      key: 'queue-removal', actionLabel: 'Undo',
+      action: () => { if (QueueManager.lastRemoval === removal) QueueManager.undoRemoval(); }
+    });
   }
 
   static undoRemoval() {
@@ -4080,10 +4595,10 @@ function toggleQueueSort(event) {
   if (!menu) return;
   const open = menu.classList.contains("open");
   closeQueueSort();
-  if (!open) { menu.classList.add("open"); btn.setAttribute("aria-expanded", "true"); }
+  if (!open) { setDevMotionMenuOpen(menu, true); btn.setAttribute("aria-expanded", "true"); }
 }
 function closeQueueSort() {
-  document.querySelectorAll(".queue-sort-menu.open").forEach((m) => m.classList.remove("open"));
+  document.querySelectorAll(".queue-sort-menu.open").forEach((m) => setDevMotionMenuOpen(m, false));
   document.querySelectorAll(".queue-sort-toggle").forEach((b) => b.setAttribute("aria-expanded", "false"));
 }
 document.addEventListener("click", (e) => {
@@ -4126,7 +4641,7 @@ window.YoutifyPlayer = {
     const t = queue[currentTrackIndex];
     if (!t) return null;
     const id = (typeof t.id === 'string' && /^[\w-]{11}$/.test(t.id)) ? t.id : null;
-    return { id, title: t.title || 'Unknown', artist: t.artist || '' };
+    return { id, title: t.title || 'Unknown', artist: t.artist || '', albumArt: t.albumArt || '' };
   },
   /* 'have' | 'downloading' | 'missing' for a track somebody shared */
   trackStatus(info) {
@@ -4745,12 +5260,13 @@ class AlbumManager {
           const color = colors[(album.title || 'A').charCodeAt(0) % colors.length];
           const fallbackAvatar = (visible) => `<div style="display:${visible ? 'flex' : 'none'};width:100%;aspect-ratio:1;border-radius:8px;margin-bottom:12px;background:${color};align-items:center;justify-content:center;font-size:48px;color:white;font-weight:bold;">${letter}</div>`;
           const coverHtml = (album.cover && album.cover.trim())
-            ? `<img src="${album.cover}" alt="${Utils.escapeHtml(album.title)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">${fallbackAvatar(false)}`
+            ? `<img src="${album.cover}" alt="${Utils.escapeHtml(album.title)}" loading="lazy" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">${fallbackAvatar(false)}`
             : fallbackAvatar(true);
           return `<div class="album-card" onclick='showAlbumDetail(${JSON.stringify(Utils.escapeHtml(album.title)).replace(/'/g,"&apos;")},${JSON.stringify(Utils.escapeHtml(album.artist)).replace(/'/g,"&apos;")})'>${coverHtml}<h4>${Utils.escapeHtml(album.title)}</h4><p>${Utils.escapeHtml(display)} • ${album.tracks.length} songs</p></div>`;
         }).join('')}
       </div>`;
     document.querySelectorAll('.nav-item').forEach(i => i.classList.toggle('active', i.dataset.view === 'albums'));
+    animateDevLibraryHeading(main, 'albums', ':scope > .section-title');
   }
 
   static showDetail(albumTitle, albumArtist) {
@@ -4823,6 +5339,7 @@ class AlbumManager {
           </div>`;
         }).join('')}
       </div>`;
+    animateDevLibraryHeading(main, JSON.stringify(['album', albumTitle, albumArtist]), '.album-hero');
   }
 
   static filter(query) {
@@ -5051,9 +5568,9 @@ class PlaylistManager {
   }
 
   static newPlaylist() {
-    PlaylistManager.promptName({ title: 'New playlist', initial: '', confirmText: 'Create' }, name => {
+    PlaylistManager.promptName({ title: 'New playlist', initial: '', confirmText: 'Create', celebrate: true }, name => {
       const pl = PlaylistManager.create(name);
-      toast(`Created ${pl.name}`);
+      toast(`Created ${pl.name}`, 3000, { icon: 'success' });
       PlaylistManager.showDetail(pl.id);
     });
   }
@@ -5075,10 +5592,10 @@ class PlaylistManager {
   }
 
   // ---------- dialogs ----------
-  static promptName({ title, initial = '', confirmText = 'OK' }, onDone) {
+  static promptName({ title, initial = '', confirmText = 'OK', celebrate = false }, onDone) {
     const modal = Utils.createModal(title);
     modal.body.innerHTML = `
-      <div class="dialog-card">
+      <div class="dialog-card ym-playlist-name-form">
         <label class="form-label" for="playlist-dialog-name">Playlist name</label>
         <input id="playlist-dialog-name" type="text" class="form-input" maxlength="60" value="${PlaylistManager.esc(initial)}">
         <div class="dialog-actions">
@@ -5087,18 +5604,22 @@ class PlaylistManager {
         </div>
       </div>`;
     const input = modal.body.querySelector('input');
+    const confirm = modal.body.querySelector('.pl-ok');
     const submit = () => {
       const name = input.value.trim();
-      if (!name) { input.focus(); return; }
+      if (!name) { showDevInputError(input, 'Enter a playlist name.'); return; }
+      const origin = celebrate && devMotionEnabled() ? confirm.getBoundingClientRect() : null;
       modal.close();
       onDone(name);
+      if (origin) playDevConfetti(origin);
     };
-    modal.body.querySelector('.pl-ok').addEventListener('click', submit);
+    confirm.addEventListener('click', submit);
     modal.body.querySelector('.pl-cancel').addEventListener('click', modal.close);
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); submit(); }
     });
-    setTimeout(() => { input.focus(); input.select(); }, 30);
+    input.focus({ preventScroll: true });
+    input.select();
   }
 
   // "Add to playlist" picker. Takes an array of library tracks.
@@ -5123,16 +5644,19 @@ class PlaylistManager {
 
     const input = modal.body.querySelector('input');
     const listEl = modal.body.querySelector('.pl-pick-list');
+    const createButton = modal.body.querySelector('.pl-create');
 
     const create = () => {
       const name = input.value.trim();
-      if (!name) { input.focus(); return; }
+      if (!name) { showDevInputError(input, 'Enter a playlist name.'); return; }
+      const origin = devMotionEnabled() ? createButton.getBoundingClientRect() : null;
       const pl = PlaylistManager.create(name, list);
       modal.close();
-      toast(`Created ${pl.name} with ${pl.items.length} song${pl.items.length === 1 ? '' : 's'}`);
+      toast(`Created ${pl.name} with ${pl.items.length} song${pl.items.length === 1 ? '' : 's'}`, 3000, { icon: 'success' });
+      if (origin) playDevConfetti(origin);
       if (currentView === 'playlists') PlaylistManager.refresh();
     };
-    modal.body.querySelector('.pl-create').addEventListener('click', create);
+    createButton.addEventListener('click', create);
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); create(); } });
 
     const pls = PlaylistManager.all().slice().sort((a, b) => (b.updated || 0) - (a.updated || 0));
@@ -5154,7 +5678,7 @@ class PlaylistManager {
       });
       listEl.appendChild(row);
     });
-    setTimeout(() => input.focus(), 30);
+    input.focus({ preventScroll: true });
   }
 
   // Add-songs picker: search the library, tick a bunch, add them all at once.
@@ -5181,7 +5705,7 @@ class PlaylistManager {
         <div class="pl-lib-list"></div>
         <div class="dialog-actions">
           <button class="btn secondary pl-lib-cancel">Cancel</button>
-          <button class="btn primary pl-lib-add" disabled>Add</button>
+          <button class="btn primary pl-lib-add" disabled><span>Add</span></button>
         </div>
       </section>`;
     const search = modal.body.querySelector('.pl-lib-search');
@@ -5190,7 +5714,7 @@ class PlaylistManager {
 
     const paintCount = () => {
       addBtn.disabled = picked.size === 0;
-      addBtn.textContent = picked.size ? `Add ${picked.size} song${picked.size === 1 ? '' : 's'}` : 'Add';
+      setPlayerText(addBtn.firstElementChild, picked.size ? `Add ${picked.size} song${picked.size === 1 ? '' : 's'}` : 'Add', true);
     };
 
     const render = () => {
@@ -5207,7 +5731,10 @@ class PlaylistManager {
         const row = document.createElement('label');
         row.className = 'pl-lib-row' + (inPl ? ' in-pl' : '');
         row.innerHTML = `
-          <input type="checkbox" ${inPl || picked.has(key) ? 'checked' : ''} ${inPl ? 'disabled' : ''}>
+          <span class="ym-checkbox">
+            <input type="checkbox" ${inPl || picked.has(key) ? 'checked' : ''} ${inPl ? 'disabled' : ''}>
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path pathLength="1" d="m4 8 2.5 2.5L12 5"/></svg>
+          </span>
           <div class="pl-meta">
             <div class="pl-title">${PlaylistManager.esc(t.title || 'Unknown Track')}</div>
             <div class="pl-artist">${PlaylistManager.esc(t.artist || 'Unknown Artist')}${inPl ? ' • already in playlist' : ''}</div>
@@ -5231,7 +5758,9 @@ class PlaylistManager {
     search.addEventListener('input', render);
     modal.body.querySelector('.pl-lib-all').addEventListener('click', () => {
       shown.forEach(({ key }) => { if (!have.has(key)) picked.add(key); });
-      render(); paintCount();
+      const checkboxes = listEl.querySelectorAll('input[type="checkbox"]:enabled:not(:checked)');
+      checkboxes.forEach(checkbox => { checkbox.checked = true; });
+      paintCount();
     });
     modal.body.querySelector('.pl-lib-cancel').addEventListener('click', modal.close);
     addBtn.addEventListener('click', () => {
@@ -5241,7 +5770,7 @@ class PlaylistManager {
       PlaylistManager.refresh();
     });
     render();
-    setTimeout(() => search.focus(), 30);
+    search.focus({ preventScroll: true });
   }
 
   // ---------- playback ----------
@@ -5332,7 +5861,7 @@ class PlaylistManager {
       const secs = PlaylistManager.totalSeconds(resolved.map(r => r.track).filter(Boolean));
       const sub = `${pl.items.length} song${pl.items.length === 1 ? '' : 's'}${secs > 0 ? ' • ' + Utils.formatDuration(secs) : ''}${loaded < pl.items.length ? ' • ' + (pl.items.length - loaded) + ' not loaded' : ''}`;
       return `<div class="album-card" onclick="PlaylistManager.showDetail('${pl.id}')">
-        ${PlaylistManager.coverHTML(pl, resolved, 'sm')}
+        <div class="ym-playlist-art${pl.items.length > 1 ? ' ym-playlist-stack' : ''}">${PlaylistManager.coverHTML(pl, resolved, 'sm')}</div>
         <h4>${PlaylistManager.esc(pl.name)}</h4>
         <p>${PlaylistManager.esc(sub)}</p>
       </div>`;
@@ -5350,6 +5879,7 @@ class PlaylistManager {
           <div class="empty-title">No playlists yet</div>
           <div class="empty-subtitle">Make one here, or right click a song and pick "Add to playlist"</div>
         </div>` : `<div class="album-grid" id="playlistGrid">${cards}</div>`}`;
+    animateDevLibraryHeading(main, 'playlists', ':scope > div > .section-title');
   }
 
   static showDetail(id) {
@@ -5390,7 +5920,7 @@ class PlaylistManager {
 
     const circle = 'border-radius:50%;width:56px;height:56px;font-size:20px;display:flex;align-items:center;justify-content:center;';
     main.innerHTML = `
-      <div class="header"><div class="search-container"><button class="btn secondary" onclick="PlaylistManager.show()" style="margin-right:12px;">← Back to Playlists</button></div><div class="user-profile"></div></div>
+      <div class="header"><div class="search-container"><button class="btn secondary" onclick="PlaylistManager.show()" style="margin-right:12px;"><span class="ym-back-arrow" aria-hidden="true">←</span> Back to Playlists</button></div><div class="user-profile"></div></div>
       <div class="layout-playlist-hero" style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:32px;padding:24px;background:linear-gradient(to bottom,var(--bg-tertiary),transparent);border-radius:12px;">
         ${PlaylistManager.coverHTML(pl, resolved, 'lg')}
         <div style="display:flex;flex-direction:column;justify-content:flex-end;min-width:0;">
@@ -5417,6 +5947,7 @@ class PlaylistManager {
       </div>`;
 
     PlaylistManager.bindDrag(id);
+    animateDevLibraryHeading(main, JSON.stringify(['playlist', id]), '.layout-playlist-hero');
   }
 
   static bindDrag(id) {
@@ -5529,7 +6060,7 @@ const addCurrentTrackToPlaylist = () => PlaylistManager.addCurrent();
     .pl-lib-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:6px;cursor:pointer;}
     .pl-lib-row:hover{background:var(--bg-hover);}
     .pl-lib-row.in-pl{opacity:.5;cursor:default;}
-    .pl-lib-row input{flex-shrink:0;width:16px;height:16px;accent-color:var(--accent);}
+    .pl-lib-row input{flex-shrink:0;accent-color:var(--accent);}
     .pl-pick-empty{color:var(--text-muted);font-size:14px;padding:12px 4px;}
   `;
   const inject = () => Utils.addGlobalCSS(css);
@@ -5538,38 +6069,33 @@ const addCurrentTrackToPlaylist = () => PlaylistManager.addCurrent();
 
 
 
-function rebindAudioListeners() {
-  // audio/audio2 are two fixed, persistent <audio> elements that get swapped
-  // by reference on every crossfade (see PlayerController crossfade code) -
-  // they are never recreated. addEventListener never replaces a prior
-  // listener, so re-adding the same three "core" listeners here on every
-  // swap silently stacked duplicate listeners forever, causing things like
-  // next-track firing multiple times per song end after repeated crossfades.
-  // Guard with a one-time marker per physical element instead.
-  if (!audio.dataset.coreListenersBound) {
-    audio.addEventListener('timeupdate', () => PlayerController.updateProgressBar());
-    audio.addEventListener('ended', (e) => {
-      // During a crossfade the old physical element can still emit `ended` after
-      // the references have been swapped. Only the currently-active element may
-      // advance the queue, otherwise a completed fade can immediately skip again.
-      if (e.currentTarget === audio && !isCrossfading) {
-        PlayerController.next(0, false, true);
-      }
-    });
-    audio.addEventListener('loadedmetadata', () => {
+function bindCoreAudioListeners(player) {
+  // Crossfade swaps the two existing players. Only the live one drives the UI.
+  player.addEventListener('timeupdate', () => {
+    if (player === audio) PlayerController.updateProgressBar();
+  });
+  player.addEventListener('ended', () => {
+    if (player === audio && !isCrossfading) PlayerController.next(0, false, true);
+  });
+  player.addEventListener('loadedmetadata', () => {
+    if (player === audio) {
       const d = document.getElementById('duration');
       if (d) d.textContent = Utils.formatTime(audio.duration);
-    });
-    audio.dataset.coreListenersBound = '1';
-  }
+    }
+  });
+}
 
-  // Rebind lyrics manager if it's active (also guarded per-element)
+function rebindAudioListeners() {
+  // Restore the original per-player lyrics binding guard on crossfade.
   if (lyricsManager && !audio.dataset.lyricsListenersBound) {
-    audio.addEventListener('timeupdate', lyricsManager.handleTimeUpdate);
-    audio.addEventListener('loadedmetadata', () => {
-      lyricsManager.songDuration = audio.duration || 0;
+    const player = audio;
+    player.addEventListener('timeupdate', () => {
+      if (player === audio && (!lyricsManager?.lyricsSyncRunning || document.hidden || audio.paused)) lyricsManager?.handleTimeUpdate(false);
     });
-    audio.dataset.lyricsListenersBound = '1';
+    player.addEventListener('loadedmetadata', () => {
+      if (player === audio && lyricsManager) lyricsManager.songDuration = audio.duration || 0;
+    });
+    player.dataset.lyricsListenersBound = '1';
   }
 
   // Point the module-level EQ node variables (gainNode/bassNode/midNode/trebleNode) at
@@ -5969,7 +6495,7 @@ class SettingsManager {
     window.DevSettingsPreferences?.sync();
     window.refreshSavedFolderSetting?.();
     addLyricsSettings();
-    [['apiKeyInput', apiKey], ['FileURLinput', svgfile], ['appTitleInput', document.title]].forEach(([id, value]) => {
+    [['apiKeyInput', apiKey], ['FileURLinput', svgfile], ['appTitleInput', window.YoutifyChat?.baseTitle?.() ?? document.title]].forEach(([id, value]) => {
       const input = document.getElementById(id);
       if (input) input.value = value;
     });
@@ -5987,6 +6513,7 @@ class SettingsManager {
 
   static selectSection(tab, modal) {
     if (tab.getAttribute('aria-selected') === 'true') return;
+    prepareDevTabMotion(modal.querySelector('.settings-tab[aria-selected="true"]'), tab);
     modal.querySelectorAll('.settings-tab').forEach(item => {
       const selected = item === tab;
       item.setAttribute('aria-selected', String(selected));
@@ -6049,7 +6576,12 @@ class SettingsManager {
 
   static changeAppTitle() {
     const title = document.getElementById('appTitleInput').value.trim();
-    if (title) { document.title = title; localStorage.setItem('youtifiy_title', title); toast('Title changed'); }
+    if (title) {
+      localStorage.setItem('youtifiy_title', title);
+      if (window.YoutifyChat?.paintUnreadTitle) window.YoutifyChat.paintUnreadTitle();
+      else document.title = title;
+      toast('Title changed');
+    }
   }
 }
 
@@ -6097,18 +6629,23 @@ let lastSearchVideos       = [];
 
 let youtubeSearchToken = 0;
 let youtubeSearchAbort = null;
+const youtubeSearchLoading = `
+  <div class="search-feedback ym-search-status" role="status">Searching YouTube…</div>
+  <div class="ym-search-skeleton" aria-hidden="true">
+    ${'<div class="ym-search-placeholder"><span></span><div><span></span><span></span></div></div>'.repeat(3)}
+  </div>`;
+
 async function searchYouTube() {
   const query = document.getElementById('ytSearchInput')?.value.trim();
-  if (!query) return;
+  const results = document.getElementById('searchResults');
+  if (!query || !results) return;
   if (!apiKey) { toast('Please set your API key in settings first'); return; }
   youtubeSearchAbort?.abort();
   const controller = youtubeSearchAbort = new AbortController();
   const token = ++youtubeSearchToken;
   lastYouTubeSearchQuery = query;
-  const results = document.getElementById('searchResults');
-  if (!results) return;
   results.setAttribute('aria-busy', 'true');
-  results.innerHTML = '<div class="search-feedback" role="status">Searching YouTube…</div>';
+  results.innerHTML = youtubeSearchLoading;
   try {
     const data = await youtubeAPI.search(query, controller.signal);
     if (token !== youtubeSearchToken) return;
@@ -6134,10 +6671,23 @@ async function searchYouTube() {
     results.innerHTML = '<div class="search-feedback" role="status">Search failed. Check your connection or API key, then try again.</div><button class="btn secondary" onclick="searchYouTube()">Try again</button>';
   } finally {
     if (token === youtubeSearchToken) {
+      youtubeSearchAbort = null;
       results.setAttribute('aria-busy', 'false');
       lastYouTubeSearchHTML = results.innerHTML;
       const visibleResults = document.getElementById('searchResults');
-      if (visibleResults && visibleResults !== results) { visibleResults.innerHTML = lastYouTubeSearchHTML; visibleResults.setAttribute('aria-busy', 'false'); }
+      if (visibleResults && visibleResults !== results) {
+        visibleResults.innerHTML = lastYouTubeSearchHTML;
+        visibleResults.setAttribute('aria-busy', 'false');
+      }
+      if (visibleResults && devMotionEnabled()) {
+        Array.from(visibleResults.children).slice(0, 6).forEach((item, i) => {
+          if (!item.matches('.result-item') || !item.animate) return;
+          item.animate([
+            { opacity: 0, translate: '0 6px' },
+            { opacity: 1, translate: 'none' }
+          ], { duration: 210, delay: i * 26, easing: 'ease-out', fill: 'backwards' });
+        });
+      }
     }
   }
 }
@@ -6410,9 +6960,12 @@ class ViewManager {
       const ytSearchInputEl = document.getElementById('ytSearchInput');
       if (ytSearchInputEl) ytSearchInputEl.value = lastYouTubeSearchQuery;
     }
-    if (lastYouTubeSearchHTML) {
-      const searchResultsEl = document.getElementById('searchResults');
-      if (searchResultsEl) searchResultsEl.innerHTML = lastYouTubeSearchHTML;
+    const searchResultsEl = document.getElementById('searchResults');
+    if (searchResultsEl && youtubeSearchAbort) {
+      searchResultsEl.setAttribute('aria-busy', 'true');
+      searchResultsEl.innerHTML = youtubeSearchLoading;
+    } else if (searchResultsEl && lastYouTubeSearchHTML) {
+      searchResultsEl.innerHTML = lastYouTubeSearchHTML;
     }
   }
 
@@ -6422,7 +6975,7 @@ class ViewManager {
 
   static returnTo(place) {
     const classes = document.body.classList;
-    if (classes.contains('yc-chat-open') && !classes.contains('yc-classic-chat')) window.YoutifyChat?.close();
+    if (classes.contains('yc-chat-open')) window.YoutifyChat?.close();
     currentView = place;
     const main = document.getElementById('mainContent');
     main.innerHTML = ViewManager.HOME_HTML;
@@ -6438,6 +6991,7 @@ class ViewManager {
 
       document.querySelectorAll('.nav-item').forEach(i => i.classList.toggle('active', i.dataset.view === 'home'));
       QueueManager.render();
+      animateDevLibraryHeading(main, 'home', '#homeView .hero-now-meta');
       return;
     }
 
@@ -6451,6 +7005,9 @@ class ViewManager {
     if (place === 'stats') renderStatsView();
     if (place === 'album') AlbumManager.show();
     if (place === 'playlists') PlaylistManager.show();
+    if (['search', 'downloads', 'stats'].includes(place)) {
+      animateDevLibraryHeading(main, place, '#' + place + 'View .search-panel > h2');
+    }
   }
 }
 
@@ -6561,7 +7118,6 @@ class MemoryProfiler {
     try {
       const tracksSize = JSON.stringify(tracks).length;
       console.log(`tracks array: ~${(tracksSize/1024).toFixed(1)} KB (${tracks.length} tracks)`);
-      if (waveformData.size > 0) console.log(`waveformData: ${waveformData.size} entries`);
     } catch (e) {}
     console.groupEnd();
   }
@@ -6757,7 +7313,7 @@ class YoutifyKaraoke {
         this.el = el;
         this.root = el.shadowRoot;
         this.el.setAttribute('data-yk-mode', '');
-        this.rises = new Set();
+        this.rises = new Map();
         this.reducedMotion = el.ownerDocument.defaultView.matchMedia('(prefers-reduced-motion: reduce)');
         const timed = '.lyrics-container, .lyrics-line, .lyrics-syllable';
         const containsLyrics = node => node.nodeType === 1 && (node.matches(timed) || node.querySelector(timed));
@@ -6812,11 +7368,11 @@ class YoutifyKaraoke {
     }
 
     stopRises() {
-        for (const rise of this.rises) rise.cancel();
+        for (const rise of this.rises.keys()) rise.cancel();
         this.rises.clear();
     }
 
-    pop(part) {
+    pop(part, start) {
         if (this.reducedMotion.matches || this.el.isUserScrolling) return;
         const rise = part.animate([
             { translate: '0 0', scale: '1' },
@@ -6824,8 +7380,9 @@ class YoutifyKaraoke {
             { offset: .65, translate: '0 -.015em', scale: '1.008' },
             { translate: '0 0', scale: '1' }
         ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
-        this.rises.add(rise);
-        rise.onfinish = rise.oncancel = () => this.rises.delete(rise);
+        rise.pause();
+        this.rises.set(rise, start);
+        rise.oncancel = () => this.rises.delete(rise);
     }
 
     setState(entry, time) {
@@ -6833,9 +7390,9 @@ class YoutifyKaraoke {
         entry.el.dataset[entry.key] = state;
     }
 
-    update(time, play) {
-        if (!Number.isFinite(time) || time === this.lastTime) return;
-        if (!Number.isFinite(this.lastTime) || time < this.lastTime || time - this.lastTime >= 500 || !play) {
+    update(time, play, seeking = false) {
+        if (!Number.isFinite(time)) return;
+        if (seeking || !Number.isFinite(this.lastTime) || time < this.lastTime || time - this.lastTime >= 500 || (!play && time !== this.lastTime)) {
             this.cursor = 0;
             this.stopRises();
             for (const entry of this.entries) this.setState(entry, time);
@@ -6844,8 +7401,14 @@ class YoutifyKaraoke {
             while (this.cursor < this.events.length && this.events[this.cursor].at <= time) {
                 const { at, entry } = this.events[this.cursor++];
                 this.setState(entry, time);
-                if (entry.key === 'ykPart' && at === entry.start && time < entry.end) this.pop(entry.el);
+                if (play && entry.key === 'ykPart' && at === entry.start && time < entry.end) this.pop(entry.el, entry.start);
             }
+        }
+        // A karaoke pop is a timed lyric effect, not a free-running browser animation.
+        for (const [rise, start] of this.rises) {
+            const elapsed = time - start;
+            if (elapsed < 0 || elapsed >= 420) { rise.cancel(); this.rises.delete(rise); }
+            else if (rise.currentTime !== elapsed) rise.currentTime = elapsed;
         }
         this.lastTime = time;
     }
@@ -6946,6 +7509,90 @@ class UnifiedLyricsManager {
         // ready. Do not feed it the previous song's currentTime in that gap.
         if (anchor?.pending && track && anchor.key === this.getLyricsTrackId(track)) return anchor.seconds;
         return Math.max(0, Number(audio.currentTime) || 0);
+    }
+
+    getLyricsMediaTimeMs(offset = this.hasSyncedLyrics() ? this.amOffsetMs || 0 : 0) {
+        return Math.max(0, this.getLyricsPlaybackSeconds() * 1000 - offset);
+    }
+    getLyricsClockRate() {
+        const speed = Number(audio.playbackRate);
+        if (audio.paused || audio.ended || audio.seeking || audio.readyState < 3 || this.lyricsPlaybackAnchor?.pending) return 0;
+        return Number.isFinite(speed) && speed > 0 ? speed : 1;
+    }
+    installAmBackgroundTiming(el) {
+        if (el.__youtifyBackgroundTiming) return;
+        el.__youtifyBackgroundTiming = true;
+        let source, tails = new Map();
+        const getTails = () => {
+            if (source === el.lyrics) return tails;
+            source = el.lyrics;
+            tails = new Map();
+            if (!Array.isArray(source)) return tails;
+            for (const [index, line] of source.entries()) {
+                if (!Array.isArray(line?.backgroundText)) continue;
+                let start = Infinity, end = -Infinity;
+                for (const word of line.backgroundText) {
+                    if (!word) continue;
+                    const from = Number(word.timestamp), to = Number(word.endtime);
+                    if (word.timestamp == null || word.endtime == null || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
+                    start = Math.min(start, from);
+                    end = Math.max(end, to);
+                }
+                if (end > start) tails.set(index, { start, end });
+            }
+            return tails;
+        };
+        // Keep the originating row active through its final backing syllable,
+        // even when the next lead line has already started.
+        const highlightEnd = el.getLineHighlightEndTime?.bind(el);
+        if (highlightEnd) el.getLineHighlightEndTime = index => {
+            const end = highlightEnd(index), tail = getTails().get(index);
+            if (!tail) return end;
+            return Number.isFinite(end) ? Math.max(end, tail.end) : tail.end;
+        };
+        // Predictive scrolling may move early, but must not collapse a backing
+        // lane using that future timestamp. Include real-time tails even when
+        // the overlap is too short for the native carry animation.
+        const expand = el.setBackgroundExpandedLine?.bind(el);
+        if (expand) el.setBackgroundExpandedLine = (line, defer = false, indices = [], visibilityTime = el.currentTime) => {
+            const time = Number(el.currentTime);
+            const visible = new Set(indices || []);
+            for (const [index, tail] of getTails()) {
+                if (tail.start <= time && time < tail.end && !el.backgroundCarries?.has(index)) visible.add(index);
+            }
+            return expand(line, defer, [...visible], Math.min(visibilityTime, time));
+        };
+        // Native carries otherwise expire with the receiving lead line.
+        // Preserve the native handoff/layout for longer overlaps but use the
+        // original backing phrase's own end time as its lifetime.
+        const carry = el.syncBackgroundCarries?.bind(el);
+        if (carry) el.syncBackgroundCarries = (...args) => {
+            const updateEnds = () => {
+                for (const [index, entry] of el.backgroundCarries ?? []) {
+                    const tail = getTails().get(index);
+                    if (tail) entry.until = tail.end;
+                }
+            };
+            updateEnds();
+            const changed = carry(...args);
+            updateEnds();
+            return changed;
+        };
+    }
+
+    applyAmAudioClock(el, time) {
+        this.installAmBackgroundTiming(el);
+        // The renderer must not extrapolate host timestamps using performance.now().
+        el.interpolate = false;
+        const paused = this.getLyricsClockRate() === 0;
+        if (el.paused !== paused) el.paused = paused;
+        if (el.currentTime !== time) el.currentTime = time;
+        // Native rewind effects use a 260ms wall-clock tween. Explicit seeks
+        // should instead immediately show the actual lyric position.
+        if (el.rewindingLines?.size && typeof el.finishLineRewind === 'function') {
+            el.finishLineRewind();
+            el.applyPlaybackTime?.(time, true, true, false);
+        }
     }
 
     getLyricNeighbors() {
@@ -7082,6 +7729,7 @@ class UnifiedLyricsManager {
         this.isFetching = false; this.isLoading = false; this.pendingTrackChange = false;
     }
     hasSyncedLyrics() {
+        if (this.currentSource === 'imported-ttml') return !!this.parsedLines?.some(line => !line.unsynced);
         if (this.currentSource === 'amlyrics' && this.amEl?.cachedIsUnsynced) return false;
         return ['amlyrics', 'saved-amlyrics', 'spotify', 'musix', 'imported-lrc'].includes(this.currentSource);
     }
@@ -7175,18 +7823,19 @@ class UnifiedLyricsManager {
             el.fetchAbortController?.abort();
             el.noAutoAlternates = true;
             el.isLoading = false;
-            el.currentTime = Math.max(0, Math.round(this.getLyricsPlaybackSeconds() * 1000 - (snapshot.unsynced ? 0 : this.amOffsetMs || 0)));
+            this.applyAmAudioClock(el, this.getLyricsMediaTimeMs(snapshot.unsynced ? 0 : this.amOffsetMs || 0));
             el.lyrics = JSON.parse(JSON.stringify(snapshot.lines));
             el.lyricsSource = snapshot.source || 'Saved';
             el.songwriters = snapshot.songwriters || '';
             el.availableSources = [{ lines: el.lyrics, source: el.lyricsSource, songwriters: el.songwriters, contributors: snapshot.contributors }];
             el.currentSourceIndex = 0;
             // Saved lyrics display immediately. Look up alternatives only if needed.
-            el.hasFetchedAllProviders = ['imported-lrc', 'imported-text'].includes(data.source);
+            el.hasFetchedAllProviders = ['imported-lrc', 'imported-text', 'imported-ttml'].includes(data.source);
             el.cachedIsUnsynced = snapshot.unsynced;
             this.currentSource = 'amlyrics';
             this.amActive = true;
             this.amTrackKey = this.getLyricsTrackId(track);
+            this.updateMiniAmCredit(el);
             this._lastAmT = null;
             this.amWordTimingStates = new WeakMap();
             this.placeAm();
@@ -7348,10 +7997,15 @@ class UnifiedLyricsManager {
             }
             if (!FullLyricsPlayer.isOpen()) FullLyricsPlayer.updatePastLyrics();
         }, 400);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) this.handleTimeUpdate(); });
         // the sync loop idles while paused, so seeks (and the first frame after one) need their own nudge
         [audio, audio2].forEach(player => {
             player.addEventListener('seeked', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('play', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('playing', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('seeking', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('waiting', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('ended', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('pause', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('ratechange', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('loadedmetadata', () => {
@@ -7398,6 +8052,18 @@ class UnifiedLyricsManager {
         }
     }
     async onTrackChange() {
+        const track = queue[currentTrackIndex];
+        const key = track ? this.getLyricsTrackId(track) : null;
+        const open = this.isOpen;
+        const current = this.trackChangeJob;
+        if (current && current.key === key && current.open === open) return current.promise;
+        const job = { key, open, promise: null };
+        this.trackChangeJob = job;
+        job.promise = this.loadTrackChange();
+        try { return await job.promise; }
+        finally { if (this.trackChangeJob === job) this.trackChangeJob = null; }
+    }
+    async loadTrackChange() {
         this.updateLyricPreloads();
         if (this.isFetching) {
             const t = queue[currentTrackIndex];
@@ -7490,6 +8156,7 @@ class UnifiedLyricsManager {
                 this.currentSource = 'amlyrics';
                 this.amTrackKey = this.fetchingKey;
                 const el = this.amEl;
+                this.updateMiniAmCredit(el);
                 if (el && this.preferredAmSource(track)) {
                     try { await this.restorePreferredAmSource(el, track); }
                     catch (error) { console.warn('Could not restore preferred lyric source', error); }
@@ -7964,45 +8631,6 @@ class UnifiedLyricsManager {
         if (!lines.length) { this.parsedLines = []; return; }
         this.parsedLines = lines.map((text, index) => ({ text, index, unsynced: true }));
     }
-    parseLocalLyrics(content) {
-        const text = String(content || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-        const offset = Number(text.match(/^\[offset:([+-]?\d+)\]\s*$/im)?.[1] || 0);
-        const timed = [];
-        for (const row of text.split('\n')) {
-            const stamps = [...row.matchAll(/\[(\d+):([0-5]?\d(?:\.\d{1,3})?)\]/g)];
-            if (!stamps.length) continue;
-            const words = row.replace(/\[\d+:[0-5]?\d(?:\.\d{1,3})?\]/g, '')
-                .replace(/<\d+:[0-5]?\d(?:\.\d{1,3})?>/g, '').trim();
-            // Empty timed rows mark an instrumental gap rather than extending the preceding verse.
-            for (const stamp of stamps) timed.push({ text: words || '♪', startMs: Math.max(0, Math.round((Number(stamp[1]) * 60 + Number(stamp[2])) * 1000) - offset) });
-        }
-        if (timed.length > 5000) throw new Error('This file has too many lyric lines (maximum 5000).');
-        if (timed.length) {
-            timed.sort((a, b) => a.startMs - b.startMs);
-            return { source: 'imported-lrc', lines: timed.map((line, index) => ({ ...line, index, durMs: Math.max(1, (timed[index + 1]?.startMs ?? line.startMs + 3000) - line.startMs) })) };
-        }
-        const lines = text.split('\n').map(row => row.trim()).filter(row => row && !/^\[(?:ar|ti|al|by|offset|length):.*\]$/i.test(row));
-        if (!lines.length) throw new Error('The lyrics file is empty.');
-        if (lines.length > 5000) throw new Error('This file has too many lyric lines (maximum 5000).');
-        return { source: 'imported-text', lines: lines.map((text, index) => ({ text, index, unsynced: true })) };
-    }
-    async importLyricsFile(file) {
-        const track = queue[currentTrackIndex];
-        if (!track) { toast('Play a song before importing its lyrics'); return; }
-        if (!file || file.size > 1024 * 1024) { toast('Choose a lyrics file smaller than 1 MB'); return; }
-        try {
-            const imported = this.parseLocalLyrics(await file.text());
-            if (!this.isCurrentLyricsTrack(track)) { toast('The song changed. Import again for the current song.'); return; }
-            this.cancelLyricsFetch();
-            this.currentSource = imported.source; this.parsedLines = imported.lines;
-            this.currentLyrics = imported.lines; this.currentLineIndex = -1;
-            this.isOpen = true;
-            this.loadAmOffset(track);
-            await this.renderCachedLyrics({ lyrics: imported.lines, parsedLines: imported.lines, source: imported.source }, track);
-            toast('Lyrics imported for ' + (track.title || 'this song'));
-        } catch (error) { toast('Could not import lyrics: ' + error.message); }
-    }
-
     async cacheAndRender(lyrics, source, track) {
         const generation = this.trackLoadGeneration;
         if (source === 'spotify' || source === 'musix') lyrics = lyrics.filter(line => Number.isFinite(line.startMs) && line.startMs >= 0).slice().sort((a, b) => a.startMs - b.startMs);
@@ -8015,6 +8643,21 @@ class UnifiedLyricsManager {
         if (source === 'spotify' || source === 'musix') this.parsedLines = lyrics;
         await this.renderCachedLyrics(data, track, generation);
     }
+    setMiniLyricsCredit(label) {
+        for (const node of globalThis.document?.querySelectorAll?.('.mini-lyrics-credit') || []) {
+            if (node.textContent === label) continue;
+            node.textContent = label;
+            node.title = label;
+            node.hidden = !label;
+        }
+    }
+
+    updateMiniAmCredit(el) {
+        const track = queue[currentTrackIndex];
+        if (!el || this.amEl !== el || !track || this.amTrackKey !== this.getLyricsTrackId(track)) return;
+        this.setMiniLyricsCredit(Utils.lyricsProviderLabel(Utils.amLyricsCredits(el), el.lyricsSource, el.__youtifyHybrid));
+    }
+
     renderLyrics() {
         const container = document.getElementById('lyricsContent');
         if (!container) return;
@@ -8023,10 +8666,14 @@ class UnifiedLyricsManager {
         container.dataset.lyricsRevision = String(this.renderRevision = (this.renderRevision || 0) + 1);
         container.innerHTML = `
 <div class="lyrics-source-heading" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border);">
-<span style="font-size:12px;color:var(--text-muted);">Source: <span class="lyrics-source-label">${({spotify:'Spotify', musix:'Musix', genius:'Genius', 'saved-amlyrics':'am-lyrics (saved)', 'saved-amlyrics-text':'am-lyrics (saved)', 'imported-lrc':'Local LRC', 'imported-text':'Local text'})[this.currentSource] || 'Lyrics'}</span></span>${badge}
+<span style="font-size:12px;color:var(--text-muted);">Source: <span class="lyrics-source-label">${({spotify:'Spotify', musix:'Musix', genius:'Genius', 'saved-amlyrics':'am-lyrics (saved)', 'saved-amlyrics-text':'am-lyrics (saved)', 'imported-ttml':'Local TTML', 'imported-lrc':'Local LRC', 'imported-text':'Local text'})[this.currentSource] || 'Lyrics'}</span></span>${badge}
 </div>
 <div class="lyrics-tools"><input class="lyrics-find" type="search" placeholder="Find a line…" aria-label="Find a lyric line" oninput="lyricsManager.filterLyrics(this)"><span class="lyrics-mode">${this.hasSyncedLyrics() ? 'Synced · click a line to seek' : 'Plain lyrics · timing unavailable'}</span></div>
 ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${idx}" ${!this.hasSyncedLyrics() ? '' : `role="button" tabindex="0" aria-label="Seek to line ${idx + 1}" onclick="lyricsManager.seekToLine(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();lyricsManager.seekToLine(${idx})}"`}><span class="moveitalittle">${this.escapeHtml(line.text)}</span></div>`).join('')}`;
+        const track = queue[currentTrackIndex];
+        const saved = track && this.cache.get(this.getLyricsTrackId(track))?.amData;
+        const source = saved?.source || container.querySelector('.lyrics-source-label').textContent;
+        this.setMiniLyricsCredit(Utils.lyricsProviderLabel(saved, source));
         this.currentLineIndex = -1;
         this.handleTimeUpdate();
         this.updateFetchButtonVisibility();
@@ -8036,6 +8683,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
       if (this.lyricsSyncRunning) return;
       this.lyricsSyncRunning = true;
       const loop = () => {
+          this.lyricsIdleTimer = null;
           if (!this.lyricsSyncRunning) return;
           if (audio.paused || document.hidden || !this.isOpen) {
               this.lyricsIdleTimer = setTimeout(loop, 250);
@@ -8044,11 +8692,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           this.handleTimeUpdate(false);
           this.lyricsFrame = requestAnimationFrame(loop);
       };
+      this.lyricsSyncLoop = loop;
       loop();
   }
   stopLyricsSync() {
       this.lyricsSyncRunning = false;
       clearTimeout(this.lyricsIdleTimer);
+      this.lyricsIdleTimer = null;
       cancelAnimationFrame(this.lyricsFrame);
   }
 
@@ -8058,8 +8708,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         if (this.amEl) return this.amEl;
         const el = document.createElement('am-lyrics');
         el.id = 'amLyricsEl';
+        this.installAmBackgroundTiming(el);
         el.autoScroll = true;
-        el.interpolate = true;
+        el.interpolate = false;
         el.noBlur = true;
         el.fontFamily = getComputedStyle(document.body).fontFamily || 'inherit';
         const accent = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim();
@@ -8107,7 +8758,11 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             if (el._youtifySourceDiscovery) return;
             const next = el.availableSources?.[index];
             if (next) el.__youtifyHybrid = null;
-            if (!next || !el.isConnected || el.isLoading || next.lines === el.lyrics) return applySource(index);
+            if (!next || !el.isConnected || el.isLoading || next.lines === el.lyrics) {
+                const result = await applySource(index);
+                this.updateMiniAmCredit(el);
+                return result;
+            }
             const signal = el.fetchAbortController?.signal;
             // am-lyrics renders rows by index. Remove the outgoing rows before
             // applying the new timing so they can't retain old highlight paint.
@@ -8128,6 +8783,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             this._lastAmT = null;
             this.amWordTimingStates = new WeakMap();
             this.handleTimeUpdate();
+            this.updateMiniAmCredit(el);
             if (el.parentElement?.id === 'fullLyricsContent') this.jumpAmToCurrentLine(true);
         };
     }
@@ -8316,6 +8972,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             throw error;
         }
         if (this.amEl !== el || !this.isCurrentLyricsTrack(track) || el.lyrics !== result.lines) return false;
+        this.updateMiniAmCredit(el);
         this.parsedLines = this.amLinesToParsed(el.lyrics);
         this.currentLyrics = this.parsedLines;
         this.currentLineIndex = -1;
@@ -9050,7 +9707,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     scrollAmLineIntoView(container, line, force = false) {
         const el = this.amEl;
         if (!el || !container || !line) return;
-        if (!force && (el.isUserScrolling || container.classList.contains('user-scrolling') || Number(el.parentElement?.dataset?.followAfter || 0) > Date.now())) return;
+        if (!force && (el.isUserScrolling || container.classList.contains('user-scrolling') || Number(el.parentElement?.dataset.followAfter || 0) > Date.now())) return;
         if (force) {
             if (el.parentElement) delete el.parentElement.dataset.followAfter;
             clearTimeout(el.userScrollTimeoutId);
@@ -9059,7 +9716,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             else { container.classList.remove('user-scrolling'); el.isUserScrolling = false; }
         }
         const full = this.isBigAmHost(el.parentElement);
-        if (el.dataset?.ylMiniBig !== undefined) {
+        if (el.hasAttribute('data-yl-mini-big')) {
             // The native scroll pipeline is the only owner of the viewport.
             // Resume is explicit; automatic follow must not interrupt browsing.
             if (Number(el.parentElement.dataset.followAfter || 0)>Date.now() || el.isUserScrolling) return;
@@ -9090,7 +9747,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     updateAmJump() {
         const el = this.amEl, jump = this.amJump;
         if (!el || !el.isConnected) return;
-        if (el.dataset?.ylMiniBig !== undefined) return; // native follow already owns scrolling
+        if (el.hasAttribute('data-yl-mini-big')) return; // native follow already owns scrolling
         const full = el.parentElement?.id === 'fullLyricsContent' ? el.parentElement : null;
         if (full?.hidden) return;
         const container = el.shadowRoot?.querySelector('.lyrics-container');
@@ -9098,7 +9755,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const show = !el.cachedIsUnsynced && !!container && !!line && this.amLineNeedsScroll(container, line);
         const browsingFullscreen = full && line && el.isUserScrolling && !el.cachedIsUnsynced;
         jump?.classList.toggle('show', show || Boolean(browsingFullscreen));
-        if (show && Date.now() >= Number(el.parentElement?.dataset?.followAfter || 0) && Date.now() >= (this.amScrollUntil || 0) && !audio.paused && el.autoScroll !== false && !el.isLoading &&
+        if (show && Date.now() >= Number(el.parentElement?.dataset.followAfter || 0) && Date.now() >= (this.amScrollUntil || 0) && !audio.paused && el.autoScroll !== false && !el.isLoading &&
             !el.isUserScrolling && !el.isClickSeeking && !el.isProgrammaticScroll &&
             !el.lineSprings?.size &&
             !container.classList.contains('user-scrolling')) {
@@ -9585,7 +10242,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             // The previous override returned before the native engine could
             // consume pendingLayoutOffsets. That leaves layout work queued
             // indefinitely and repeatedly invokes the scroll path.
-            if (el.dataset?.ylMiniBig !== undefined) {
+            if (el.hasAttribute('data-yl-mini-big')) {
                 const browsing = Number(el.parentElement.dataset.followAfter || 0) > Date.now() || el.isUserScrolling;
                 const pending = el.pendingLayoutOffsets?.size || 0;
                 const validLine = line && !line.classList.contains('lyrics-footer') && !el.footerElement?.classList.contains('active');
@@ -9618,7 +10275,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         else this.clearKaraoke();
         const el = this.amEl;
         if (el?.hasAttribute('data-yl-mini-big') && !el.isUserScrolling &&
-            Number(el.parentElement?.dataset?.followAfter || 0) <= Date.now()) {
+            Number(el.parentElement?.dataset.followAfter || 0) <= Date.now()) {
             this._miniNativeTarget = null;
             el.cancelLineScrollAnimation?.();
             this.jumpAmToCurrentLine(false, true);
@@ -9631,6 +10288,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
 
     exitAm() {
+        this.setMiniLyricsCredit('');
         this.clearKaraoke();
         const el = this.amEl;
         el?.fetchAbortController?.abort();
@@ -9642,8 +10300,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this.amWordTimingStates = new WeakMap();
         this.amWordTimingScope = null;
         this._miniNativeTarget = null;
-        this._miniClock = null;
-        this._miniWordClock = null;
         clearTimeout(this.amBarTimer);
         this.amScrollUntil = 0;
         this.amLoop = null;
@@ -9672,20 +10328,17 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const container = el?.lyricsContainer ?? el?.shadowRoot?.querySelector('.lyrics-container');
         if (!container?.getAnimations || el.cachedIsUnsynced || el.rewindingLines?.size) return;
         const timing = el.constructor;
-        const speed = Number(audio.playbackRate);
-        const rate = audio.paused || audio.ended ? 0 : Number.isFinite(speed) && speed > 0 ? speed : 1;
+        const rate = this.getLyricsClockRate();
         const states = clock.amWordTimingStates ||= new WeakMap();
-        const fullscreen = el.parentElement?.id === 'fullLyricsContent';
-        const mini = el.dataset?.ylMiniBig !== undefined;
+        const mini = el.hasAttribute('data-yl-mini-big');
         const indexed = Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
-        const scoped = mini || (fullscreen && indexed);
-        // Word animations run on the browser clock between timing corrections.
-        if (mini) {
-            const now = performance.now(), last = clock._miniWordClock;
-            if (!force && last?.el === el && last.rate === rate && now - last.at < 80 &&
-                Math.abs(mediaTimeMs - last.media - (now - last.at) * rate) < 180) return;
-            clock._miniWordClock = {el,rate,at:now,media:mediaTimeMs};
+        const scoped = mini || indexed;
+        const gapEpochs = new Map();
+        for (const [gap, motion] of el.gapAnimations ?? []) {
+            const start = Number(gap.dataset.startTime);
+            if (Number.isFinite(start)) for (const animation of motion.animations ?? []) gapEpochs.set(animation, start);
         }
+        // Keep the active-animation scope, but never throttle its media-clock updates.
         let scope = clock.amWordTimingScope;
         let animations;
         if (scoped) {
@@ -9695,6 +10348,16 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const active = new Set(indexed ? el.activeLineIndices.map(index => el._getLineElement(index)) : container.querySelectorAll('.lyrics-line.active'));
             if (mini && el.currentPrimaryActiveLine) active.add(el.currentPrimaryActiveLine);
             for (const line of el.preActiveLineElements ?? []) active.add(line);
+            // Backing vocals can continue after their lead line loses focus.
+            for (const line of el.backgroundExpandedLines ?? []) active.add(line);
+            for (const carry of el.backgroundCarries?.values() ?? []) active.add(carry.clone);
+            for (const gap of el.activeGapLineElements ?? []) active.add(gap);
+            for (const index of el.backgroundTailIndices ?? []) {
+                const backing = el.lyrics?.[index]?.backgroundText;
+                if (backing?.some(note => Number(note.timestamp) <= mediaTimeMs && mediaTimeMs < Number(note.endtime))) {
+                    active.add(el._getLineElement?.(index));
+                }
+            }
             animations = new Set(scope.running);
             for (const line of active) {
                 for (const animation of line?.getAnimations({ subtree: true }) ?? []) animations.add(animation);
@@ -9704,58 +10367,85 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             clock.amWordTimingScope = null;
             animations = container.getAnimations({ subtree: true });
         }
+        animations = new Set([...animations, ...gapEpochs.keys()]);
         for (const animation of animations) {
             if (animation.playState === 'idle') continue;
             const target = animation.effect?.target;
             if (scoped && (target?.nodeType !== 1 || !container.contains(target))) continue;
-            let epoch = timing.wipeClocks?.get(animation) ?? timing.normalRiseClocks?.get(animation);
+            let epoch = gapEpochs.get(animation) ?? timing.wipeClocks?.get(animation) ?? timing.normalRiseClocks?.get(animation);
             if (epoch === undefined) {
                 const char = target?.classList?.contains('char-motion') ? target.querySelector('.char') : target;
                 const motion = char && timing.characterAnimations?.get(char);
                 if (motion?.animation === animation) epoch = motion.start;
-                else if (motion && animation.animationName === 'char-glow') epoch = motion.start + motion.glowEpoch;
+                else if (motion && (motion.glowAnimation === animation || animation.animationName === 'char-glow')) epoch = motion.start + (motion.glowEpoch || 0);
             }
-            if (!Number.isFinite(epoch) || typeof animation.updatePlaybackRate !== 'function') continue;
-            const end = Number(animation.effect?.getComputedTiming().endTime);
+            if (typeof animation.updatePlaybackRate !== 'function') continue;
+            const effect = animation.effect;
+            const end = Number(effect?.getComputedTiming().endTime);
             if (!Number.isFinite(end) || end <= 0) continue;
-            // Prepared words use negative time to wait before their fill.
-            // Clamping to zero starts them early and makes drift correction
-            // repeatedly rewind the fill until the word actually starts.
-            const position = Math.min(mediaTimeMs - epoch, end);
+            let position, animationRate = rate;
+            if (Number.isFinite(epoch)) {
+                // Registered wipes can include a lead-in or a shared word epoch.
+                // Preserve that geometry, including negative pre-start time.
+                position = Math.min(mediaTimeMs - epoch, end);
+            } else {
+                // CSS fallback fills in either vocal lane (including romanization)
+                // must cover the full timestamp interval, not a shortened CSS duration.
+                // Leave decorative UI transitions and scroll springs alone.
+                const part = target?.closest?.('.lyrics-syllable:not(.line-synced)');
+                const name = animation.animationName || '';
+                if (!part || !/^(?:char-word-wipe|(?:start-)?wipe(?:-from-pre)?(?:-rtl)?|fade-gap)$/.test(name)) continue;
+                const start = Number(part.dataset.startTime), finish = Number(part.dataset.endTime);
+                const { duration, delay } = effect.getTiming();
+                if (!Number.isFinite(start) || !Number.isFinite(finish) || finish <= start ||
+                    !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(delay)) continue;
+                epoch = start;
+                // Strip CSS's negative catch-up delay; the audio timestamp already
+                // supplies elapsed time. Preserve keyframes/easing, not the old speed.
+                if (typeof effect.updateTiming === 'function') {
+                    const length = finish - start;
+                    if (duration !== length || delay !== 0) effect.updateTiming({ duration: length, delay: 0 });
+                    position = Math.max(0, Math.min(mediaTimeMs - start, length));
+                } else {
+                    const scale = duration / (finish - start);
+                    animationRate = rate * scale;
+                    position = Math.min(delay + (mediaTimeMs - start) * scale, end);
+                }
+            }
             const previous = states.get(animation);
-            const changed = !previous || previous.rate !== rate || previous.epoch !== epoch;
-            if (animation.playbackRate !== rate) animation.updatePlaybackRate(rate);
-            // Set the clock on creation, speed changes and seeks. Let the
-            // browser run smoothly between updates instead of restarting it
-            // every frame; only correct genuine drift (e.g. buffering).
-            if (changed || Math.abs(Number(animation.currentTime) - position) > 80) animation.currentTime = position;
-            if (changed) states.set(animation, { rate, epoch });
+            const changed = !previous || previous.rate !== animationRate || previous.epoch !== epoch;
+            if (animation.playbackRate !== animationRate) animation.updatePlaybackRate(animationRate);
+            // Use the actual media clock on every rendered frame, with no drift deadband.
+            // Seeking an existing animation changes its time without recreating it.
+            if (force || changed || animation.currentTime !== position) animation.currentTime = position;
+            if (changed) states.set(animation, { rate: animationRate, epoch });
             // A word's rise can finish after its line loses focus.
-            if (scoped && position < end) scope.running.add(animation);
+            if (scoped && position < Number(effect.getComputedTiming().endTime)) scope.running.add(animation);
         }
     }
 
     handleTimeUpdate(force = true) {
+        // Resume immediately on playback/seek events instead of waiting for the idle poll.
+        if (force && this.lyricsSyncRunning && this.lyricsIdleTimer !== null && this.lyricsIdleTimer !== undefined &&
+            !audio.paused && !document.hidden && this.isOpen) {
+            clearTimeout(this.lyricsIdleTimer);
+            this.lyricsIdleTimer = null;
+            this.lyricsFrame = requestAnimationFrame(this.lyricsSyncLoop);
+        }
         const seconds = this.getLyricsPlaybackSeconds();
         const off = this.hasSyncedLyrics() ? (this.amOffsetMs || 0) : 0;
         const el = this.amEl;
-        const mini = el?.dataset?.ylMiniBig !== undefined;
+        const mini = !!el?.hasAttribute('data-yl-mini-big');
         const stage = mini ? el.parentElement?.closest('#playerEmbedStage') : null;
         const lyricsHidden = (el?.parentElement?.id === 'fullLyricsContent' && el.parentElement.hidden) ||
             (mini && (stage?.classList.contains('flipped') || stage?.classList.contains('show-queue') || stage?.closest('[data-dev-removed]')));
         if (this.amActive && el?.isConnected && !lyricsHidden) {
-            const t = Math.max(0, Math.round(seconds * 1000 - off));
-            // Coalesce the player progress loop and lyric RAF into one mini clock.
-            if (mini && !force) {
-                const now = performance.now(), last = this._miniClock;
-                if (last?.el === el && now - last.at < 30) return;
-                this._miniClock = {el,at:now};
-            }
-            if (t !== this._lastAmT) {
+            const t = this.getLyricsMediaTimeMs(off);
+            if (t !== this._lastAmT || el.currentTime !== t || el.paused !== (this.getLyricsClockRate() === 0)) {
                 const wasOnFullscreenFooter = el.parentElement?.id === 'fullLyricsContent' &&
                     el.footerElement?.classList.contains('active');
                 this._lastAmT = t;
-                el.currentTime = t;
+                this.applyAmAudioClock(el, t);
                 // The renderer checks its footer before clearing it on a backwards seek.
                 if (wasOnFullscreenFooter && !el.footerElement?.classList.contains('active')) this.jumpAmToCurrentLine();
             }
@@ -9764,7 +10454,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                     this.clearKaraoke();
                     this.karaoke = new YoutifyKaraoke(el);
                 }
-                this.karaoke.update(t, !force && !audio.paused && !audio.seeking);
+                this.karaoke.update(t, this.getLyricsClockRate() > 0, audio.seeking);
             }
             this.syncAmWordTiming(t, force);
         }
@@ -10279,19 +10969,7 @@ audio.onplay = function() {isPlaying1 = true; PlayerController.updatePlayPauseBt
 audio.onpause = function() {isPlaying1 = false; PlayerController.updatePlayPauseBtn();};
 audio2.onplay = function() {isPlaying2 = true; PlayerController.updatePlayPauseBtn();};
 audio2.onpause = function() {isPlaying2 = false; PlayerController.updatePlayPauseBtn();};
-audio.addEventListener('timeupdate', () => PlayerController.updateProgressBar());
-audio.addEventListener('ended', (e) => {
-  // Ignore the old physical audio element finishing after a crossfade swap.
-  // Its ended event must not advance the queue a second time.
-  if (e.currentTarget === audio && !isCrossfading) {
-    PlayerController.next(0, false, true);
-  }
-});
-audio.addEventListener('loadedmetadata', () => {
-  const d = document.getElementById('duration');
-  if (d) d.textContent = Utils.formatTime(audio.duration);
-});
-audio.dataset.coreListenersBound = '1';
+[audio, audio2].forEach(bindCoreAudioListeners);
 
 if (navigator.mediaSession) {
   try { navigator.mediaSession.setActionHandler('nexttrack', () => PlayerController.next(0, false)); } catch {}
@@ -10398,6 +11076,7 @@ function placePlayerQuickControls() {
 function clearQueueSearch() {
   const input = document.getElementById('searchInput');
   if (!input) return;
+  playDevInputDissolve(input);
   input.value = '';
   QueueManager.render();
   input.focus();
@@ -10408,14 +11087,15 @@ function toggleQueueOverflow(event) {
   const menu = document.getElementById('queueOverflowMenu');
   const toggle = document.getElementById('queueOverflowToggle');
   if (!menu || !toggle) return;
-  const isOpen = menu.classList.toggle('open');
+  const isOpen = !menu.classList.contains('open');
+  setDevMotionMenuOpen(menu, isOpen);
   toggle.setAttribute('aria-expanded', String(isOpen));
 }
 
 function closeQueueOverflow() {
   const menu = document.getElementById('queueOverflowMenu');
   const toggle = document.getElementById('queueOverflowToggle');
-  if (menu) menu.classList.remove('open');
+  if (menu) setDevMotionMenuOpen(menu, false);
   if (toggle) toggle.setAttribute('aria-expanded', 'false');
 }
 
@@ -10435,7 +11115,7 @@ function openTrackContextMenu(event, index) {
   const menu = document.getElementById('trackContextMenu');
   if (!menu) return;
   contextTrackIndex = index;
-  menu.classList.add('open');
+  setDevMotionMenuOpen(menu, true);
   menu.setAttribute('aria-hidden', 'false');
   const margin = 8;
   const left = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - margin);
@@ -10447,7 +11127,7 @@ function openTrackContextMenu(event, index) {
 function closeTrackContextMenu() {
   const menu = document.getElementById('trackContextMenu');
   if (menu) {
-    menu.classList.remove('open');
+    setDevMotionMenuOpen(menu, false);
     menu.setAttribute('aria-hidden', 'true');
   }
   contextTrackIndex = -1;
@@ -10530,14 +11210,13 @@ function getQueueSearchQuery() {
   return String(document.getElementById('searchInput')?.value || '').trim().toLowerCase();
 }
 
-function getVisibleQueueEntries() {
-  const normalizedQuery = getQueueSearchQuery();
-  return queue
-    .map((track, index) => ({ track, index }))
-    .filter(({ track }) => {
-      if (!normalizedQuery) return true;
-      return Utils.matchesTrack(track, normalizedQuery);
-    });
+function getVisibleQueueEntries(query = getQueueSearchQuery()) {
+  const matches = Utils.trackMatcher(query);
+  const entries = [];
+  queue.forEach((track, index) => {
+    if (matches(track)) entries.push({ track, index });
+  });
+  return entries;
 }
 
 function loadFavoriteTracks() {
@@ -10564,18 +11243,18 @@ function toggleFavoriteCurrentTrack() {
   if (wasFavorite) favoriteTracks.delete(currentTrack.uid);
   else favoriteTracks.add(currentTrack.uid);
   saveFavoriteTracks();
-  const btn = document.getElementById('favoriteNowBtn');
-  if (btn) btn.textContent = wasFavorite ? 'Favorite current track' : 'Remove from favorites';
-  toast(`${wasFavorite ? 'Removed from' : 'Added to'} favorites: ${currentTrack.title || 'current track'}`);
+  updateFavoriteNowButton();
+  toast(`${wasFavorite ? 'Removed from' : 'Added to'} favorites: ${currentTrack.title || 'current track'}`,
+    3000, { icon: wasFavorite ? '' : 'favorite' });
 }
 
 function updateFavoriteNowButton() {
   const btn = document.getElementById('favoriteNowBtn');
   const currentTrack = queue[currentTrackIndex];
   if (!btn) return;
-  btn.textContent = currentTrack?.uid && favoriteTracks.has(currentTrack.uid)
+  setPlayerText(btn, currentTrack?.uid && favoriteTracks.has(currentTrack.uid)
     ? 'Remove from favorites'
-    : 'Favorite current track';
+    : 'Favorite current track');
 }
 
 function playRandomTrack() {
@@ -11316,6 +11995,11 @@ const FullLyricsPlayer = (() => {
             if (Number.isFinite(next) && next > start) { endMs = next; break; }
           }
         }
+        // Hide-past must also wait for the final background vocal timestamp.
+        for (const note of lyric?.backgroundText || []) {
+          const end = Number(note.endtime);
+          if (note.endtime != null && Number.isFinite(end) && end > start) endMs = Math.max(Number.isFinite(endMs) ? endMs : start, end);
+        }
         if (Number.isFinite(endMs)) lastEndMs = Math.max(lastEndMs, endMs);
         let at = Infinity;
         if (Number.isFinite(start) && start >= 0) {
@@ -11663,17 +12347,7 @@ const FullLyricsPlayer = (() => {
     const attribution = loadedAm ? Utils.amLyricsCredits(loadedAm) : saved;
     const source = String(attribution?.source || fallback?.textContent || '').trim();
     const writers = String(attribution?.songwriters || '').trim();
-    let provider = source;
-    if (Array.isArray(attribution?.contributors)) {
-      const names = attribution.contributors.map(person => String(person?.username || '').trim()).filter(Boolean);
-      const handles = names.map(name => name.startsWith('@') ? name : `@${name}`);
-      provider = handles.length ? `Community lyrics · Made by ${handles.join(', ')}` : 'Community lyrics';
-    } else if (source && !/^(saved$|local\b)/i.test(source)) {
-      provider = `Provided by ${source.replace(/^Spicy Lyrics \((.+)\)$/, '$1')}`;
-    }
-
-    if (loadedAm?.__youtifyHybrid?.timingSource) provider += ' · syllable timing: ' + loadedAm.__youtifyHybrid.timingSource;
-    if (loadedAm?.__youtifyHybrid?.backingSource) provider += ' · backing vocals: ' + loadedAm.__youtifyHybrid.backingSource;
+    const provider = Utils.lyricsProviderLabel(attribution, source, loadedAm?.__youtifyHybrid);
     credits.toggleAttribute('hidden', !source && !writers);
     $('fullLyricsSourceRow').toggleAttribute('hidden', !source);
     $('fullLyricsWritersRow').toggleAttribute('hidden', !writers);
@@ -12168,8 +12842,8 @@ document.addEventListener('keydown', e => {
 // EMBEDDED PLAYER LYRICS / EQ SWAP (desktop empty-space panel)
 // ============================================================================
 // On desktop widths the empty space under the player controls hosts a
-// two-sided embedded card: lyrics on one face, EQ on the other, swapped
-// with a flip animation. On narrower layouts (embed hidden by CSS) the
+// Embedded card: lyrics, EQ and queue faces use flat transitions.
+// On narrower layouts (embed hidden by CSS) the
 // lyrics/EQ buttons fall back to the original slide-out panels untouched.
 const PlayerEmbed = (function () {
   const embedEl = document.getElementById('playerEmbed');
@@ -12339,6 +13013,13 @@ const PlayerEmbed = (function () {
     document.getElementById('uqBtn')?.classList.toggle('active', face === 'queue');
     stage.classList.toggle('flipped', face === 'eq');
     stage.classList.toggle('show-queue', face === 'queue');
+    // Keep hidden faces mounted but remove them from keyboard and AT navigation.
+    for (const [name, id] of [['lyrics', 'playerEmbedLyricsFace'], ['eq', 'playerEmbedEqFace'], ['queue', 'playerEmbedQueueFace']]) {
+      const panel = document.getElementById(id);
+      if (!panel) continue;
+      panel.inert = name !== face;
+      panel.setAttribute('aria-hidden', String(name !== face));
+    }
     stage.toggleAttribute('data-dev-flat-lyrics', face !== 'eq' && embedLyrics?.hasAttribute('data-dev-big-lyrics'));
     if (face === 'queue' && typeof uqRender === 'function') uqRender();
     if (face === 'lyrics' && lyricsManager?.amEl?.parentElement === embedLyrics) {
@@ -12377,7 +13058,7 @@ function handleLyricsButtonClick() {
     PlayerEmbed.showFace('lyrics');
   } else {
     const classes = document.body.classList;
-    if (classes.contains('yc-chat-open') && !classes.contains('yc-classic-chat')) {
+    if (classes.contains('yc-chat-open')) {
       window.YoutifyChat.close();
       if (document.getElementById('lyricsPanel')?.classList.contains('open')) return;
     }
@@ -12396,14 +13077,20 @@ function handleEffectsButtonClick() {
 
 
 document.addEventListener('DOMContentLoaded', () => {
+  let trackInfoFrame = null;
+  const observer = new MutationObserver(() => {
+    if (trackInfoFrame !== null) return;
+    trackInfoFrame = requestAnimationFrame(() => {
+      trackInfoFrame = null;
+      FullLyricsPlayer.syncTrackInfo();
+    });
+  });
   ['playerImg', 'playerTitle', 'playerArtist'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
-    new MutationObserver(() => FullLyricsPlayer.syncTrackInfo()).observe(el, {
-      attributes: true,
-      childList: true,
-      characterData: true
-    });
+    observer.observe(el, id === 'playerImg'
+      ? { attributes: true, attributeFilter: ['src'] }
+      : { childList: true, characterData: true, subtree: true });
   });
 });
 
@@ -12415,7 +13102,7 @@ function tickLayoutLyrics(time) {
     if (time - state.checked >= 150) {
       state.view.syncLyrics();
       state.checked = time;
-    } else if (!audio.paused) {
+    } else {
       state.view.syncWordTiming();
     }
   }
@@ -12673,13 +13360,13 @@ function createSecondaryLyricsView(win,list,resume) {
     const el = pipAm;
     const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
     if (!el || !manager || !pipSynced) return;
-    const t = Math.max(0,Math.round(manager.getLyricsPlaybackSeconds()*1000-(Number(manager.amOffsetMs)||0)));
+    const t = manager.getLyricsMediaTimeMs();
     if (!Number.isFinite(t)) return;
-    if (t !== pipLastTime) {
+    if (t !== pipLastTime || el.currentTime !== t || el.paused !== (manager.getLyricsClockRate() === 0)) {
       pipLastTime = t;
-      el.currentTime = t;
-      pipKaraoke?.update(t,!audio.paused && !audio.seeking);
+      manager.applyAmAudioClock(el, t);
     }
+    pipKaraoke?.update(t, manager.getLyricsClockRate() > 0, audio.seeking);
     manager.syncAmWordTiming(t, false, el, pipWordClock);
   }
 
@@ -12696,11 +13383,12 @@ function createSecondaryLyricsView(win,list,resume) {
       });
       if (!data.lines.length) { setPipMessage('No lyrics available'); return; }
       const el = win.document.createElement('am-lyrics');
+      manager.installAmBackgroundTiming(el);
       // Override before connection: the popout never requests lyrics or alternatives.
       el.fetchLyrics = () => Promise.resolve();
       el.noAutoAlternates = true;
       el.autoScroll = true;
-      el.interpolate = true;
+      el.interpolate = false;
       el.noBlur = true;
       el.fontFamily = 'inherit';
       el.highlightColor = '#ffffff';
@@ -13290,25 +13978,25 @@ const state = {
 };
 
 /* ---------- tiny helpers ---------- */
+const chatTimeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const chatDayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
 function shortTime(ts) {
   if (!ts) return "";
   const d = new Date(ts);
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? d.toString() : chatTimeFormat.format(d);
 }
-function dayLabel(ts) {
-  const d = new Date(ts), now = new Date();
-  const same = (a, b) => a.toDateString() === b.toDateString();
-  if (same(d, now)) return "Today";
-  const y = new Date(now); y.setDate(y.getDate() - 1);
-  if (same(d, y)) return "Yesterday";
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+function dayLabel(ts, today, yesterday, tomorrow) {
+  const d = new Date(ts);
+  if (d >= today && d < tomorrow) return "Today";
+  if (d >= yesterday && d < today) return "Yesterday";
+  return Number.isNaN(d.getTime()) ? d.toString() : chatDayFormat.format(d);
 }
 function initials(name) {
   return (name || "?").trim().slice(0, 1).toUpperCase() || "?";
 }
 function say(msg) {
-  if (typeof window.toast === "function") { try { try { toast(msg); return; } catch (s) { } window.toast(msg); return; } catch (e) {} }
-  console.log("[chat]", msg);
+  try { toast(msg); } catch (e) { console.log("[chat]", msg); }
 }
 function status(left, right, cls) {
   const l = $("ycStatusLeft"), r = $("ycStatusRight");
@@ -13396,9 +14084,10 @@ function avatarEl(uid, name, size) {
   const src = pfpFor(uid);
   if (src) {
     const img = document.createElement("img");
-    img.src = src;
     img.alt = name || "";
     img.loading = "lazy";
+    img.decoding = "async";
+    img.src = src;
     img.onerror = () => { el.innerHTML = ""; el.textContent = initials(name); };
     el.appendChild(img);
   } else {
@@ -13409,20 +14098,27 @@ function avatarEl(uid, name, size) {
 function paintAvatarInto(id, uid, name) {
   const host = $(id);
   if (!host) return;
-  host.innerHTML = "";
   const src = pfpFor(uid);
   if (src) {
-    const img = document.createElement("img");
-    img.src = src; img.alt = name || "";
-    img.onerror = () => { host.innerHTML = ""; host.textContent = initials(name); };
-    host.appendChild(img);
+    let img = host.firstElementChild;
+    if (img?.tagName !== "IMG") img = document.createElement("img");
+    img.alt = name || "";
+    img.decoding = "async";
+    img.onerror = () => { if (img.parentElement === host) host.textContent = initials(img.alt); };
+    if (img.getAttribute("src") !== src) img.src = src;
+    if (img.parentElement !== host) host.replaceChildren(img);
   } else {
-    host.textContent = initials(name);
+    const label = initials(name);
+    if (host.firstElementChild || host.textContent !== label) host.textContent = label;
   }
 }
 function refreshOwnAvatars() {
   paintAvatarInto("ycMeAv", state.uid, state.name);
   paintAvatarInto("ycMeBigAv", state.uid, state.name);
+  const removePhoto = $("ycRemovePhoto");
+  if (removePhoto) removePhoto.disabled = !state.pfp;
+  const identityName = $("ycMeIdentityName");
+  if (identityName) identityName.textContent = state.name || "You";
   paintAvatarInto("ycGateAv", state.uid, state.name || ($("ycNameInput") && $("ycNameInput").value));
   const btn = $("ycMeBtn");
   if (btn) btn.style.display = state.name ? "" : "none";
@@ -13491,7 +14187,31 @@ function canvasHasAlpha(ctx, w, h) {
   return false;
 }
 
-async function shrinkImage(file, { maxDim, maxBytes, square = false }) {
+async function shrinkImage(file, options) {
+  if (typeof Worker === "function" && typeof OffscreenCanvas === "function" &&
+      typeof createImageBitmap === "function" && file?.size <= RAW_MAX_BYTES && /^image\//i.test(file.type || "")) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const worker = new Worker(new URL("chat-image-worker.js", document.baseURI));
+        const finish = (err, value) => {
+          clearTimeout(timer); worker.terminate();
+          if (err) reject(err); else resolve(value);
+        };
+        const timer = setTimeout(() => finish(Error("Image worker timeout")), 20000);
+        worker.onmessage = e => {
+          if (typeof e.data?.dataUrl === "string" && approxBytes(e.data.dataUrl) <= options.maxBytes) finish(null, e.data.dataUrl);
+          else finish(Error(e.data?.error || "Image worker failed"));
+        };
+        worker.onerror = () => finish(Error("Image worker unavailable"));
+        try { worker.postMessage({ file, ...options }); } catch (e) { finish(e); }
+      });
+    } catch (err) {
+      console.debug("[chat] image worker fallback", err?.message);
+    }
+  }
+  return shrinkImageOnMain(file, options);
+}
+async function shrinkImageOnMain(file, { maxDim, maxBytes, square = false }) {
   if (!file) throw new Error("no file");
   if (!/^image\//i.test(file.type || "")) throw new Error("that's not an image");
   if (file.size > RAW_MAX_BYTES) throw new Error("that picture is way too big");
@@ -13744,23 +14464,55 @@ function endSessionLocal() {
   pendingChatSession = null;
   if (!sessionStarted) return;
   sessionStarted = false;
+  AppNotifications.clearChat();
+  notified.clear();
+  cancelAllChatUpdates();
+  clearThreadCacheTimers();
+  clearTitleUnread();
   try { if (jam.id && jam.host) endJam(); else if (jam.id) leaveJam(); } catch (e) {}
   try { stopTyping(); } catch (e) {}
+  listenTyping(null);
+  for (const key of ["unsubThread", "unsubReads"]) {
+    try { state[key]?.(); } catch (e) {}
+    state[key] = null;
+  }
+  state.openThread = null;
+  state.threadReads = {};
+  threadPage = null;
   try { if (meRef) dbfns.remove(meRef); } catch (e) {}
+  clearTimeout(reconnectTimer);
   while (sessionTeardown.length) {
     const fn = sessionTeardown.pop();
     try { fn(); } catch (e) {}
   }
   meRef = null;
   profileHydrated = false;
-  state.people = {}; state.profiles = {}; state.threads = {};
+  state.profiles = {};
   state.stats = {}; state.lastSeen = {}; state.typing = {};
   state.people = {}; state.threads = {}; state.groups = {};
   lastRoomMsgs = null; lastThreadMsgs = null; lastNewsMsgs = null;
+  for (const id of ["ycRoomScroll", "ycThreadScroll", "ycNewsScroll"]) {
+    const box = $(id);
+    if (box) { box.innerHTML = ""; box.__rows = new Map(); box.dataset.rendered = ""; box.inert = false; }
+  }
+  recountUnread();
 }
 
 function startSession() {
   const { ref, set, onValue, onDisconnect, update } = dbfns;
+  const listeners = new AbortController();
+  trackSession(() => listeners.abort());
+  const listenerOptions = { signal: listeners.signal };
+
+  const setMessageDeletionEnabled = enabled => {
+    if (state.ownMessageDeletion === enabled) return;
+    state.ownMessageDeletion = enabled;
+    refreshVisible();
+  };
+  trackSession(onValue(ref(db, ROOT + "/features/ownMessageDeletion"), snapshot => {
+    setMessageDeletionEnabled(snapshot.val() === true);
+  }, () => setMessageDeletionEnabled(false)));
+  trackSession(() => { state.ownMessageDeletion = false; });
 
   meRef = ref(db, `${ROOT}/presence/${state.uid}`);
 
@@ -13829,19 +14581,19 @@ function startSession() {
         const p = P();
         if (p && p.isActiveElement && !p.isActiveElement(e.target)) return;
         if (jam.id && jam.host && !jam.applying) publishJam(true);
-      });
+      }, listenerOptions);
     });
   });
   // the crossfade finishing is the moment the host's track actually changes
   document.addEventListener("youtify:crossfade-swapped", () => {
     if (jam.id && jam.host && !jam.applying) publishJam(true);
-  });
+  }, listenerOptions);
 
   window.addEventListener("beforeunload", () => {
     try { if (meRef) dbfns.remove(meRef); } catch (e) {}
     try { if (jam.id && jam.host) dbfns.remove(dbfns.ref(db, `${ROOT}/jams/${jam.id}`)); } catch (e) {}
     try { stopTyping(); } catch (e) {}
-  });
+  }, listenerOptions);
 
   trackSession(listenModeration());
   trackSession(initAdmin());
@@ -13849,6 +14601,7 @@ function startSession() {
   startJamLoop();
   trackSession(listenPresence());
   trackSession(listenLastSeen());
+  firstChatVisit();
   trackSession(listenRoom());
   trackSession(listenNews());
   trackSession(listenThreads());
@@ -13864,11 +14617,20 @@ function startSession() {
   trackTimeout(setTimeout(() => publishStats(true), 4000));
   trackInterval(setInterval(() => publishStats(false), 60000));
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { stopTyping(); return; }
+    if (document.hidden) {
+      stopTyping();
+      for (const [name, job] of [..._sched]) {
+        if (job.frame == null) continue;
+        cancelScheduledChat(name);
+        schedule(name, job.run);
+      }
+      return;
+    }
     publishStats(false);
     markVisibleRead();
-  });
-  window.addEventListener("focus", markVisibleRead);
+  }, listenerOptions);
+  window.addEventListener("focus", markVisibleRead, listenerOptions);
+  window.addEventListener("storage", syncReadFromTab, listenerOptions);
 
   showView("room");
 }
@@ -13949,26 +14711,34 @@ function listenLastSeen() {
   });
 }
 
-let presSig = "", presNames = "";
 function listenPresence() {
   const { ref, onValue } = dbfns;
-  presSig = ""; presNames = "";
   return onValue(ref(db, `${ROOT}/presence`), (snap) => {
+    const previous = state.people;
     state.people = snap.val() || {};
-    const list = Object.values(state.people).filter(Boolean);
+    const keys = Object.keys(state.people);
+    const membershipChanged = keys.length !== Object.keys(previous).length ||
+      keys.some((uid) => !Object.hasOwn(previous, uid));
+    const namesChanged = membershipChanged ||
+      keys.some((uid) => state.people[uid]?.name !== previous[uid]?.name);
+    if (namesChanged) bumpCandidates();
 
-    const names = list.map((p) => (p.uid || "") + "|" + (p.name || "")).sort().join("\n");
-    if (names !== presNames) { presNames = names; bumpCandidates(); }
-
-    const sig = list.map((p) => (p.uid || "") + "|" + (p.name || "") + "|" + (p.track || "")).sort().join("\n");
-    if (sig === presSig) return;
-    presSig = sig;
-
-    const others = Object.keys(state.people).filter((k) => k !== state.uid).length;
-    const c = $("ycOnlineCount"); if (c) c.textContent = others ? String(others) : "";
-    if (state.view === "people") schedule("people", renderPeople);
-    if (threadsAreVisible()) schedule("dms", renderThreads);
-    if (state.view === "thread" && state.openThread) refreshThreadHead();
+    const avatarsChanged = keys.some((uid) => state.people[uid]?.pfp !== previous[uid]?.pfp);
+    const tracksChanged = keys.some((uid) => state.people[uid]?.track !== previous[uid]?.track);
+    const peopleChanged = namesChanged || avatarsChanged;
+    const others = keys.length - Number(Object.hasOwn(state.people, state.uid));
+    const count = others ? String(others) : "";
+    const badge = $("ycOnlineCount");
+    if (badge && badge.textContent !== count) badge.textContent = count;
+    if ((peopleChanged || tracksChanged) && canSee("people")) schedule("people", renderPeople);
+    if (peopleChanged && threadsAreVisible()) schedule("dms", renderThreads);
+    const uid = state.openThread?.uid;
+    const peer = state.people[uid], previousPeer = previous[uid];
+    const threadChanged = !!peer !== !!previousPeer || peer?.name !== previousPeer?.name ||
+      peer?.pfp !== previousPeer?.pfp || peer?.track !== previousPeer?.track;
+    if (uid && threadChanged && canSee("thread")) {
+      schedule("threadHead", () => { if (canSee("thread")) refreshThreadHead(); });
+    }
   });
 }
 
@@ -13987,21 +14757,38 @@ function repaint() {
 let lastRoomMsgs = null, lastThreadMsgs = null, lastNewsMsgs = null;
 
 /* coalesce bursts of updates into one paint per frame */
-const _sched = {};
-function schedule(name, fn) {
-  if (_sched[name]) return;
-  _sched[name] = requestAnimationFrame(() => {
-    _sched[name] = 0;
-    try { fn(); } catch (e) { console.error("[chat] render failed", e); }
-  });
+const _sched = new Map();
+function cancelAllChatUpdates() {
+  for (const name of _sched.keys()) cancelScheduledChat(name);
 }
-
+function cancelScheduledChat(name) {
+  const job = _sched.get(name);
+  if (job?.frame != null) cancelAnimationFrame(job.frame);
+  _sched.delete(name);
+}
+function schedule(name, fn) {
+  const pending = _sched.get(name);
+  if (pending) { pending.run = fn; return; }
+  const job = { run: fn };
+  _sched.set(name, job);
+  const flush = () => {
+    if (_sched.get(name) !== job) return;
+    _sched.delete(name);
+    try { job.run(); } catch (e) { console.error("[chat] render failed", e); }
+  };
+  // Background tabs suspend animation frames. Keep unread data current
+  // even if the tab is hidden between a Firebase event and the next paint.
+  if (document.hidden) queueMicrotask(flush);
+  else job.frame = requestAnimationFrame(flush);
+}
 const ROOM_LIMIT = 100;
 
 function listenRoom() {
-  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved, onValue } = dbfns;
   const q = query(ref(db, `${ROOT}/room`), limitToLast(ROOM_LIMIT));
   const map = new Map();
+  let ready = false;
+  state.roomLoadError = false;
 
   const rebuild = () => {
     lastRoomMsgs = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -14010,24 +14797,38 @@ function listenRoom() {
     if (canSee("room")) markRoomRead(); else recountUnread();
     if (state.view === "people") renderPeople();
   };
-  const kick = () => schedule("room", rebuild);
+  const kick = () => { if (ready) schedule("room", rebuild); };
 
   const put = (snap) => {
-    const m = { key: snap.key, ...snap.val() };
+    const m = { ...snap.val(), key: snap.key };
     map.set(snap.key, m);
     maybeNotify(m, "room");
     kick();
   };
 
   const offs = [
-    onChildAdded(q, put),
-    onChildChanged(q, put),
+    onChildAdded(q, snap => put(snap, true)),
+    onChildChanged(q, snap => put(snap)),
     onChildRemoved(q, (s) => { map.delete(s.key); kick(); })
   ];
   // empty room never fires a child event, so make sure the loader still clears
-  const t = setTimeout(kick, 1200);
+  const initialOff = onValue(q, snap => {
+    map.clear();
+    snap.forEach(child => {
+      const m = { ...child.val(), key: child.key };
+      map.set(child.key, m);
+    });
+    ready = true;
+    state.roomLoadError = false;
+    kick();
+  }, err => {
+    state.roomLoadError = true;
+    console.debug("[chat] room load unavailable", err?.code);
+    markLoaded();
+    renderMessages($("ycRoomScroll"), [], "Couldn't load the room. Reconnect to retry.");
+  }, { onlyOnce: true });
 
-  return () => { clearTimeout(t); offs.forEach((f) => { try { f(); } catch (e) {} }); };
+  return () => { initialOff(); offs.forEach(f => { try { f(); } catch (e) {} }); };
 }
 
 /* ---------- announcement channel ----------
@@ -14037,59 +14838,27 @@ const NEWS_LIMIT = 100;
 
 /* Styled from here (ID selectors) so the channel looks right no matter which
    stylesheet build the page ends up loading. */
-(function injectNewsStyle() {
-  if (document.getElementById("ycNewsStyle")) return;
-  const st = document.createElement("style");
-  st.id = "ycNewsStyle";
-  st.textContent = `
-#ycViewNews .yc-news-intro {
-  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
-  padding: 11px 16px; font-size: 13px;
-  border-bottom: 1px solid rgba(255,255,255,0.08);
-}
-#ycViewNews .yc-news-intro b { font-size: 14px; font-weight: 700; }
-#ycViewNews .yc-news-intro span { margin-left: auto; font-size: 11px; opacity: .55; }
-#ycNewsScroll { gap: 10px; padding: 14px; }
-#ycNewsScroll .yc-msg.system { align-self: stretch; width: 100%; max-width: 100%; }
-#ycNewsScroll .yc-msg.system .yc-msg-col { width: 100%; align-items: stretch; gap: 0; }
-#ycNewsScroll .yc-news-meta {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  margin: 0 2px 6px; font-size: 12px;
-}
-#ycNewsScroll .yc-news-meta b { color: var(--accent, #1db954); font-weight: 700; }
-#ycNewsScroll .yc-news-meta .when { opacity: .5; font-size: 11px; }
-#ycNewsScroll .yc-msg.system .yc-msg-bubble,
-#ycNewsScroll .yc-msg.system.announce .yc-msg-bubble {
-  box-sizing: border-box; width: 100%;
-  text-align: center; font-size: 14px; line-height: 1.5;
-  color: var(--text-primary, #fff);
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
-  border-top: 3px solid var(--accent, #1db954);
-  border-radius: 12px; padding: 12px 16px;
-  white-space: pre-wrap; overflow-wrap: anywhere;
-}`;
-  st.textContent += "\n";
-  document.head.appendChild(st);
-})();
+// Announcement view styling is shared with the other secondary chat views in style1.css.
 const NEWS_UNREAD_WINDOW = 7 * 24 * 60 * 60 * 1000;   // don't badge a new account with ancient history
 
 function listenNews() {
-  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  const { ref, query, limitToLast, onChildAdded, onChildChanged, onChildRemoved, onValue } = dbfns;
   const q = query(ref(db, `${ROOT}/news`), limitToLast(NEWS_LIMIT));
   const map = new Map();
+  let ready = false;
+  state.newsLoadError = false;
 
   const rebuild = () => {
     lastNewsMsgs = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
     renderMessages($("ycNewsScroll"), lastNewsMsgs, "No announcements yet.");
     if (canSee("announce")) markNewsRead(); else recountUnread();
   };
-  const kick = () => schedule("news", rebuild);
+  const kick = () => { if (ready) schedule("news", rebuild); };
 
-  const put = (snap) => {
-    const m = { key: snap.key, ...snap.val(), system: true, kind: "announce" };
+  const put = (snap, notify = false) => {
+    const m = { ...snap.val(), key: snap.key, system: true, kind: "announce" };
     map.set(snap.key, m);
-    maybeNotify(m, "announce");
+    if (notify) maybeNotify(m, "announce");
     kick();
   };
 
@@ -14098,44 +14867,108 @@ function listenNews() {
     onChildChanged(q, put),
     onChildRemoved(q, (s) => { map.delete(s.key); kick(); })
   ];
-  const t = setTimeout(kick, 1200);   // an empty channel never fires a child event
+  const initialOff = onValue(q, snap => {
+    map.clear();
+    snap.forEach(child => {
+      const m = { ...child.val(), key: child.key, system: true, kind: "announce" };
+      map.set(child.key, m);
+    });
+    ready = true;
+    state.newsLoadError = false;
+    kick();
+  }, err => {
+    state.newsLoadError = true;
+    console.debug("[chat] news load unavailable", err?.code);
+    
+    renderMessages($("ycNewsScroll"), [], "Couldn't load announcements. Reconnect to retry.");
+  }, { onlyOnce: true });
 
-  return () => { clearTimeout(t); offs.forEach((f) => { try { f(); } catch (e) {} }); };
+  return () => { initialOff(); offs.forEach(f => { try { f(); } catch (e) {} }); };
 }
 
 /* ---------- DM threads ---------- */
 function listenThreads() {
   const { ref, onValue } = dbfns;
   return onValue(ref(db, `${ROOT}/dmIndex/${state.uid}`), (snap) => {
-    const prevThreads = state.threads || {};
     state.threads = snap.val() || {};
     bumpPeople();
-    // a DM in a thread you're not looking at still deserves an alert
-    Object.entries(state.threads).forEach(([uid, t]) => {
-      if (!t || t.lastFrom === state.uid) return;
-      const before = prevThreads[uid];
-      if (before && (before.lastTs || 0) >= (t.lastTs || 0)) return;
-      maybeNotify(
-        { uid, key: uid + ":" + t.lastTs, name: t.name || nameFor(uid), text: t.lastText, ts: t.lastTs },
-        "dm", uid
-      );
-    });
+    // Unread-message listeners handle alerts from actual message bodies rather
+    // than the truncated conversation index. They also catch bursts of messages.
     recountUnread();
     renderThreads();
     if (state.view === "people") renderPeople();
   });
 }
 
-function readKey(other) { return `yc_read_${threadId(state.uid, other)}`; }
-const ROOM_READ_KEY = "yc_read_room";
-const NEWS_READ_KEY = "yc_read_news";
+// DM ids include both users. Public channels and group ids need an owner too.
+function channelReadKey(channel) { return `yc_read:${state.uid}:${channel}`; }
+function readKey(other) {
+  return isGroupId(other) ? channelReadKey(other) : `yc_read_${threadId(state.uid, other)}`;
+}
 
-function readStamp(key) { return Number(localStorage.getItem(key) || 0); }
-/* Only ever move a read marker forwards, so an out-of-order update can't
-   un-read something you already saw. */
+const readMemory = new Map();
+// A new conversation can start while the app is closed. Only ignore messages
+// older than this account's first session, not every new page load.
+function firstChatVisit() {
+  const key = "yc_first_visit:" + state.uid;
+  if (!readMemory.has(key)) {
+    let first = BOOT;
+    try {
+      const saved = Number(localStorage.getItem(key));
+      if (Number.isFinite(saved) && saved > 0 && saved <= BOOT) first = saved;
+      else localStorage.setItem(key, String(first));
+    } catch {}
+    readMemory.set(key, first);
+  }
+  return readMemory.get(key);
+}
+function readStamp(key) {
+  let saved;
+  try {
+    saved = Number(localStorage.getItem(key));
+    // Adopt a legacy shared marker once, for the first account using it.
+    if (!saved && !readMemory.has(key) && key.startsWith(channelReadKey(""))) {
+      const legacy = "yc_read_" + key.slice(channelReadKey("").length);
+      const old = Number(localStorage.getItem(legacy));
+      if (Number.isFinite(old) && old > 0 && !localStorage.getItem(legacy + ":owner")) {
+        localStorage.setItem(legacy + ":owner", state.uid);
+        localStorage.setItem(key, String(old));
+        saved = old;
+      }
+    }
+  } catch {}
+  if (Number.isFinite(saved) && saved > (readMemory.get(key) || 0)) readMemory.set(key, saved);
+  if (!readMemory.has(key)) {
+    // Never count a group's backlog from before we joined it.
+    const initial = key.startsWith(channelReadKey("g_")) ? BOOT : firstChatVisit();
+    readMemory.set(key, initial);
+    try { localStorage.setItem(key, String(initial)); } catch {}
+  }
+  return readMemory.get(key);
+}
+// Only move forwards, even with delayed callbacks and multiple tabs.
 function bumpRead(key, ts) {
-  const next = Math.max(readStamp(key), Number(ts) || 0);
-  try { localStorage.setItem(key, String(next)); } catch (e) {}
+  const next = Number(ts);
+  if (!Number.isFinite(next) || next <= readStamp(key)) return false;
+  readMemory.set(key, next);
+  try { localStorage.setItem(key, String(next)); } catch {}
+  return true;
+}
+
+function syncReadFromTab({key, newValue}) {
+  if (!key?.startsWith("yc_read") || !Number(newValue)) return;
+  if (key === channelReadKey("room")) {
+    AppNotifications.markChatRead("yc:"+state.uid+":mention:", true, Number(newValue));
+  } else if (key === channelReadKey("news")) {
+    AppNotifications.markChatRead("yc:"+state.uid+":announce:", true, Number(newValue));
+  } else {
+    const threads = allThreads();
+    const uid = Object.keys(threads).find(uid => readKey(uid) === key);
+    if (!uid) return;
+    AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid, false, Number(newValue));
+  }
+  recountUnread();
+  renderThreads();
 }
 
 function panelIsOpen() {
@@ -14492,62 +15325,69 @@ function startJamLoop() {
    looking at the conversation it came from. */
 const NOTIF_KEY = "yc_notifications";
 function notifsOn() {
-  try { return localStorage.getItem(NOTIF_KEY) === "1"; } catch (e) { return false; }
+  try { return localStorage.getItem(NOTIF_KEY) !== "0"; } catch (e) { return true; }
 }
 function notifSupported() { return typeof Notification !== "undefined"; }
 
 async function toggleNotifs() {
-  if (!notifSupported()) { say("This browser doesn't support notifications."); return; }
   if (notifsOn()) {
     try { localStorage.setItem(NOTIF_KEY, "0"); } catch (e) {}
+    AppNotifications.clearChat();
     paintNotifSwitch();
-    say("Notifications off.");
-    return;
-  }
-  let perm = Notification.permission;
-  if (perm === "default") {
-    try { perm = await Notification.requestPermission(); } catch (e) { perm = "denied"; }
-  }
-  if (perm !== "granted") {
-    say("Your browser is blocking notifications for this page.");
-    paintNotifSwitch();
+    say("Chat notifications off.");
     return;
   }
   try { localStorage.setItem(NOTIF_KEY, "1"); } catch (e) {}
   paintNotifSwitch();
-  say("Notifications on.");
+  if (notifSupported() && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch (e) {}
+  }
+  paintNotifSwitch();
+  if (notifsOn()) say(notifSupported() && Notification.permission === "granted" ? "Chat notifications on." : "In-app chat notifications on. Browser alerts are unavailable.");
 }
 function paintNotifSwitch() {
-  const sw = $("ycNotifSwitch");
-  if (!sw) return;
-  const on = notifsOn() && notifSupported() && Notification.permission === "granted";
-  sw.classList.toggle("on", on);
+  const on = notifsOn();
+  $("ycNotifSwitch")?.setAttribute("aria-checked", String(on));
   const note = $("ycNotifNote");
-  if (note) {
-    note.textContent = !notifSupported() ? "Not supported in this browser."
-      : Notification.permission === "denied" ? "Blocked in your browser settings."
-      : "";
-  }
+  if (note) note.textContent = !on ? "" : !notifSupported() || Notification.permission !== "granted"
+    ? "In-app alerts only." : "Browser alerts on when you're away.";
 }
 
 /* keyed so the same message can't notify twice across re-renders */
 const notified = new Set();
-function notify(title, body, tag, onClick) {
-  if (!notifsOn() || !notifSupported() || Notification.permission !== "granted") return;
-  try {
-    const n = new Notification(title, { body: String(body || "").slice(0, 140), tag, silent: false });
-    n.onclick = () => {
-      try { window.focus(); } catch (e) {}
-      try { open(); if (onClick) onClick(); } catch (e) {}
-      n.close();
-    };
-    setTimeout(() => { try { n.close(); } catch (e) {} }, 12000);
-  } catch (e) {}
+function notify(title, body, tag, onClick, category, icon, messageKey = tag, messageTs) {
+  if (!notifsOn()) return;
+  const recipient = state.uid;
+  const activate = () => { if (state.uid !== recipient || state.kicked || !sessionStarted) return false; open(onClick); return true; };
+  const nativeTag = "yc:" + recipient + ":" + tag;
+  // Keep previews in memory for this signed-in session, including background alerts.
+  const id = AppNotifications.show(title, 7000, {
+    scope: "chat", category, icon, key: nativeTag + ":" + messageKey, nativeTag, messageTs,
+    preview: String(body || "").slice(0,500),
+    quiet: document.hidden, actionLabel: icon === "mention" ? "Go to mention" : icon === "news" ? "Open announcement" : "Open conversation", action: activate, keepAction: true
+  });
+  if (document.hidden) AppNotifications.desktop(title, body, nativeTag, () => AppNotifications.openEntry(id));
 }
 
 /* Decides whether a message deserves an alert. Deliberately quiet: nothing if
    you can already see it, nothing for your own messages, nothing for old ones. */
-function maybeNotify(m, kind, threadUid) {
+function openNotifiedChannel(view,key) {
+  showView(view);
+  if (!key) return;
+  // Run after showView's deferred scroll-to-bottom. Only move the scroll
+  // if the user is still in the same channel and the target is still loaded.
+  const owner = state.uid;
+  requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!sessionStarted || state.uid !== owner || !canSee(view)) return;
+    const box = $(view === "announce" ? "ycNewsScroll" : "ycRoomScroll");
+    const target = box?.querySelector(`[data-key="${CSS.escape(String(key))}"]`);
+    if (!target) return;
+    target.scrollIntoView({behavior:"auto",block:"center"});
+    target.classList.remove("flash");
+    requestAnimationFrame(() => { if (target.isConnected && canSee(view)) target.classList.add("flash"); });
+  })));
+}
+function maybeNotify(m, kind, threadUid, liveUpdate = false) {
   if (!m || (m.system && kind !== "announce") || m.uid === state.uid) return;
   if (!sessionStarted || state.kicked) return;
 
@@ -14555,51 +15395,40 @@ function maybeNotify(m, kind, threadUid) {
      you were already looking at — or one that arrived while notifications were
      off — sits unmarked and fires later as a backlog the moment something
      changes. */
-  const seenKey = kind + ":" + (m.key || (threadUid + ":" + m.ts));
+  const seenKey = kind + ":" + (threadUid || "") + ":" + (m.key || m.ts);
   if (notified.has(seenKey)) return;
   notified.add(seenKey);
-  if (notified.size > 400) notified.clear();
+  if (notified.size > 400) notified.delete(notified.values().next().value);
 
-  if ((m.ts || 0) < BOOT) return;                       // don't replay history on load
-  if (Date.now() - (m.ts || 0) > 60000) return;         // nor anything stale
+  const ts=Number(m.ts)||0;
+  const key = kind === "room" ? channelReadKey("room") : kind === "announce" ? channelReadKey("news") : readKey(threadUid);
+  const read = readStamp(key);
+  if (ts <= read || (!liveUpdate && ts < BOOT)) return;
 
-  /* Nudge once, the first time something would have alerted them, so the
-     feature isn't buried in a settings panel nobody opens. */
-  if (!notifsOn() && notifSupported() && Notification.permission !== "denied") {
+  if (kind === "room" && !mentionsMe(m)) return;
+  if (kind === "announce" && canSee("announce")) return;
+  if (kind === "room" && canSee("room")) return;
+  if (kind !== "room" && kind !== "announce" && canSee("thread") && state.openThread?.uid === threadUid) return;
+  /* Prompt only for messages that qualify, including browsers without native alerts. */
+  if (!notifsOn()) {
     try {
       if (!localStorage.getItem("yc_notif_nudged")) {
         localStorage.setItem("yc_notif_nudged", "1");
-        say("Want alerts when you're on another tab? Turn on Notifications in your profile.");
+        say("Turn on chat notifications in your profile to get alerts.");
       }
     } catch (e) {}
+    return;
   }
 
+  const body = imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") + (m.caption ? ": " + String(m.caption) : "") : plainFmt(previewText(m.text || ""));
   if (kind === "announce") {
-    if (canSee("announce")) return;
-    notify(
-      "📢 Announcement",
-      plainFmt(previewText(m.text)),
-      "announce:" + m.key,
-      () => showView("announce")
-    );
+    notify("New announcement", body, "announce:" + m.key, () => openNotifiedChannel("announce",m.key), "Announcement", "news", m.key || String(ts), ts);
   } else if (kind === "room") {
-    if (!mentionsMe(m)) return;                         // room only alerts on @you
-    if (canSee("room")) return;
-    notify(
-      (m.name || nameFor(m.uid)) + " mentioned you",
-      imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text)),
-      "room:" + m.key,
-      () => showView("room")
-    );
+    notify((m.name || nameFor(m.uid)) + " mentioned you", body, "mention:" + m.key, () => openNotifiedChannel("room",m.key), "Mention", "mention", m.key || String(ts), ts);
   } else {
-    const looking = canSee("thread") && state.openThread && state.openThread.uid === threadUid;
-    if (looking) return;
-    notify(
-      m.name || nameFor(m.uid),
-      imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") : plainFmt(previewText(m.text)),
-      "dm:" + m.key,
-      () => openThread(threadUid, nameFor(threadUid))
-    );
+    const group = isGroupId(threadUid);
+    const title = group ? (state.groups[threadUid]?.name || "Group chat") : (m.name || nameFor(m.uid));
+    notify(title, group ? (m.name || nameFor(m.uid)) + ": " + body : body, "thread:" + threadUid, () => openThread(threadUid, nameFor(threadUid)), group ? "Group message" : "Direct message", "dm", m.key || String(ts), ts);
   }
 }
 
@@ -14676,15 +15505,14 @@ function paintTyping() {
   const el = $("ycTyping");
   if (!el) return;
   const names = typingNames();
-  if (!names.length) { el.classList.remove("on"); el.querySelector(".who").textContent = ""; return; }
-
-  let label;
+  let label = "";
   if (names.length === 1) label = names[0] + " is typing";
   else if (names.length === 2) label = names[0] + " and " + names[1] + " are typing";
-  else label = names.length + " people are typing";
+  else if (names.length) label = names.length + " people are typing";
 
-  el.querySelector(".who").textContent = label;
-  el.classList.add("on");
+  const who = el.querySelector(".who");
+  if (who.textContent !== label) who.textContent = label;
+  if (el.classList.contains("on") !== !!label) el.classList.toggle("on", !!label);
 }
 
 /* Entries expire by time, not by an event, so nudge the label periodically. */
@@ -14758,35 +15586,42 @@ function toggleReceipts() {
   say(on ? "Read receipts on." : "Read receipts off — you won't see theirs either.");
 }
 function paintReceiptSwitch() {
-  const sw = $("ycReceiptSwitch");
-  if (sw) sw.classList.toggle("on", receiptsOn());
+  $("ycReceiptSwitch")?.setAttribute("aria-checked", String(receiptsOn()));
 }
 
 function markRoomRead() {
   if (!lastRoomMsgs || !lastRoomMsgs.length) return;
-  bumpRead(ROOM_READ_KEY, lastRoomMsgs[lastRoomMsgs.length - 1].ts || 0);
+  bumpRead(channelReadKey("room"), lastRoomMsgs[lastRoomMsgs.length - 1].ts || 0);
+  AppNotifications.markChatRead("yc:"+state.uid+":mention:", true, readStamp(channelReadKey("room")));
   recountUnread();
 }
 function markNewsRead() {
   if (!lastNewsMsgs || !lastNewsMsgs.length) return;
-  bumpRead(NEWS_READ_KEY, lastNewsMsgs[lastNewsMsgs.length - 1].ts || 0);
+  bumpRead(channelReadKey("news"), lastNewsMsgs[lastNewsMsgs.length - 1].ts || 0);
+  AppNotifications.markChatRead("yc:"+state.uid+":announce:", true, readStamp(channelReadKey("news")));
   recountUnread();
 }
 function markThreadRead(uid, ts) {
   if (!uid) return;
+  // Opening a thread is not proof that its messages have loaded.
+  if (ts == null && state.openThread?.uid === uid && lastThreadMsgs == null) return;
   const t = allThreads()[uid];
-  // Fall back to the newest message actually loaded, not just the dmIndex
-  // preview — the index can lag, which would hold the receipt back.
-  const onScreen = (state.openThread && state.openThread.uid === uid && lastThreadMsgs && lastThreadMsgs.length)
-    ? (lastThreadMsgs[lastThreadMsgs.length - 1].ts || 0)
-    : 0;
-  const stamp = ts != null ? ts : Math.max(onScreen, (t && t.lastTs) || 0);
-  bumpRead(readKey(uid), stamp);
-  publishRead(uid, readStamp(readKey(uid)));
+  const onScreen = state.openThread?.uid === uid ? (lastThreadMsgs?.at(-1)?.ts || 0) : null;
+  const stamp = ts != null ? ts : onScreen != null ? onScreen : (t?.lastTs || 0);
+  if (bumpRead(readKey(uid), stamp)) publishRead(uid, stamp);
+  AppNotifications.markChatRead("yc:"+state.uid+":thread:"+uid, false, readStamp(readKey(uid)));
   recountUnread();
 }
-/* Called whenever visibility changes — catches "panel was open on a thread but
-   the tab was in the background". */
+function markAllRead() {
+  if (!sessionStarted) return;
+  for (const [uid,t] of Object.entries(allThreads())) {
+    if (bumpRead(readKey(uid), t.lastTs)) publishRead(uid, t.lastTs);
+  }
+  if (lastRoomMsgs?.length) bumpRead(channelReadKey("room"), lastRoomMsgs.at(-1).ts);
+  if (lastNewsMsgs?.length) bumpRead(channelReadKey("news"), lastNewsMsgs.at(-1).ts);
+  AppNotifications.markChatRead("yc:"+state.uid+":", true);
+  recountUnread(); renderThreads();
+}
 function markVisibleRead() {
   renderVisibleChat();
   if (canSee("room")) markRoomRead();
@@ -14795,16 +15630,183 @@ function markVisibleRead() {
   else recountUnread();
 }
 
-function recountUnread() {
-  let dms = 0;
-  Object.entries(allThreads()).forEach(([other, t]) => {
+/* Browser title counts individual incoming messages; the chat UI still uses
+   its existing conversation badges. Fetch only unread pages, at most two
+   threads at once, and keep a live listener on each unread suffix. */
+const titleUnreadThreads = new Map();
+let titleUnreadLoading = 0;
+let titleUnreadRoomNews = 0;
+function baseTitle() {
+  try { return localStorage.getItem("youtifiy_title") || BASE_TITLE; }
+  catch { return BASE_TITLE; }
+}
+function paintUnreadTitle() {
+  let total = titleUnreadRoomNews;
+  for (const entry of titleUnreadThreads.values()) total += entry.count;
+  const base = baseTitle();
+  const title = total ? "(" + total + ") " + base : base;
+  if (document.title !== title) document.title = title;
+}
+function stopUnreadThread(entry) {
+  entry.active = false;
+  entry.off?.();
+  entry.offReceipt?.();
+}
+function clearTitleUnread() {
+  for (const entry of titleUnreadThreads.values()) stopUnreadThread(entry);
+  titleUnreadThreads.clear();
+  titleUnreadRoomNews = 0;
+  paintUnreadTitle();
+}
+function countUnreadSnapshot(snap, uid, read) {
+  let count = 0;
+  snap.forEach(child => {
+    const m = child.val();
+    if (m && m.kind !== "deleted" && m.uid !== uid && (Number(m.ts) || 0) > read) count++;
+  });
+  return count;
+}
+function notifyUnreadSnapshot(snap, entry) {
+  if (!entry.active || state.uid !== entry.owner || !sessionStarted) return;
+  snap.forEach(child => {
+    const m = child.val();
+    const ts = Number(m?.ts) || 0;
+    if (!m || m.uid === entry.owner || ts <= entry.read || ts < BOOT || entry.alerted.has(child.key)) return;
+    entry.alerted.add(child.key);
+    maybeNotify({...m, key:child.key}, "dm", entry.other);
+  });
+}
+async function loadTitleUnreadThread(entry) {
+  const {ref,query,orderByKey,limitToLast,endBefore,startAt,get,onValue} = dbfns;
+  const tid=threadId(entry.owner,entry.other);
+  const source = ref(db,msgsPath(tid));
+  // Watch our own receipt until the thread is read. A read on another
+  // device can arrive long after the first page of messages.
+  const offReceipt = onValue(ref(db, readsPath(tid) + "/" + entry.owner), snap => {
+    const receipt = Number(snap.val());
+    if (!entry.active || !Number.isFinite(receipt) || receipt <= entry.read) return;
+    bumpRead(readKey(entry.other), receipt);
+    AppNotifications.markChatRead("yc:"+entry.owner+":thread:"+entry.other, false, receipt);
+    recountUnread();
+    renderThreads();
+  }, err => { if (entry.active) console.debug("[chat] receipt unavailable",err?.code); });
+  if (!entry.active) { offReceipt(); return; }
+  entry.offReceipt = offReceipt;
+  let before = null, boundary = null, count = 0;
+  // A push-key page is already indexed by Firebase. Do not add an unindexed
+  // timestamp query that downloads the entire chat, including old images.
+  while (entry.active) {
+    const q = before == null
+      ? query(source,orderByKey(),limitToLast(30))
+      : query(source,orderByKey(),endBefore(before),limitToLast(30));
+    const snap = await get(q);
+    if (!entry.active) return;
+    let first = null, reachesRead = false;
+    snap.forEach(child => {
+      if (first == null) first = child.key;
+      const m = child.val();
+      if ((Number(m?.ts) || 0) <= entry.read) reachesRead = true;
+    });
+    count += countUnreadSnapshot(snap,entry.owner,entry.read);
+    if (!first) break;
+    boundary = first;
+    if (reachesRead || snap.size < 30 || first === before) break;
+    before = first;
+  }
+  if (!entry.active) return;
+  entry.count = count;
+  paintUnreadTitle();
+  // Keep the newest unread pages live. This also corrects edits/deletions,
+  // without reading older messages or adding a listener to read threads.
+  const live = boundary == null
+    ? query(source, orderByKey())
+    : query(source, orderByKey(), startAt(boundary));
+  const onError = err => { if (entry.active) console.debug("[chat] unread title listener unavailable",err?.code); };
+  const { onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  if (!onChildAdded || !onChildChanged || !onChildRemoved) {
+    entry.off = onValue(live,snap => {
+      if (!entry.active) return;
+      entry.count = countUnreadSnapshot(snap,entry.owner,entry.read);
+      notifyUnreadSnapshot(snap,entry);
+      paintUnreadTitle();
+    },onError);
+    return;
+  }
+  const bits = new Map();
+  let total = 0, ready = false;
+  const put = child => {
+    if (!entry.active) return;
+    const m = child.val();
+    const bit = Number(!!m && m.kind !== "deleted" && m.uid !== entry.owner && (Number(m.ts) || 0) > entry.read);
+    total += bit - (bits.get(child.key) || 0);
+    bits.set(child.key,bit);
+    notifyUnreadSnapshot({forEach: fn => fn(child)},entry);
+    if (ready) { entry.count = total; paintUnreadTitle(); }
+  };
+  const remove = child => {
+    if (!entry.active) return;
+    total -= bits.get(child.key) || 0;
+    bits.delete(child.key);
+    if (ready) { entry.count = total; paintUnreadTitle(); }
+  };
+  const offs = [onChildAdded(live,put,onError), onChildChanged(live,put,onError), onChildRemoved(live,remove,onError),
+    onValue(live,snap => {
+      if (!entry.active) return;
+      bits.clear(); total = 0;
+      snap.forEach(put);
+      ready = true;
+      entry.count = total;
+      paintUnreadTitle();
+    },onError,{onlyOnce:true})];
+  entry.off = () => { offs.forEach(off => off()); bits.clear(); };
+  if (!entry.active) entry.off();
+}
+function pumpTitleUnread() {
+  if (!sessionStarted || !db || !dbfns) return;
+  while (titleUnreadLoading < 2) {
+    const entry = [...titleUnreadThreads.values()].find(x => x.active && !x.started);
+    if (!entry) break;
+    entry.started = true;
+    titleUnreadLoading++;
+    loadTitleUnreadThread(entry).catch(err => {
+      if (!entry.active) return;
+      console.debug("[chat] unread title count unavailable",err?.code);
+      // Allow the next index update or focus event to retry a failed fetch.
+      stopUnreadThread(entry);
+      titleUnreadThreads.delete(entry.other);
+    }).finally(() => { titleUnreadLoading--; pumpTitleUnread(); });
+  }
+}
+function updateTitleUnread(threads, roomNews) {
+  titleUnreadRoomNews = roomNews;
+  if (!sessionStarted || !state.uid || !db || !dbfns) { clearTitleUnread(); return; }
+  const wanted = new Map();
+  for (const [other,t] of Object.entries(threads)) {
     const read = readStamp(readKey(other));
-    if (t.lastFrom !== state.uid && (t.lastTs || 0) > read) dms++;
+    if (Number(t.lastTs) > read) wanted.set(other, read);
+  }
+  for (const [other,entry] of titleUnreadThreads) {
+    if (wanted.get(other) === entry.read && entry.owner === state.uid) continue;
+    stopUnreadThread(entry);
+    titleUnreadThreads.delete(other);
+  }
+  for (const [other,read] of wanted) {
+    if (!titleUnreadThreads.has(other)) titleUnreadThreads.set(other,{other,read,owner:state.uid,count:0,active:true,started:false,off:null,alerted:new Set()});
+  }
+  paintUnreadTitle();
+  pumpTitleUnread();
+}
+function recountUnread() {
+  const threads = allThreads();
+  let dms = 0;
+  Object.entries(threads).forEach(([other, t]) => {
+    const read = readStamp(readKey(other));
+    if (!t.lastDeleted && t.lastFrom !== state.uid && (t.lastTs || 0) > read) dms++;
   });
 
   let room = 0;
   if (lastRoomMsgs && lastRoomMsgs.length) {
-    const read = readStamp(ROOM_READ_KEY);
+    const read = readStamp(channelReadKey("room"));
     // the room is busy by design — only an actual @mention is worth a badge
     room = lastRoomMsgs.filter((m) =>
       !m.system && m.uid !== state.uid && (m.ts || 0) > read && mentionsMe(m)
@@ -14813,9 +15815,9 @@ function recountUnread() {
 
   let news = 0;
   if (lastNewsMsgs && lastNewsMsgs.length) {
-    const read = readStamp(NEWS_READ_KEY);
+    const read = readStamp(channelReadKey("news"));
     const since = Date.now() - NEWS_UNREAD_WINDOW;
-    news = lastNewsMsgs.filter((m) => (m.ts || 0) > read && (m.ts || 0) > since).length;
+    news = lastNewsMsgs.filter((m) => m.uid !== state.uid && (m.ts || 0) > read && (m.ts || 0) > since).length;
   }
 
   state.unreadDms = dms;
@@ -14823,16 +15825,12 @@ function recountUnread() {
   state.unreadNews = news;
   state.unread = dms + room + news;
 
-  const b = $("ycDmBadge");    if (b) b.textContent = dms  ? String(dms)  : "";
-  const r = $("ycRoomBadge");  if (r) r.textContent = room ? (room > 99 ? "99+" : String(room)) : "";
-  const nw = $("ycNewsBadge"); if (nw) nw.textContent = news ? (news > 99 ? "99+" : String(news)) : "";
-  const pip = $("ycNavPip");   if (pip) pip.textContent = state.unread ? String(state.unread) : "";
+  updateDevCountBadge($("ycDmBadge"), dms ? String(dms) : "");
+  updateDevCountBadge($("ycRoomBadge"), room ? (room > 99 ? "99+" : String(room)) : "");
+  updateDevCountBadge($("ycNewsBadge"), news ? (news > 99 ? "99+" : String(news)) : "");
+  updateDevCountBadge($("ycNavPip"), state.unread ? String(state.unread) : "");
 
-  const base = (function () {
-    try { return localStorage.getItem("youtifiy_title") || BASE_TITLE; }
-    catch (e) { return BASE_TITLE; }
-  })();
-  document.title = state.unread ? `(${state.unread}) ${base}` : base;
+  updateTitleUnread(threads, room + news);
 }
 
 function refreshThreadHead() {
@@ -14843,6 +15841,12 @@ function refreshThreadHead() {
   if (isGroupId(uid)) { paintGroupHead(uid); return; }
   const p = state.people[uid];
   $("ycThreadSub").textContent = p ? (p.track || "online") : "offline";
+  const avatar = $("ycThreadAv");
+  if (avatar?.classList.contains('ym-group-avatars')) {
+    avatar.classList.remove('ym-group-avatars');
+    avatar.replaceChildren();
+    delete avatar.dataset.members;
+  }
   paintAvatarInto("ycThreadAv", uid, nm);
 
   const head = $("ycViewThread").querySelector(".yc-thread-head .yc-row-main");
@@ -14860,7 +15864,7 @@ function refreshThreadHead() {
    message is. Opening a thread compares one small value instead of pulling the
    window again, so an unchanged conversation costs roughly 40 bytes instead of
    however many megabytes its last 30 messages weigh. */
-const CACHE_DB = "YoutifyChatCache";
+const CACHE_DB = "YoutifyChatCacheV2";
 const CACHE_STORE = "dm";
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000;   // refetch the window at least twice a day
 let cacheDbPromise = null;
@@ -14893,27 +15897,44 @@ async function cacheRead(tid) {
   });
 }
 
-async function cacheWrite(tid, msgs, rev) {
+// A bounded, account-scoped preview. Never drop an attachment from a retained
+// message, and never treat a client-written revision as proof of freshness.
+const CACHE_PREVIEW_ROWS = 30;
+const CACHE_PREVIEW_BYTES = 8 * 1024 * 1024;
+function cacheScope(tid) {
+  return state.authUid && state.uid ? JSON.stringify([state.authUid, state.uid, tid]) : null;
+}
+function previewMessages(msgs) {
+  const out = [];
+  let bytes = 0;
+  for (let i = msgs.length - 1; i >= 0 && out.length < CACHE_PREVIEW_ROWS; i--) {
+    const m = msgs[i];
+    const size = 2 * JSON.stringify(m).length;
+    if (bytes + size > CACHE_PREVIEW_BYTES) break;
+    bytes += size;
+    out.unshift(m);
+  }
+  return out;
+}
+async function cacheWrite(tid, msgs, current = () => true) {
   const d = await cacheDb();
-  if (!d || !msgs || !msgs.length) return;
-  // no point caching megabytes of base64 — keep the text, drop the heavy bits
-  const slim = msgs.slice(-400).map((m) => {
-    const c = Object.assign({}, m);
-    if (typeof c.image === "string" && c.image.length > 64 * 1024) { delete c.image; c.tooBig = true; }
-    return c;
-  });
-  const newestKey = slim.reduce((mx, m) => (m.key > mx ? m.key : mx), slim[0].key);
+  if (!d || !current()) return;
+  const slim = previewMessages(msgs || []);
   try {
     const tx = d.transaction([CACHE_STORE], "readwrite");
-    tx.objectStore(CACHE_STORE).put({ tid, msgs: slim, newestKey, rev: rev || 0, savedAt: Date.now() });
+    const store = tx.objectStore(CACHE_STORE);
+    if (slim.length) store.put({ tid, msgs: slim, savedAt: Date.now() });
+    else store.delete(tid);
   } catch (e) {}
 }
 
 /* Written by whoever changes a thread, so everyone else can tell at a glance
    whether their copy is current. Deliberately tiny. */
-function bumpThreadMeta(tid, newestKey) {
+function bumpThreadMeta(tid, newestKey, deletedKey) {
   if (!db || !tid) return;
-  try { dbfns.set(dbfns.ref(db, `${metaPath(tid)}`), { k: newestKey || "", r: Date.now() }).catch(() => {}); }
+  const fields = { k: newestKey || "", r: Date.now() };
+  if (deletedKey) fields.deletedKey = deletedKey;
+  try { return dbfns.update(dbfns.ref(db, metaPath(tid)), fields).catch(() => {}); }
   catch (e) {}
 }
 
@@ -14927,7 +15948,10 @@ function mergeThreadPages() {
      already had on disk. */
   const by = new Map();
   for (const m of threadPage.older) if (m && m.key) by.set(m.key, m);
-  for (const m of threadPage.live)  if (m && m.key) by.set(m.key, m);
+  for (const [key, message] of threadPage.deleted || []) {
+    if (by.has(key)) by.set(key, message);
+  }
+  for (const m of threadPage.live) if (m && m.key) by.set(m.key, threadPage.deleted?.get(m.key) || m);
   return [...by.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
 }
 
@@ -14942,40 +15966,100 @@ function paintThreadTop() {
   }
   if (box.firstElementChild !== el) box.insertBefore(el, box.firstElementChild);
   const label = threadPage.loading ? "loading older messages…"
+              : threadPage.error ? "couldn't load older messages — scroll to retry"
               : threadPage.hasMore ? "" : "this is the start of your conversation";
   if (el.textContent !== label) el.textContent = label;
   if (el.classList.contains("end") !== !threadPage.hasMore) el.classList.toggle("end", !threadPage.hasMore);
 }
 
+// Each loaded older page gets an authoritative, fixed key range. Unlike a
+// moving limit query, it distinguishes actual removals from window eviction.
+function threadSnapshotMessages(snap) {
+  const rows = [];
+  snap.forEach(child => {
+    const m = child.val();
+    if (m && typeof m === "object") rows.push({ ...m, key: child.key });
+  });
+  return rows;
+}
+function refreshLoadedThread(tp) {
+  if (threadPage !== tp || !tp.initialized) return;
+  tp.older = tp.ranges.flatMap(range => range.rows);
+  lastThreadMsgs = mergeThreadPages();
+  renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  paintThreadTop();
+  const newest = lastThreadMsgs.at(-1)?.ts || 0;
+  if (canSee("thread")) markThreadRead(tp.uid, newest);
+  else recountUnread();
+  cacheThread(tp.tid, lastThreadMsgs);
+}
+function observeThreadRange(q, onRows, onError) {
+  const { onValue, onChildAdded, onChildChanged, onChildRemoved } = dbfns;
+  if (!onChildAdded || !onChildChanged || !onChildRemoved) return onValue(q, snap => onRows(threadSnapshotMessages(snap)), onError);
+  let ready = false, stopped = false;
+  const map = new Map();
+  const emit = () => { if (ready && !stopped) onRows([...map.values()]); };
+  const put = child => {
+    if (stopped) return;
+    const m = child.val();
+    if (m && typeof m === "object") map.set(child.key, { ...m, key: child.key });
+    emit();
+  };
+  const remove = child => { if (!stopped) { map.delete(child.key); emit(); } };
+  const offs = [onChildAdded(q,put,onError), onChildChanged(q,put,onError), onChildRemoved(q,remove,onError),
+    onValue(q,snap => {
+      if (stopped) return;
+      map.clear(); snap.forEach(put); ready = true; emit();
+    },onError,{onlyOnce:true})];
+  return () => { stopped = true; offs.forEach(off => off()); map.clear(); };
+}
+function watchOlderRange(tp, range) {
+  const { ref, query, orderByKey, startAt, endBefore, onValue } = dbfns;
+  const q = query(ref(db, msgsPath(tp.tid)), orderByKey(), startAt(range.first), endBefore(range.before));
+  const off = observeThreadRange(q, rows => {
+    if (threadPage !== tp) return;
+    range.rows = rows;
+    schedule("thread", () => refreshLoadedThread(tp));
+  }, err => {
+    if (threadPage !== tp) return;
+    console.debug("[chat] older message updates unavailable", err?.code);
+    if (err?.code === "PERMISSION_DENIED" || err?.code === "permission-denied") {
+      range.rows = [];
+      schedule("thread", () => refreshLoadedThread(tp));
+    }
+  });
+  tp.offs.push(off);
+}
 async function loadOlderThread() {
   const tp = threadPage;
-  if (!tp || tp.loading || !tp.hasMore) return;
-  const all = mergeThreadPages();
-  if (!all.length) { tp.hasMore = false; paintThreadTop(); return; }
-
-  const { ref, query, orderByKey, endBefore, limitToLast, get } = dbfns;
-  if (!orderByKey || !endBefore) { tp.hasMore = false; paintThreadTop(); return; }
+  if (!tp || !tp.initialized || tp.loading || !tp.hasMore || !tp.cursor) return;
+  const { ref, query, orderByKey, endBefore, limitToLast, startAt, get } = dbfns;
+  if (!orderByKey || !endBefore || !startAt) return;
 
   tp.loading = true;
+  tp.error = false;
   paintThreadTop();
   const box = $("ycThreadScroll");
-  const oldestKey = all.reduce((min, m) => (m.key < min ? m.key : min), all[0].key);
-  const beforeH = box ? box.scrollHeight : 0;
-  const beforeTop = box ? box.scrollTop : 0;
-
+  const before = tp.cursor;
   try {
-    const snap = await get(query(ref(db, `${msgsPath(tp.tid)}`), orderByKey(), endBefore(oldestKey), limitToLast(THREAD_PAGE)));
-    if (threadPage !== tp) return;                 // switched threads mid-fetch
-    const val = (snap && snap.val()) || {};
-    const page = Object.entries(val).map(([k, v]) => ({ key: k, ...v }));
-    tp.older = page.concat(tp.older);
-    if (page.length < THREAD_PAGE) tp.hasMore = false;
-    lastThreadMsgs = mergeThreadPages();
-    renderMessages(box, lastThreadMsgs, "No messages yet — say hi.");
-    cacheThread(tp.tid, lastThreadMsgs);
-    // keep the message you were looking at in the same place on screen
+    const snap = await get(query(ref(db, msgsPath(tp.tid)), orderByKey(), endBefore(before), limitToLast(THREAD_PAGE)));
+    if (threadPage !== tp) return;
+    const page = threadSnapshotMessages(snap);
+    const beforeH = box ? box.scrollHeight : 0;
+    const beforeTop = box ? box.scrollTop : 0;
+    if (page.length) {
+      const first = page[0].key;
+      if (first >= before) throw Error("Invalid pagination boundary");
+      const range = { first, before, rows: page };
+      tp.ranges.unshift(range);
+      tp.cursor = first;
+      watchOlderRange(tp, range);
+    }
+    tp.hasMore = page.length === THREAD_PAGE;
+    refreshLoadedThread(tp);
     if (box) box.scrollTop = beforeTop + (box.scrollHeight - beforeH);
   } catch (err) {
+    if (threadPage === tp) tp.error = true;
     console.error("[chat] couldn't load older messages", err);
   } finally {
     if (threadPage === tp) { tp.loading = false; paintThreadTop(); }
@@ -15001,6 +16085,8 @@ function openThread(uid, name) {
   const box = $("ycThreadScroll");
   if (box) {
     box.innerHTML = "";
+    box.__rows = new Map();
+    box.inert = false;
     box.dataset.rendered = "";     // so the new thread pins to the bottom
     box.scrollTop = 0;
     const load = document.createElement("div");
@@ -15017,89 +16103,124 @@ function openThread(uid, name) {
      200 messages, GIFs and all — on the heaviest thread that was tens of MB
      per open, and it's what ran the download bill into gigabytes. Older pages
      are fetched once, on demand, when you scroll up. */
-  threadPage = { tid, uid, older: [], live: [], loading: false, hasMore: true };
+  threadPage = { tid, uid, older: [], live: [], deleted: new Map(), ranges: [], offs: [],
+    initialized: false, loading: false, hasMore: true, cursor: null, error: false };
   openThreadSynced(tid, uid);
   showView("thread");
 }
 
 /* Works out how much actually needs downloading, then attaches the listener. */
 async function openThreadSynced(tid, uid) {
-  const { ref, query, limitToLast, startAfter, orderByKey, onChildAdded, onChildChanged, onChildRemoved, get } = dbfns;
+  const { ref, query, limitToLast, startAt, orderByKey, onValue } = dbfns;
   const tp = threadPage;
-
-  // 1. paint what we already have, before touching the network
-  const cached = await cacheRead(tid);
-  if (threadPage !== tp) return;
-  if (cached && cached.msgs && cached.msgs.length) {
-    tp.older = cached.msgs;
-    lastThreadMsgs = mergeThreadPages();
-    renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
-    paintThreadTop();
-  }
-
-  // 2. has anything changed since we cached it?
-  let fresh = false;
-  if (cached && cached.newestKey && startAfter && orderByKey) {
-    try {
-      const meta = await get(ref(db, `${metaPath(tid)}`));
-      const v = meta && meta.val();
-      const young = Date.now() - (cached.savedAt || 0) < CACHE_MAX_AGE;
-      fresh = !!(v && v.r && v.r === cached.rev && young);
-    } catch (e) { fresh = false; }
-  }
-  if (threadPage !== tp) return;
-  tp.fresh = fresh;
-
-  // 3. listen
-  const q = fresh
-    ? query(ref(db, `${msgsPath(tid)}`), orderByKey(), startAfter(cached.newestKey))
-    : query(ref(db, `${msgsPath(tid)}`), limitToLast(THREAD_PAGE));
-
-  const liveMap = new Map();
-
-  const apply = () => {
-    if (threadPage !== tp || !state.openThread || state.openThread.uid !== uid) return;
-    const nextLive = [...liveMap.values()];
-
-    if (threadPage.live.length && nextLive.length) {
-      const floor = nextLive.reduce((m, x) => (x.key < m ? x.key : m), nextLive[0].key);
-      const keep = new Set(nextLive.map((x) => x.key));
-      const slid = threadPage.live.filter((x) => !keep.has(x.key) && x.key < floor);
-      if (slid.length) threadPage.older = threadPage.older.concat(slid);
+  const source = ref(db, msgsPath(tid));
+  const box = $("ycThreadScroll");
+  const scope = cacheScope(tid);
+  let fixed = false;
+  let initialOff = null;
+  let stopInitial = false;
+  let failed = false;
+  const active = () => !failed && threadPage === tp && state.openThread?.uid === uid && cacheScope(tid) === scope;
+  const fail = err => {
+    if (!active()) return;
+    console.debug("[chat] thread load unavailable", err?.code);
+    failed = true;
+    tp.initialized = false;
+    tp.offs.splice(0).forEach(off => { try { off(); } catch (e) {} });
+    if (String(err?.code || "").toLowerCase().replace(/_/g, "-") === "permission-denied") void cacheDelete(tid);
+    lastThreadMsgs = null;
+    if (box) {
+      box.inert = false;
+      box.__rows = new Map();
+      box.innerHTML = "";
+      box.dataset.rendered = "";
+      const e = document.createElement("div");
+      e.className = "yc-empty";
+      e.textContent = "Couldn't load this conversation. Reopen it to retry.";
+      box.appendChild(e);
     }
-    threadPage.live = nextLive;
-    if (!threadPage.older.length && threadPage.live.length < THREAD_PAGE) threadPage.hasMore = false;
-    lastThreadMsgs = mergeThreadPages();
-    renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
-    paintThreadTop();
-    const newest = lastThreadMsgs.length ? (lastThreadMsgs[lastThreadMsgs.length - 1].ts || 0) : 0;
-    if (canSee("thread")) markThreadRead(uid, newest);
-    else recountUnread();
-    cacheThread(tid, lastThreadMsgs);
   };
-  const kick = () => schedule("thread", apply);
-  const put = (s) => { liveMap.set(s.key, { key: s.key, ...s.val() }); kick(); };
+  const commit = rows => {
+    if (!active()) return;
+    if (!tp.initialized) {
+      tp.initialized = true;
+      tp.cursor = rows[0]?.key || null;
+      tp.hasMore = rows.length === THREAD_PAGE;
+      if (box) { box.inert = false; box.dataset.rendered = ""; }
+    }
+    tp.live = rows;
+    schedule("thread", () => refreshLoadedThread(tp));
+  };
+  // Attach the real query before reading disk. Cache never gates the network.
+  state.unsubThread = () => {
+    tp.offs.splice(0).forEach(off => { try { off(); } catch (e) {} });
+    if (box) box.inert = false;
+  };
+  initialOff = onValue(query(source, orderByKey(), limitToLast(THREAD_PAGE)), snap => {
+    if (!active() || fixed) return;
+    const rows = threadSnapshotMessages(snap);
+    commit(rows);
+    if (!rows.length || !startAt) return;
+    if (!tp.cursor) { tp.cursor = rows[0].key; tp.hasMore = rows.length === THREAD_PAGE; }
+    // The tail's lower boundary stays fixed for this open conversation. New
+    // messages don't evict old rows or make deletions look like pagination.
+    fixed = true;
+    const off = observeThreadRange(query(source, orderByKey(), startAt(tp.cursor)), rows => {
+      if (!active()) return;
+      commit(rows);
+    }, fail);
+    if (failed) off(); else tp.offs.push(off);
+    if (initialOff) initialOff(); else stopInitial = true;
+  }, fail);
+  if (failed || stopInitial) initialOff();
+  else tp.offs.push(initialOff);
 
-  const offs = [
-    onChildAdded(q, put),
-    onChildChanged(q, put),
-    onChildRemoved(q, (s) => { liveMap.delete(s.key); kick(); })
-  ];
-  setTimeout(kick, 1200); // empty thread never fires a child event
-  state.unsubThread = () => offs.forEach((f) => { try { f(); } catch (e) {} });
+  if (!scope) return;
+  const cached = await cacheRead(scope);
+  if (!active() || tp.initialized || !cached?.msgs?.length ||
+      Date.now() - (cached.savedAt || 0) > CACHE_MAX_AGE) return;
+  if (isGroupId(uid) && !state.groups[uid]?.members?.[state.uid]) return;
+  // Cached rows are a read-only preview, not a source of receipts or actions.
+  if (box && canSee("thread")) {
+    box.inert = true;
+    renderMessages(box, cached.msgs, "No messages yet — say hi.");
+  }
 }
 
-/* Saves the thread against whatever revision the server is currently on. */
-const cacheTimers = {};
+const cacheTimers = new Map();
+const cacheSnapshots = new Map();
+function cancelThreadCache(scope) {
+  clearTimeout(cacheTimers.get(scope)?.timer);
+  cacheTimers.delete(scope);
+  cacheSnapshots.delete(scope);
+}
+function clearThreadCacheTimers() {
+  for (const scope of cacheTimers.keys()) cancelThreadCache(scope);
+  cacheSnapshots.clear();
+}
 function cacheThread(tid, msgs) {
-  clearTimeout(cacheTimers[tid]);
-  cacheTimers[tid] = setTimeout(async () => {
-    let rev = 0;
-    try {
-      const mv = await dbfns.get(dbfns.ref(db, `${metaPath(tid)}`));
-      rev = (mv && mv.val() && mv.val().r) || 0;
-    } catch (e) {}
-    cacheWrite(tid, msgs, rev);
+  const scope = cacheScope(tid);
+  if (!scope) return;
+  const rows = previewMessages(msgs || []);
+  const previous = cacheSnapshots.get(scope);
+  // Compare individual records without concatenating media into a giant key.
+  if (previous && previous.length === rows.length && rows.every((m, i) => {
+    const p = previous[i];
+    return m === p || (Object.keys(m).length === Object.keys(p).length &&
+      Object.keys(m).every(k => m[k] === p[k] ||
+        (m[k] && p[k] && typeof m[k] === "object" && typeof p[k] === "object" &&
+         JSON.stringify(m[k]) === JSON.stringify(p[k]))));
+  })) return;
+  cacheSnapshots.set(scope, rows);
+  // Avoid retaining preview media for every conversation in RAM.
+  while (cacheSnapshots.size > 3) cacheSnapshots.delete(cacheSnapshots.keys().next().value);
+  clearTimeout(cacheTimers.get(scope)?.timer);
+  const job = { timer: null };
+  cacheTimers.set(scope, job);
+  job.timer = setTimeout(async () => {
+    const current = () => cacheTimers.get(scope) === job && cacheScope(tid) === scope;
+    try { if (current()) await cacheWrite(scope, rows, current); }
+    finally { if (cacheTimers.get(scope) === job) cacheTimers.delete(scope); }
   }, 1500);
 }
 
@@ -15149,6 +16270,25 @@ function mk(tag, cls, text) {
   return n;
 }
 
+const songCardPolls = new Map();
+let songCardPollTimer = null;
+function stopSongCardPoll(btn) {
+  songCardPolls.delete(btn);
+  if (!songCardPolls.size && songCardPollTimer !== null) {
+    clearInterval(songCardPollTimer); songCardPollTimer = null;
+  }
+}
+function startSongCardPoll(btn, paint) {
+  if (songCardPolls.has(btn)) return;
+  songCardPolls.set(btn, { paint, since: Date.now() });
+  if (songCardPollTimer !== null) return;
+  songCardPollTimer = setInterval(() => {
+    for (const [button, job] of songCardPolls) {
+      if (!button.isConnected || Date.now() - job.since > 5 * 60 * 1000) stopSongCardPoll(button);
+      else if (!document.hidden) job.paint();
+    }
+  }, 1500);
+}
 function renderCard(bub, card) {
   const P = window.YoutifyPlayer || {};
   const wrap = mk("div", "yc-card yc-card-" + card.kind);
@@ -15172,16 +16312,8 @@ function renderCard(bub, card) {
                 mk("div", "yc-card-sub", card.artist || "Unknown artist"), btn, note);
     wrap.append(art, body);
 
-    let timer = null;
-    const stopPoll = () => { if (timer) { clearInterval(timer); timer = null; } };
-    const poll = () => {
-      if (timer) return;
-      const started = Date.now();
-      timer = setInterval(() => {
-        if (!btn.isConnected || Date.now() - started > 5 * 60 * 1000) { stopPoll(); return; }
-        paint();
-      }, 1500);
-    };
+    const stopPoll = () => stopSongCardPoll(btn);
+    const poll = () => startSongCardPoll(btn, paint);
     const paint = () => {
       const st = P.trackStatus ? P.trackStatus(card) : "missing";
       note.textContent = "";
@@ -15237,7 +16369,11 @@ function renderCard(bub, card) {
 }
 
 /* ---------- share menu (the music-note button in the composer) ---------- */
-function closeShare() { const p = $("ycSharePop"); if (p) p.classList.remove("open"); }
+function closeShare() {
+  const p = $("ycSharePop");
+  if (p) setDevMotionMenuOpen(p, false);
+  $("ycShareBtn")?.setAttribute("aria-expanded", "false");
+}
 
 function shareCard(kind, data) {
   if (!data) return;
@@ -15250,13 +16386,49 @@ function paintSharePop(pop) {
   const P = window.YoutifyPlayer || {};
   pop.textContent = "";
 
+  const icon = (path) => {
+    const host = mk("span", "yc-share-icon");
+    host.setAttribute("aria-hidden", "true");
+    host.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>';
+    return host;
+  };
+  const arrow = () => icon('<path d="M7 17 17 7M7 7h10v10"/>');
+
+  const head = mk("div", "yc-share-head");
+  head.append(mk("div", "yc-share-title", "Share"), mk("span", "yc-share-caption", "Song or theme"));
+  pop.appendChild(head);
+
   const track = P.shareableTrack ? P.shareableTrack() : null;
-  const songBtn = mk("button", "yc-share-item");
+  pop.appendChild(mk("div", "yc-share-label", "Now playing"));
+  const songBtn = mk("button", "yc-share-item yc-share-track");
   songBtn.type = "button";
   const meta = mk("span", "meta");
-  meta.append(mk("div", "t", track ? "Share what's playing" : "Nothing playing"),
-              mk("div", "s", track ? track.title + (track.artist ? " — " + track.artist : "") : "Play a song first"));
-  songBtn.append(mk("span", "ico", "🎵"), meta);
+  meta.append(mk("span", "t", track ? track.title : "Nothing playing"),
+              mk("span", "s", track ? (track.artist || "Unknown artist") : "Play a song to share it"));
+  const art = mk("span", "yc-share-art");
+  const fallback = icon('<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>');
+  art.appendChild(fallback);
+  const youtubeArt = track && /^[\w-]{11}$/.test(track.id || "")
+    ? "https://i.ytimg.com/vi/" + track.id + "/hqdefault.jpg" : "";
+  const albumArt = typeof track?.albumArt === "string" ? track.albumArt.trim() : "";
+  const artwork = albumArt || youtubeArt;
+  if (artwork) {
+    const img = mk("img");
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.onload = () => { fallback.style.visibility = "hidden"; };
+    let triedYoutube = artwork === youtubeArt;
+    img.onerror = () => {
+      fallback.style.visibility = "";
+      if (!triedYoutube && youtubeArt) {
+        triedYoutube = true;
+        img.src = youtubeArt;
+      } else img.remove();
+    };
+    img.src = artwork;
+    art.appendChild(img);
+  }
+  songBtn.append(art, meta, arrow());
   songBtn.disabled = !track;
   songBtn.onclick = (e) => {
     e.stopPropagation();
@@ -15268,24 +16440,37 @@ function paintSharePop(pop) {
   };
   pop.appendChild(songBtn);
 
-  pop.appendChild(mk("div", "yc-share-label", "Share a theme"));
   const themes = (P.listCustomThemes ? P.listCustomThemes() : [])
     .map((t) => (P.sanitizeTheme ? P.sanitizeTheme(t) : null))
     .filter(Boolean);
+  const label = mk("div", "yc-share-label yc-share-themes-label");
+  label.append(mk("span", "", "Your themes"), mk("span", "yc-share-count", String(themes.length)));
+  pop.appendChild(label);
+  const list = mk("div", "yc-share-list");
   if (!themes.length) {
-    pop.appendChild(mk("div", "yc-share-empty", "No custom themes yet — make one in Settings"));
+    const empty = mk("div", "yc-share-empty");
+    empty.append(mk("span", "t", "No custom themes yet"),
+                 mk("span", "s", "Create a theme in Settings to share it here."));
+    list.appendChild(empty);
   }
   themes.forEach((t) => {
-    const row = mk("button", "yc-share-item");
+    const row = mk("button", "yc-share-item yc-share-theme");
     row.type = "button";
-    const dot = mk("span", "yc-share-dot");
-    dot.style.background = "linear-gradient(135deg," + t.theme[0] + " 50%," + t.theme[6] + " 50%)";
+    const preview = mk("span", "yc-share-preview");
+    preview.style.backgroundColor = t.theme[0];
+    preview.setAttribute("aria-hidden", "true");
+    [["rail", 2], ["line", 4], ["control", 6], ["accent", 7]].forEach(([cls, i]) => {
+      const part = mk("i", cls);
+      part.style.backgroundColor = t.theme[i];
+      preview.appendChild(part);
+    });
     const m2 = mk("span", "meta");
-    m2.append(mk("div", "t", t.name));
-    row.append(dot, m2);
+    m2.append(mk("span", "t", t.name));
+    row.append(preview, m2, arrow());
     row.onclick = (e) => { e.stopPropagation(); closeShare(); shareCard("theme", t); };
-    pop.appendChild(row);
+    list.appendChild(row);
   });
+  pop.appendChild(list);
 }
 
 /* Adds the share button + menu if the page doesn't have them yet, so an older
@@ -15297,7 +16482,10 @@ function ensureShareUi() {
       const b = document.createElement("button");
       b.className = "yc-attach";
       b.id = "ycShareBtn";
+      b.type = "button";
       b.title = "Share a song or theme";
+      b.setAttribute("aria-controls", "ycSharePop");
+      b.setAttribute("aria-expanded", "false");
       b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>';
       b.onclick = (e) => toggleShare(e);
       if (anchor.id === "ycPictureBtn") anchor.after(b);
@@ -15307,7 +16495,10 @@ function ensureShareUi() {
   if (!$("ycSharePop")) {
     const pop = mk("div", "yc-share-pop");
     pop.id = "ycSharePop";
-    const emoji = $("ycEmojiPop"), comp = $("ycComposer");
+    pop.setAttribute("role", "group");
+    pop.setAttribute("aria-label", "Share songs and themes");
+    pop.inert = true;
+    const emoji = $("ycEmojiPop"), comp = $("ycComposeDock") || $("ycComposer");
     if (emoji && emoji.parentNode) emoji.after(pop);
     else if (comp && comp.parentNode) comp.before(pop);
   }
@@ -15318,8 +16509,17 @@ function toggleShare() {
   if (!pop) return;
   if (pop.classList.contains("open")) { closeShare(); return; }
   closeEmoji();
+  closeMentionPop();
   paintSharePop(pop);
-  pop.classList.add("open");
+  setDevMotionMenuOpen(pop, true);
+  const button = $("ycShareBtn");
+  button?.setAttribute("aria-expanded", "true");
+  if (button && devMotionEnabled()) {
+    const trigger = button.getBoundingClientRect();
+    const menu = pop.getBoundingClientRect();
+    const x = Math.max(0, Math.min(menu.width, trigger.left + trigger.width / 2 - menu.left));
+    pop.style.setProperty('--ym-menu-origin', x + 'px');
+  }
 }
 
 (function injectCardStyles() {
@@ -15361,27 +16561,93 @@ function toggleShare() {
 .yc-card-note { margin-top: 5px; font-size: 11.5px; color: var(--text-muted); }
 .yc-share-pop {
   display: none; position: absolute; z-index: 40; left: 12px; right: 12px; bottom: 76px;
-  background: var(--bg-secondary); border: 1px solid var(--border-hover, var(--border));
-  border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,0.55); padding: 6px;
-  max-height: 300px; overflow-y: auto;
+  max-height: min(340px, calc(100% - 86px)); box-sizing: border-box;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scroll-padding-block: 8px;
 }
 .yc-share-pop.open { display: block; }
-.yc-share-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; border: none;
-  color: var(--text-primary); font: inherit; font-size: 13.5px; text-align: left;
-  padding: 8px 10px; border-radius: 10px; cursor: pointer;
+#ycPanel #ycSharePop {
+  /* Theme Builder may provide translucent colors even for the "solid" token.
+     Composite them on an opaque backing so chat text never shows through. */
+  --yc-share-base: var(--bg-primary, #15171d);
+  --yc-share-surface: var(--layout-solid, var(--bg-secondary, #252832));
+  padding: 7px;
+  background: linear-gradient(var(--yc-share-surface), var(--yc-share-surface)),
+    linear-gradient(var(--yc-share-base), var(--yc-share-base)), #15171d !important;
+  color: var(--layout-ink, var(--text-primary));
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 15px;
+  box-shadow: 0 8px 24px #0004;
+  backdrop-filter: none;
+  isolation: isolate;
 }
-.yc-share-item:hover:not(:disabled) { background: rgba(255,255,255,0.07); }
-.yc-share-item:disabled { opacity: .5; cursor: default; }
-.yc-share-item .ico, .yc-share-dot {
-  width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; display: grid; place-items: center;
-  background: rgba(255,255,255,0.07); font-size: 15px; border: 1px solid rgba(255,255,255,0.12); box-sizing: border-box;
+body.performance-mode #ycPanel #ycSharePop {
+  box-shadow: none;
+  backdrop-filter: none;
 }
-.yc-share-item .meta { min-width: 0; flex: 1; }
-.yc-share-item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yc-share-item .s { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yc-share-label { padding: 8px 10px 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
-.yc-share-empty { padding: 6px 10px 8px; font-size: 12.5px; color: var(--text-muted); }
+.yc-share-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; padding: 4px 6px 6px; }
+.yc-share-title { font-size: 14px; font-weight: 650; line-height: 1.35; }
+.yc-share-caption { font-size: 11px; color: var(--layout-muted, var(--text-secondary)); }
+.yc-share-label {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 6px; font-size: 11px; font-weight: 600;
+  color: var(--layout-muted, var(--text-secondary));
+}
+.yc-share-themes-label {
+  margin-top: 6px; padding-top: 7px;
+  border-top: 1px solid var(--layout-stroke, var(--border));
+}
+.yc-share-count { font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 500; }
+.yc-share-list { display: grid; gap: 1px; }
+#ycPanel #ycSharePop .yc-share-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0;
+  box-sizing: border-box; text-align: start; background: transparent; border: 1px solid transparent;
+  color: inherit; font: inherit; padding: 5px 6px;
+  border-radius: 9px; cursor: pointer;
+}
+#ycPanel #ycSharePop .yc-share-track {
+  background: var(--layout-inset-surface, var(--bg-tertiary)) !important;
+  border-color: var(--layout-stroke, var(--border));
+  padding-block: 6px;
+}
+#ycPanel #ycSharePop .yc-share-item:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--layout-hover, var(--bg-hover)) !important;
+  border-color: var(--layout-edge, var(--border));
+}
+#ycPanel #ycSharePop .yc-share-item:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent)); outline-offset: -2px;
+}
+.yc-share-item:disabled { opacity: .55; cursor: default; }
+.yc-share-item .meta { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.yc-share-item .t, .yc-share-item .s { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.yc-share-item .t { font-size: 13px; font-weight: 600; }
+.yc-share-item .s { font-size: 11.5px; color: var(--layout-muted, var(--text-secondary)); }
+.yc-share-icon { display: grid; place-items: center; flex: none; color: var(--layout-muted, var(--text-secondary)); }
+.yc-share-icon svg { width: 15px; height: 15px; }
+.yc-share-item:disabled > .yc-share-icon { visibility: hidden; }
+.yc-share-art, .yc-share-preview {
+  position: relative; flex: none; width: 40px; height: 40px; overflow: hidden;
+  border-radius: 8px; border: 1px solid var(--layout-edge, var(--border)); box-sizing: border-box;
+}
+.yc-share-art { display: grid; place-items: center; background: var(--layout-inset-surface, var(--bg-tertiary)); }
+.yc-share-art .yc-share-icon svg { width: 19px; height: 19px; }
+.yc-share-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.yc-share-preview { width: 34px; height: 34px; border-radius: 7px; }
+.yc-share-theme > .yc-share-icon { opacity: .6; }
+.yc-share-theme:is(:hover, :focus-visible) > .yc-share-icon { opacity: 1; }
+.yc-share-preview i { position: absolute; display: block; border-radius: 3px; }
+.yc-share-preview .rail { inset: 4px auto 4px 4px; width: 7px; }
+.yc-share-preview .line { top: 6px; left: 14px; right: 4px; height: 4px; }
+.yc-share-preview .control { left: 14px; right: 4px; bottom: 5px; height: 8px; }
+.yc-share-preview .accent { top: 13px; left: 14px; width: 9px; height: 3px; }
+.yc-share-empty { display: grid; gap: 3px; padding: 7px 8px 9px; font-size: 12px; }
+.yc-share-empty .t { font-weight: 600; }
+.yc-share-empty .s { color: var(--layout-muted, var(--text-secondary)); line-height: 1.4; }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) #ycPanel #ycSharePop .yc-share-item {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+}
 `;
   document.head.appendChild(s);
 })();
@@ -15922,6 +17188,19 @@ function closeLightbox(e) {
 }
 
 /* ---------- rendering ---------- */
+function keepChatPinnedAfterMedia(box, img) {
+  if (!box || !img.isConnected || !box.contains(img)) return;
+  // Recheck at callback time, not when the row was originally created.
+  if (box.scrollHeight - box.scrollTop - box.clientHeight <= 120) {
+    const top = box.scrollTop;
+    requestAnimationFrame(() => {
+      if (img.isConnected && box.contains(img) && Math.abs(box.scrollTop - top) < 2 &&
+          box.scrollHeight - box.scrollTop - box.clientHeight <= 120) {
+        box.scrollTop = box.scrollHeight;
+      }
+    });
+  }
+}
 function scrollToBottom(box, smooth) {
   if (!box) return;
   requestAnimationFrame(() => {
@@ -15931,13 +17210,28 @@ function scrollToBottom(box, smooth) {
   });
 }
 
+function messageAction(label, glyph, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + glyph + '</svg>';
+  button.onclick = event => {
+    event.stopPropagation();
+    action(button);
+  };
+  return button;
+}
+
 function buildMessageRow(m, ctx) {
-  const mine = ctx.mine, isSystem = ctx.isSystem, grouped = ctx.grouped;
+  const mine = ctx.mine, isSystem = ctx.isSystem, grouped = ctx.grouped, continues = ctx.continues;
   const pinged = ctx.pinged, stick = ctx.stick, box = ctx.box;
-    const wrap = document.createElement("div");
+    const isNews = isSystem && box?.id === "ycNewsScroll";
+    const wrap = document.createElement(isNews ? "article" : "div");
     wrap.className = "yc-msg" +
-      (isSystem ? " system" + (m.kind === "announce" ? " announce" : "") : (mine ? " mine" : "")) +
+      (isNews ? " yc-news-entry" : isSystem ? " system" + (m.kind === "announce" ? " announce" : "") : (mine ? " mine" : "")) +
       (grouped ? " grouped" : "") +
+      (continues ? " continues" : "") +
       (pinged ? " pinged" : "") +
       (ctx.quiet ? " noanim" : "");
     if (m.key) wrap.dataset.key = m.key;
@@ -15945,48 +17239,41 @@ function buildMessageRow(m, ctx) {
     const src = isSystem ? null : imageSrcOf(m);
     const card = (isSystem || src) ? null : cardOf(m);
 
-    if (!isSystem) {
-      // avatar column (only drawn on the first message of a group)
-      if (grouped) {
+    if (isNews) {
+      const badge = document.createElement("span");
+      badge.className = "yc-av sm yc-news-avatar";
+      badge.setAttribute("aria-hidden", "true");
+      badge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 16-5v12L3 14v-3Zm4 4 2 5h3l-2-4"/></svg>';
+      wrap.appendChild(badge);
+    } else if (!isSystem) {
+      // Keep the avatar beside the final bubble in a group.
+      if (continues) {
         const slot = document.createElement("span");
         slot.className = "yc-msg-slot";
         wrap.appendChild(slot);
       } else {
-        wrap.appendChild(avatarEl(m.uid, mine ? state.name : (m.name || nameFor(m.uid)), "sm"));
+        const avatar = avatarEl(m.uid, mine ? state.name : (m.name || nameFor(m.uid)), "sm");
+        avatar.classList.add("yc-group-avatar");
+        wrap.appendChild(avatar);
       }
     }
 
     const col = document.createElement("div");
     col.className = "yc-msg-col";
 
-    if (isSystem && box && box.id === "ycNewsScroll") {
-      const nm = document.createElement("div");
-      nm.className = "yc-news-meta";
-      const who = document.createElement("b");
-      who.textContent = m.name || "Youtify";
-      const when = document.createElement("span");
-      when.className = "when";
-      when.textContent = shortTime(m.ts);
-      nm.append(who, when);
-      col.appendChild(nm);
-    }
-
-    if (!isSystem && !grouped) {
+    if (isNews || (!isSystem && !grouped)) {
       const meta = document.createElement("div");
       meta.className = "yc-msg-meta";
       const who = document.createElement("span");
       who.className = "yc-msg-who";
-      who.textContent = mine ? "you" : (m.name || nameFor(m.uid, "someone"));
-      const when = document.createElement("span");
+      who.textContent = isNews ? (m.name || "Youtify") : (mine ? "you" : (m.name || nameFor(m.uid, "someone")));
+      const when = document.createElement(isNews ? "time" : "span");
       when.textContent = shortTime(m.ts);
-      meta.append(who, when);
-      if (m.edited) {
-        const ed = document.createElement("span");
-        ed.className = "yc-edited";
-        ed.textContent = "(edited)";
-        ed.title = "edited " + shortTime(m.edited);
-        meta.append(ed);
+      if (isNews) {
+        const date = new Date(m.ts);
+        if (Number.isFinite(date.getTime())) when.dateTime = date.toISOString();
       }
+      meta.append(who, when);
       col.appendChild(meta);
     }
 
@@ -16005,7 +17292,7 @@ function buildMessageRow(m, ctx) {
       const who = document.createElement("span"); who.className = "who";
       who.textContent = m.replyTo.uid === state.uid ? "you" : (m.replyTo.name || "someone");
       const txt = document.createElement("span"); txt.className = "txt";
-      richPreview(txt, m.replyTo.text || "");
+      richPreview(txt, ctx.replyDeleted ? DELETED_MESSAGE_TEXT : (m.replyTo.text || ""));
       body.append(who, txt);
       q.append(bar, body);
       // sits ABOVE the bubble, so the bubble only ever sizes to its own content
@@ -16015,12 +17302,12 @@ function buildMessageRow(m, ctx) {
     if (src) {
       const isGif = !!m.gif || /^data:image\/gif/i.test(src);
       const img = document.createElement("img");
-      img.src = src;
       img.alt = isGif ? "GIF" : "picture";
-      // lazy-loading can leave an offscreen GIF paused, so don't defer those
-      if (!isGif) img.loading = "lazy";
+      img.loading = "lazy";
+      img.decoding = "async";
       img.title = "Click to view";
-      img.onload = () => { if (stick) scrollToBottom(box); };   // image finally has height
+      img.onload = () => { if (stick) keepChatPinnedAfterMedia(box, img); };
+      img.src = src;
       img.onclick = () => openLightbox(src);
       if (isGif) {
         bub.classList.add("gif");
@@ -16053,12 +17340,13 @@ function buildMessageRow(m, ctx) {
         wrap.className = "yc-embed" + (link.gif ? " gif" : "");
 
         const img = document.createElement("img");
-        img.src = link.src;
         img.alt = link.gif ? "GIF" : "linked image";
         img.referrerPolicy = "no-referrer";
-        if (!link.gif) img.loading = "lazy";
+        img.loading = "lazy";
+        img.decoding = "async";
         img.title = "Click to view";
-        img.onload = () => { if (stick) scrollToBottom(box); };
+        img.onload = () => { if (stick) keepChatPinnedAfterMedia(box, img); };
+        img.src = link.src;
         img.onclick = (e) => { e.stopPropagation(); openLightbox(link.src); };
         img.onerror = () => {
           wrap.remove();
@@ -16078,23 +17366,75 @@ function buildMessageRow(m, ctx) {
     }
 
     if (bub.__quote) { col.appendChild(bub.__quote); bub.__quote = null; }
-    col.appendChild(bub);
+    if (!isSystem && m.key) {
+      const line = document.createElement("div");
+      line.className = "yc-msg-line";
+      const acts = document.createElement("div");
+      acts.className = "yc-msg-actions";
+      acts.setAttribute("role", "group");
+      acts.setAttribute("aria-label", "Message actions");
 
-    if (!isSystem && m.reactions) {
+      const react = messageAction("React", '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01m5.99 0h.01"/>',
+        button => openReactPicker(m, button));
+      const reply = messageAction("Reply", '<path d="m9 10-5 5 5 5m-5-5h11a4 4 0 0 0 0-8h-2"/>',
+        () => startReply(m));
+      acts.append(react, reply);
+
+      if (mine && !src && !card) {
+        acts.append(messageAction("Edit", '<path d="m14 6 4 4M4 20l4.25-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z"/>',
+          () => startEdit(m)));
+      }
+      if (canDeleteOwnMessage(m, box.id)) {
+        const peer = box.id === "ycThreadScroll" ? state.openThread?.uid : null;
+        const remove = messageAction("Delete message", '<path d="M4 7h16m-10 4v6m4-6v6M9 7V4h6v3m3 0-1 13H7L6 7"/>',
+          button => { void deleteOwnMessage(m, box.id, peer, button); });
+        remove.className = "yc-msg-delete";
+        acts.append(remove);
+      }
+      line.append(bub, acts);
+      col.appendChild(line);
+    } else {
+      col.appendChild(bub);
+    }
+    if (!isSystem && m.edited) {
+      const ed = document.createElement("span");
+      ed.className = "yc-edited";
+      ed.textContent = "(edited)";
+      ed.title = "edited " + shortTime(m.edited);
+      ed.style.cssText = "font-size:10.5px;line-height:1.2;margin:0 6px;color:var(--layout-muted,var(--text-secondary));opacity:.8";
+      col.appendChild(ed);
+    }
+
+    if (isNews || (!isSystem && m.reactions)) {
       const rr = document.createElement("div");
       rr.className = "yc-reacts";
-      Object.keys(m.reactions).forEach((emoji) => {
+      if (isNews && m.key) {
+        const add = messageAction("React to announcement",
+          '<circle cx="11" cy="11" r="8"/><path d="M8 13.5a3.6 3.6 0 0 0 6 0M8.5 9h.01m4.99 0h.01M19 16v6m-3-3h6"/>',
+          button => openReactPicker(m, button, true));
+        add.className = "yc-react yc-news-react-add";
+        rr.appendChild(add);
+      }
+      Object.keys(m.reactions || {}).forEach((emoji) => {
         const users = reactorsOf(m, emoji);
         if (!users.length) return;
         const chip = document.createElement("button");
-        chip.className = "yc-react" + (users.includes(state.uid) ? " mine" : "");
-        appendWithEmoji(chip, emoji);
+        const reacted = users.includes(state.uid);
+        chip.className = "yc-react" + (reacted ? " mine" : "");
+        chip.type = "button";
+        chip.setAttribute("aria-pressed", String(reacted));
+        chip.setAttribute("aria-label", (reacted ? "Remove" : "Add") + " reaction " + emoji + ", " + users.length);
+        const glyph = document.createElement("span");
+        glyph.className = "yc-reaction-emoji";
+        glyph.setAttribute("aria-hidden", "true");
+        appendWithEmoji(glyph, emoji);
+        chip.appendChild(glyph);
         const n = document.createElement("span");
         n.className = "n";
         n.textContent = String(users.length);
         chip.appendChild(n);
         chip.title = users.map((u) => (u === state.uid ? "you" : nameFor(u))).join(", ");
-        chip.onclick = (e) => { e.stopPropagation(); toggleReaction(m, emoji); };
+        chip.onclick = (e) => { e.stopPropagation(); toggleReaction(m, emoji, isNews); };
         rr.appendChild(chip);
       });
       if (rr.children.length) col.appendChild(rr);
@@ -16111,33 +17451,6 @@ function buildMessageRow(m, ctx) {
     }
 
     wrap.appendChild(col);
-
-    if (!isSystem && m.key) {
-      const acts = document.createElement("div");
-      acts.className = "yc-msg-actions";
-
-      const react = document.createElement("button");
-      react.title = "React";
-      react.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path><line x1="9" y1="9.5" x2="9.01" y2="9.5"></line><line x1="15" y1="9.5" x2="15.01" y2="9.5"></line></svg>';
-      react.onclick = (e) => { e.stopPropagation(); openReactPicker(m, react); };
-      acts.appendChild(react);
-
-      const reply = document.createElement("button");
-      reply.title = "Reply";
-      reply.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>';
-      reply.onclick = (e) => { e.stopPropagation(); startReply(m); };
-      acts.appendChild(reply);
-
-      if (mine && !src && !card) {
-        const edit = document.createElement("button");
-        edit.title = "Edit";
-        edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>';
-        edit.onclick = (e) => { e.stopPropagation(); startEdit(m); };
-        acts.appendChild(edit);
-      }
-      wrap.appendChild(acts);
-    }
-
     return wrap;
 }
 
@@ -16153,19 +17466,13 @@ function isEmojiOnly(text) {
   try { return EMOJI_ONLY_RE.test(t); } catch (e) { return false; }
 }
 
-function profStamp(uid) {
-  const p = state.profiles && state.profiles[uid];
-  return p ? ((p.name || "") + ":" + (p.pfp ? p.pfp.length : 0)) : "";
-}
-
-function msgSignature(m, grouped, pinged, receiptLabel) {
+function msgSignature(m, grouped, pinged, receiptLabel, continues) {
   return [
     m.key || "", m.ts || 0, m.edited || 0, m.text || "", m.caption || "",
     m.image ? 1 : 0, m.gif ? 1 : 0, m.system ? 1 : 0, m.kind || "", m.name || "",
     m.replyTo ? (m.replyTo.key + "|" + (m.replyTo.text || "")) : "",
     m.reactions ? JSON.stringify(m.reactions) : "",
-    grouped ? 1 : 0, pinged ? 1 : 0, receiptLabel || "",
-    profStamp(m.uid)
+    grouped ? 1 : 0, continues ? 1 : 0, pinged ? 1 : 0, receiptLabel || ""
   ].join("\u0001");
 }
 
@@ -16200,7 +17507,11 @@ function renderMessages(box, msgs, emptyText, force) {
   // only the newest of your own messages carries the receipt
   const isThreadBox = box.id === "ycThreadScroll";
   let lastOwnIdx = -1;
-  if (isThreadBox) msgs.forEach((m, i) => { if (!m.system && m.uid === state.uid) lastOwnIdx = i; });
+  if (isThreadBox) {
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (!msgs[i].system && msgs[i].uid === state.uid) { lastOwnIdx = i; break; }
+    }
+  }
 
   const want = [];
   // Pagination is part of this list. Leaving it out makes every existing row
@@ -16211,12 +17522,20 @@ function renderMessages(box, msgs, emptyText, force) {
     if (top) want.push(top);
   }
   const keep = new Set();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
   let prev = null;
+  let prevDay;
+  const deletedKeys = new Set(msgs.filter(message => message.kind === "deleted").map(message => message.key));
 
   msgs.forEach((m, idx) => {
-    const day = dayLabel(m.ts);
+    const day = dayLabel(m.ts, today, yesterday, tomorrow);
 
-    if (!prev || dayLabel(prev.ts) !== day) {
+    if (!prev || prevDay !== day) {
       const dkey = "day\u0001" + idx + "\u0001" + day;
       let d = cache.get(dkey);
       if (!d) {
@@ -16234,80 +17553,121 @@ function renderMessages(box, msgs, emptyText, force) {
     const grouped = !isSystem && prev && !prev.system &&
                     prev.uid === m.uid &&
                     Math.abs((m.ts || 0) - (prev.ts || 0)) < 4 * 60 * 1000 &&
-                    dayLabel(prev.ts) === day;
+                    prevDay === day;
+    const next = msgs[idx + 1];
+    const continues = !isSystem && !!next && !next.system && next.uid === m.uid &&
+                      Math.abs((next.ts || 0) - (m.ts || 0)) < 4 * 60 * 1000 &&
+                      dayLabel(next.ts, today, yesterday, tomorrow) === day;
     const pinged = !isSystem && !mine && mentionsMe(m);
     const showReceipt = isThreadBox && idx === lastOwnIdx && !isSystem;
     const receiptLabel = showReceipt ? receiptFor(m) : null;
 
     const key = "msg\u0001" + (m.key || ("idx" + idx));
-    const sig = msgSignature(m, grouped, pinged, receiptLabel);
+    const deleteAvailable = state.ownMessageDeletion === true && !state.kicked;
+    const replyDeleted = deletedKeys.has(m.replyTo?.key);
+    const sig = msgSignature(m, grouped, pinged, receiptLabel, continues) + Number(deleteAvailable) + Number(replyDeleted);
+    const avatar = !isSystem && !continues ? pfpFor(m.uid) : null;
+    const name = !isSystem && (!grouped || !continues) ? (mine ? state.name : m.name || nameFor(m.uid)) : null;
 
     let entry = cache.get(key);
-    if (!entry || entry.sig !== sig) {
-      const el = buildMessageRow(m, { mine, isSystem, grouped, pinged, showReceipt, receiptLabel, stick, box, quiet: first || !!entry });
-      entry = { el, sig };
+    const media = m.image || m.src || null;
+    if (!entry || entry.sig !== sig || entry.avatar !== avatar || entry.name !== name || entry.media !== media) {
+      const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, replyDeleted, quiet: first || !!entry });
+      entry = { el, sig, avatar, name, media };
       cache.set(key, entry);
     }
     want.push(entry.el); keep.add(key);
     prev = m;
+    prevDay = day;
   });
 
   cache.forEach((_, k) => { if (!keep.has(k)) cache.delete(k); });
 
-  // Remove obsolete nodes first so replacing one row doesn't shift every row
-  // after it. Keep unchanged rows (including images and the pagination marker).
-  let changed = false;
-  const wantedNodes = new Set(want);
-  for (const child of Array.from(box.children)) {
-    if (!wantedNodes.has(child)) { box.removeChild(child); changed = true; }
-  }
-  for (let i = 0; i < want.length; i++) {
-    const cur = box.children[i];
-    if (cur !== want[i]) { box.insertBefore(want[i], cur || null); changed = true; }
-  }
-
+  const changed = syncChatRows(box, want);
   if (box.dataset.rendered !== "1") box.dataset.rendered = "1";
   if ((changed || force) && stick) scrollToBottom(box);
   else if (changed) box.scrollTop = keepScroll;
 }
 
+// Drop obsolete nodes first so replacing one row leaves its neighbors in place.
+function syncChatRows(box, want) {
+  let changed = false;
+  const wantedNodes = new Set(want);
+  for (const child of Array.from(box.children)) {
+    if (!wantedNodes.has(child)) { box.removeChild(child); changed = true; }
+  }
+  // Walk sibling pointers rather than repeatedly indexing a live DOM collection.
+  let cur = box.firstElementChild;
+  for (const node of want) {
+    if (cur === node) cur = cur.nextElementSibling;
+    else { box.insertBefore(node, cur); changed = true; }
+  }
+
+  return changed;
+}
+
 function renderVisibleChat() {
   if (!panelIsOpen() || document.hidden) return;
-  if (state.view === "room" && lastRoomMsgs) renderMessages($("ycRoomScroll"), lastRoomMsgs, "No messages yet. Say something 👀");
-  else if (state.view === "announce" && lastNewsMsgs) renderMessages($("ycNewsScroll"), lastNewsMsgs, "No announcements yet.");
-  else if (state.view === "thread" && lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  if (state.view === "room" && (lastRoomMsgs || state.roomLoadError)) renderMessages($("ycRoomScroll"), lastRoomMsgs || [], state.roomLoadError ? "Couldn't load the room. Reconnect to retry." : "No messages yet. Say something 👀");
+  else if (state.view === "announce" && (lastNewsMsgs || state.newsLoadError)) renderMessages($("ycNewsScroll"), lastNewsMsgs || [], state.newsLoadError ? "Couldn't load announcements. Reconnect to retry." : "No announcements yet.");
+  else if (state.view === "thread") {
+    refreshThreadHead();
+    if (lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  }
   else if (state.view === "people") renderPeople();
   if (threadsAreVisible()) renderThreads();
 }
 
-function personRow(p) {
+function reuseChatRow(previous, rows, key, values, build) {
+  let entry = previous?.get(key);
+  if (!entry || values.some((value, index) => value !== entry.values[index])) {
+    entry = { values, node: build() };
+  }
+  rows.set(key, entry);
+  return entry.node;
+}
+
+function personRow(person, status) {
   const row = document.createElement("div");
-  row.className = "yc-row" + (p.online ? "" : " offline");
-  row.title = "See their profile";
-  row.onclick = () => { state.profileFrom = "people"; openProfile(p.uid); };
+  row.className = "yc-row yc-person-row";
 
-  const avWrap = document.createElement("span");
-  avWrap.className = "yc-av-wrap";
-  avWrap.appendChild(avatarEl(p.uid, p.name));
-  const ring = document.createElement("span");
-  ring.className = "yc-ring" + (p.online ? "" : " off");
-  avWrap.appendChild(ring);
+  const profile = document.createElement("button");
+  profile.type = "button";
+  profile.className = "yc-person-profile";
+  profile.setAttribute("aria-label", "View " + person.name + "'s profile");
+  profile.onclick = () => { state.profileFrom = "people"; openProfile(person.uid); };
 
-  const main = document.createElement("div");
-  main.className = "yc-row-main";
-  const nm = document.createElement("div");
-  nm.className = "yc-row-name";
-  const nmText = document.createElement("span");
-  nmText.textContent = p.name;
-  nm.append(nmText);
+  const avatar = document.createElement("span");
+  avatar.className = "yc-av-wrap";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.appendChild(avatarEl(person.uid, person.name));
+  if (person.online) {
+    const ring = document.createElement("span");
+    ring.className = "yc-ring";
+    avatar.appendChild(ring);
+  }
 
-  const sub = document.createElement("div");
+  const details = document.createElement("span");
+  details.className = "yc-row-main";
+  const nameLine = document.createElement("span");
+  nameLine.className = "yc-row-name";
+  const name = document.createElement("span");
+  name.textContent = person.name;
+  nameLine.appendChild(name);
+  if (person.handle) {
+    const handle = document.createElement("span");
+    handle.className = "yc-person-handle";
+    handle.textContent = "@" + person.handle;
+    nameLine.appendChild(handle);
+  }
+
+  const sub = document.createElement("span");
   sub.className = "yc-row-sub";
-  if (p.online) sub.textContent = p.track || "not playing anything";
-  else sub.textContent = p.lastSeen ? "last seen " + ago(p.lastSeen) : "offline";
-
-  main.append(nm, sub);
-  row.append(avWrap, main, dmIconBtn(p.uid, p.name));
+  sub.textContent = status;
+  if (person.track) sub.title = status;
+  details.append(nameLine, sub);
+  profile.append(avatar, details);
+  row.append(profile, dmIconBtn(person.uid, person.name));
   return row;
 }
 
@@ -16315,74 +17675,59 @@ function renderPeople() {
   if (!canSee("people")) return;
   const box = $("ycPeopleList");
   if (!box) return;
-  box.innerHTML = "";
+  const query = ($("ycPeopleSearch")?.value || "").trim().toLocaleLowerCase().replace(/^@/, "");
+  const rows = new Map();
+  const people = [];
 
-  /* Presence only holds people connected right now — it's wiped on disconnect.
-     knownPeople() merges every other place a person can be recorded, including
-     the ones from before /profiles existed. */
-  const known = knownPeople();
-
-  const list = [];
-  Object.values(known).forEach((k) => {
-    const pres = state.people[k.uid];
-    const prof = state.profiles[k.uid] || {};
-    const name = (pres && pres.name) || prof.name || k.name;
-    if (!name) return;                    // nothing worth showing
-    list.push({
-      uid: k.uid,
-      name,
-      online: !!pres,
-      track: pres ? pres.track : null,
-      lastSeen: Number(state.lastSeen[k.uid]) || k.lastSeen || 0
+  // Older accounts may only have a username. Keep those in the directory.
+  for (const known of Object.values(knownPeople())) {
+    const presence = state.people[known.uid];
+    const profile = state.profiles[known.uid];
+    const name = presence?.name || profile?.name || known.name;
+    const handle = typeof profile?.handle === "string" ? profile.handle : "";
+    if (typeof name !== "string" || !name || (query && !name.toLocaleLowerCase().includes(query) && !handle.toLocaleLowerCase().includes(query))) continue;
+    people.push({
+      uid: known.uid, name, handle, online: !!presence, track: presence?.track || "",
+      lastSeen: Number(state.lastSeen[known.uid]) || known.lastSeen || 0
     });
-  });
-
-  if (!list.length) {
-    const e = document.createElement("div");
-    e.className = "yc-empty";
-    e.style.margin = "20px auto";
-    e.textContent = "Nobody else has joined yet.";
-    box.appendChild(e);
-    return;
   }
 
-  const byName = (a, b) => (a.name || "").localeCompare(b.name || "");
-  const online  = list.filter((p) => p.online).sort(byName);
-  const offline = list.filter((p) => !p.online)
-                      .sort((a, b) => (b.lastSeen - a.lastSeen) || byName(a, b));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const online = people.filter(p => p.online).sort(byName);
+  const offline = people.filter(p => !p.online).sort((a, b) => b.lastSeen - a.lastSeen || byName(a, b));
 
-  if (online.length) {
-    box.appendChild(sectionTitle("Online — " + online.length));
-    online.forEach((p) => box.appendChild(personRow(p)));
+  for (const [section, list] of [["Online", online], ["Offline", offline]]) {
+    const id = "ycPeople" + section;
+    $(id + "Section").hidden = !list.length;
+    $(id + "Total").textContent = list.length;
+    syncChatRows($(id), list.map(person => {
+      const status = person.online
+        ? person.track || "Online"
+        : person.lastSeen ? "Last seen " + ago(person.lastSeen) : "Offline";
+      return reuseChatRow(box.__peopleRows, rows, person.uid,
+        [person.name, person.handle, person.online, status, pfpFor(person.uid)], () => personRow(person, status));
+    }));
   }
-  if (offline.length) {
-    const t = sectionTitle("Offline — " + offline.length);
-    if (online.length) t.style.marginTop = "10px";
-    box.appendChild(t);
-    offline.forEach((p) => box.appendChild(personRow(p)));
-  }
+  const empty = $("ycPeopleEmpty");
+  empty.hidden = people.length > 0;
+  if (!empty.hidden) empty.textContent = query ? "No matching people." : "Nobody else has joined yet.";
+  box.__peopleRows = rows;
 }
 
 const wideChat = window.matchMedia("(min-width: 861px)");
 const CHAT_LAYOUT_KEY = "youtify_chat_layout";
-let classicChat = false;
+let experimentalChat = false;
+let unreadChatOnly = false;
 
 function persistentDmRail() {
-  return !classicChat && wideChat.matches;
+  return wideChat.matches;
 }
 
 function threadsAreVisible() {
   return canSee("dms") || (persistentDmRail() && panelIsOpen() && !document.hidden && state.view !== "gate");
 }
 
-function renderThreads() {
-  if (!threadsAreVisible()) return;
-  const box = $("ycDmList");
-  if (!box) return;
-  const previousScroll = box.scrollTop;
-  box.replaceChildren();
-
-  // "new group" sits at the top of the list
+function newGroupRow() {
   const make = document.createElement("button");
   make.type = "button";
   make.className = "yc-row";
@@ -16403,87 +17748,123 @@ function renderThreads() {
   mkSub.textContent = "Start a chat with a few people";
   mkMain.append(mkName, mkSub);
   make.append(mkAv, mkMain);
-  box.appendChild(make);
+  return make;
+}
+
+function threadRow(t, nmStr, online, unread, who) {
+  const isGroup = !!t.group;
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "yc-row";
+  row.dataset.threadName = nmStr.toLocaleLowerCase();
+  row.dataset.threadUnread = String(unread);
+  row.onclick = () => openThread(t.uid, nmStr);
+
+  const avWrap = document.createElement("span");
+  avWrap.className = "yc-av-wrap";
+  if (isGroup) {
+    const g = document.createElement("span");
+    g.className = "yc-av";
+    g.textContent = "\u{1F465}";
+    avWrap.appendChild(g);
+  } else {
+    avWrap.appendChild(avatarEl(t.uid, nmStr));
+    const ring = document.createElement("span");
+    ring.className = "yc-ring" + (online ? "" : " off");
+    avWrap.appendChild(ring);
+  }
+
+  const main = document.createElement("span");
+  main.className = "yc-row-main";
+  const nm = document.createElement("span");
+  nm.className = "yc-row-name";
+  const nmText = document.createElement("span"); nmText.textContent = nmStr;
+  nm.append(nmText);
+  if (unread) {
+    const b = document.createElement("span"); b.className = "yc-badge"; b.textContent = "new";
+    nm.appendChild(b);
+  }
+  const sub = document.createElement("span");
+  sub.className = "yc-row-sub";
+  richPreview(sub, t.lastText || "");
+  if (who) sub.insertBefore(document.createTextNode(who), sub.firstChild);
+  main.append(nm, sub);
+
+  const when = document.createElement("span");
+  when.className = "yc-row-time";
+  when.textContent = shortTime(t.lastTs);
+
+  row.append(avWrap, main, when);
+  return row;
+}
+
+function renderThreads() {
+  if (!threadsAreVisible()) return;
+  const box = $("ycDmList");
+  if (!box) return;
+  const rows = new Map();
+  const row = (key, fields, build) => reuseChatRow(box.__threadRows, rows, key, fields, build);
+  const previousScroll = box.scrollTop;
+  const activeUid = state.view === "thread" ? state.openThread?.uid : null;
+  row("newGroup", [], newGroupRow);
 
   const entries = Object.entries(allThreads())
     .map(([uid, t]) => ({ uid, ...t }))
     .sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
 
   if (!entries.length) {
-    const e = document.createElement("div");
-    e.className = "yc-empty";
-    e.innerHTML = "No DMs yet.<br>Open <b>People</b> and tap someone to start one.";
-    box.appendChild(e);
-    return;
+    row("empty", [], () => {
+      const e = document.createElement("div");
+      e.className = "yc-empty";
+      e.innerHTML = "No DMs yet.<br>Open <b>People</b> and tap someone to start one.";
+      return e;
+    });
   }
 
   entries.forEach((t) => {
     const isGroup = !!t.group;
     const online = !isGroup && !!state.people[t.uid];
-    const read = Number(localStorage.getItem(readKey(t.uid)) || 0);
-    const unread = t.lastFrom !== state.uid && (t.lastTs || 0) > read;
-    const nmStr = nameFor(t.uid, t.name);
-
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "yc-row";
-    row.dataset.threadName = nmStr.toLocaleLowerCase();
-    if (state.view === "thread" && state.openThread?.uid === t.uid) row.setAttribute("aria-current", "true");
-    row.onclick = () => openThread(t.uid, nmStr);
-
-    const avWrap = document.createElement("span");
-    avWrap.className = "yc-av-wrap";
-    if (isGroup) {
-      const g = document.createElement("span");
-      g.className = "yc-av";
-      g.textContent = "\u{1F465}";
-      avWrap.appendChild(g);
-    } else {
-      avWrap.appendChild(avatarEl(t.uid, nmStr));
-      const ring = document.createElement("span");
-      ring.className = "yc-ring" + (online ? "" : " off");
-      avWrap.appendChild(ring);
-    }
-
-    const main = document.createElement("span");
-    main.className = "yc-row-main";
-    const nm = document.createElement("span");
-    nm.className = "yc-row-name";
-    const nmText = document.createElement("span"); nmText.textContent = nmStr;
-    nm.append(nmText);
-    if (unread) {
-      const b = document.createElement("span"); b.className = "yc-badge"; b.textContent = "new";
-      nm.appendChild(b);
-    }
-    const sub = document.createElement("span");
-    sub.className = "yc-row-sub";
+    const unread = !t.lastDeleted && t.lastFrom !== state.uid && (t.lastTs || 0) > readStamp(readKey(t.uid));
+    const name = nameFor(t.uid, t.name);
     const who = t.lastFrom === state.uid ? "you: " : (isGroup && t.lastName ? t.lastName + ": " : "");
-    richPreview(sub, t.lastText || "");
-    if (who) sub.insertBefore(document.createTextNode(who), sub.firstChild);
-    main.append(nm, sub);
-
-    const when = document.createElement("span");
-    when.className = "yc-row-time";
-    when.textContent = shortTime(t.lastTs);
-
-    row.append(avWrap, main, when);
-    box.appendChild(row);
+    const fields = [name, isGroup, online, unread, who, t.lastText, t.lastTs, isGroup ? null : pfpFor(t.uid)];
+    const node = row("thread:" + t.uid, fields, () => threadRow(t, name, online, unread, who));
+    if (activeUid === t.uid) {
+      if (!node.hasAttribute("aria-current")) node.setAttribute("aria-current", "true");
+    } else if (node.hasAttribute("aria-current")) {
+      node.removeAttribute("aria-current");
+    }
   });
+  box.__threadRows = rows;
+  const want = Array.from(rows.values(), (entry) => entry.node);
+  const searchEmpty = box.querySelector(".yc-search-empty");
+  if (searchEmpty) want.push(searchEmpty);
+  const changed = syncChatRows(box, want);
   filterThreads();
-  box.scrollTop = previousScroll;
+  if (changed) box.scrollTop = previousScroll;
 }
 
 function filterThreads() {
   const box = $("ycDmList");
   if (!box) return;
-  const query = classicChat ? "" : $("ycDmSearch").value.trim().toLocaleLowerCase();
-  box.querySelector(".yc-search-empty")?.remove();
-  const rows = [...box.querySelectorAll("[data-thread-name]")];
-  for (const row of rows) row.hidden = !row.dataset.threadName.includes(query);
-  if (query && rows.length && rows.every(row => row.hidden)) {
+  const query = ($("ycDmSearch")?.value || "").trim().toLocaleLowerCase();
+  const unreadOnly = experimentalChat && unreadChatOnly;
+  const searchEmpty = box.querySelector(".yc-search-empty");
+  const rows = box.querySelectorAll("[data-thread-name]");
+  let match = false;
+  for (const row of rows) {
+    const hidden = !row.dataset.threadName.includes(query) || (unreadOnly && row.dataset.threadUnread !== "true");
+    if (row.hidden !== hidden) row.hidden = hidden;
+    if (!hidden) match = true;
+  }
+  if ((!query && !unreadOnly) || match || (!rows.length && !unreadOnly)) {
+    searchEmpty?.remove();
+  } else if (searchEmpty) {
+    searchEmpty.textContent = unreadOnly ? "No unread conversations" : "No matching conversations";
+  } else {
     const empty = document.createElement("div");
     empty.className = "yc-empty yc-search-empty";
-    empty.textContent = "No matching conversations";
+    empty.textContent = unreadOnly ? "No unread conversations" : "No matching conversations";
     box.appendChild(empty);
   }
 }
@@ -16533,8 +17914,8 @@ function groupEntries() {
     const l = g.last || {};
     out[gid] = {
       uid: gid, name: g.name, group: true,
-      lastText: l.text || "", lastTs: l.ts || g.ts || 0,
-      lastFrom: l.from || null, lastName: l.name || ""
+      lastText: l.text || "", lastTs: l.ts || 0,
+      lastFrom: l.from || null, lastName: l.name || "", lastDeleted: l.deleted === true
     };
   });
   return out;
@@ -16543,9 +17924,12 @@ function groupEntries() {
 function allThreads() { return Object.assign({}, groupEntries(), state.threads || {}); }
 
 async function cacheDelete(tid) {
+  const scope = cacheScope(tid);
+  if (!scope) return;
+  cancelThreadCache(scope);
   const d = await cacheDb();
   if (!d) return;
-  try { d.transaction([CACHE_STORE], "readwrite").objectStore(CACHE_STORE).delete(tid); } catch (e) {}
+  try { d.transaction([CACHE_STORE], "readwrite").objectStore(CACHE_STORE).delete(scope); } catch (e) {}
 }
 
 /* Your list of groups, plus a small live listener on each one's info node
@@ -16558,16 +17942,8 @@ function listenGroups() {
   const watch = (gid) => onValue(ref(db, `${ROOT}/groups/${gid}/info`), (snap) => {
     const info = snap.val();
     if (!info) { groupGone(gid); return; }
-    const prev = state.groups[gid];
     state.groups[gid] = info;
-
-    const l = info.last;
-    if (l && l.from && l.from !== state.uid && (!prev || !prev.last || (prev.last.ts || 0) < (l.ts || 0))) {
-      maybeNotify(
-        { uid: l.from, key: gid + ":" + l.ts, name: (l.name || "Someone") + " · " + info.name, text: l.text || "", ts: l.ts },
-        "dm", gid
-      );
-    }
+    // The unread-message listener handles group alerts as well.
     recountUnread();
     renderThreads();
     if (state.openThread && state.openThread.uid === gid) refreshThreadHead();
@@ -16598,6 +17974,7 @@ function groupGone(gid) {
   const wasOpen = state.openThread && state.openThread.uid === gid;
   const wasInfo = state.view === "group" && groupUi.gid === gid;
   delete state.groups[gid];
+  readMemory.delete(readKey(gid));
   try { localStorage.removeItem(readKey(gid)); } catch (e) {}
   cacheDelete(gid);
   try { dbfns.remove(dbfns.ref(db, `${ROOT}/userGroups/${state.uid}/${gid}`)).catch(() => {}); } catch (e) {}
@@ -16622,7 +17999,16 @@ function paintGroupHead(gid) {
   const sub = $("ycThreadSub");
   if (sub) sub.textContent = n ? (n + " members \u00B7 tap for info") : "group chat";
   const av = $("ycThreadAv");
-  if (av) { av.innerHTML = ""; av.textContent = "\u{1F465}"; }
+  if (av) {
+    const members = Object.entries(g?.members || {}).filter(([uid]) => uid !== state.uid).slice(0, 3);
+    const key = JSON.stringify(members.map(([uid, name]) => [uid, name, pfpFor(uid)]));
+    if (av.dataset.members !== key) {
+      av.dataset.members = key;
+      av.classList.toggle('ym-group-avatars', members.length > 1);
+      av.replaceChildren(...members.map(([uid, name]) => avatarEl(uid, name, 'ym-group-avatar')));
+      if (!members.length) av.textContent = "\u{1F465}";
+    }
+  }
   const open = () => openGroupInfo(gid);
   const head = $("ycViewThread").querySelector(".yc-thread-head .yc-row-main");
   if (head) { head.style.cursor = "pointer"; head.title = "Group info"; head.onclick = open; }
@@ -16907,7 +18293,7 @@ function showView(v) {
     state.openThread = null;
     threadPage = null;
   }
-  if (v !== state.view) { cancelCompose(); closeMentionPop(); closeEmoji(); }
+  if (v !== state.view) { cancelCompose(); closeMentionPop(); closeEmoji(); closeShare(); }
   closeReactPicker();
   if (v !== "me" && v !== "profile") state.lastView = v;
   state.view = v;
@@ -16922,13 +18308,23 @@ function showView(v) {
     if (el) el.style.display = k === v ? "flex" : "none";
   });
 
-  document.querySelectorAll(".yc-tab").forEach((t) => {
+  const chatTabs = [...document.querySelectorAll(".yc-tab")];
+  const isActiveChatTab = (t) => {
     const key = t.dataset.tab;
-    const active = key === v || (key === "dms" && ["thread", "group", "newgroup"].includes(v)) || (key === "people" && v === "profile");
+    const origin = v === "profile" ? state.profileFrom : v;
+    return key === origin || (key === "dms" && ["thread", "group", "newgroup"].includes(origin));
+  };
+  prepareDevTabMotion(chatTabs.find(t => t.classList.contains("active")), chatTabs.find(isActiveChatTab));
+  chatTabs.forEach((t) => {
+    const active = isActiveChatTab(t);
     t.classList.toggle("active", active);
     if (active) t.setAttribute("aria-current", "true");
     else t.removeAttribute("aria-current");
   });
+
+  const meButton = $("ycMeBtn");
+  if (v === "me" || (v === "profile" && state.profileFrom === "me")) meButton?.setAttribute("aria-current", "true");
+  else meButton?.removeAttribute("aria-current");
 
   const comp = $("ycComposer");
   if (comp) comp.style.display = (v === "room" || v === "thread") ? "flex" : "none";
@@ -16937,8 +18333,8 @@ function showView(v) {
   if (state.openThread?.name === "System") {inp.disabled = true; comp.style.display = "none";} else {inp.disabled = false; comp.style.display = (v === "room" || v === "thread") ? "flex" : "none";}
 
   renderVisibleChat();
-  if (v === "room")   { markRoomRead(); scrollToBottom($("ycRoomScroll")); }
-  if (v === "announce") { markNewsRead(); scrollToBottom($("ycNewsScroll"));  }
+  if (v === "room" && canSee(v)) { markRoomRead(); scrollToBottom($("ycRoomScroll")); }
+  if (v === "announce" && canSee(v)) { markNewsRead(); scrollToBottom($("ycNewsScroll"));  }
   // typing is scoped to whichever conversation you're looking at
   if (v === "room" || v === "thread") {
     const scope = v === "room" ? "room" : (state.openThread && threadId(state.uid, state.openThread.uid));
@@ -17089,7 +18485,11 @@ async function saveProfile() {
   await publishProfile();
   refreshOwnAvatars();
   say("Profile saved.");
-  showView(state.lastView);
+  if (state.view === "me") {
+    showView("me");
+    $("ycEditProfile").open = false;
+    $("ycEditProfile").querySelector("summary").focus();
+  }
 }
 
 /* ---------- sending pictures ---------- */
@@ -17123,15 +18523,10 @@ async function handlePictureFile(file) {
 
   const target = (state.view === "thread" && state.openThread) ? { ...state.openThread } : null;
 
-  /* Pictures used to ignore an open reply entirely: you'd hit Reply, attach an
-     image, and it would post as a plain message. Snapshot it now because the
-     resize/upload is async. */
-  const replyTarget = (compose.mode === "reply" && compose.target) ? {
-    key:  compose.target.key,
-    uid:  compose.target.uid || null,
-    name: compose.target.name || nameFor(compose.target.uid) || "someone",
-    text: excerptOf(compose.target)
-  } : null;
+  if (compose.mode === "edit") { say("Finish or cancel your edit first."); return; }
+  const outgoing = consumeOutgoingReply();
+  const originalDraft = $("ycInput")?.value;
+  let delivered = false;
 
   setUploading(true, "resizing picture…");
   try {
@@ -17150,11 +18545,12 @@ async function handlePictureFile(file) {
       text: "",
       ts: Date.now()
     };
-    if (replyTarget) payload.replyTo = replyTarget;
+    if (outgoing.replyTo) payload.replyTo = outgoing.replyTo;
 
     if (target) {
       const tid = threadId(state.uid, target.uid);
       const pushed = await push(ref(db, `${msgsPath(tid)}`), payload);
+      delivered = true;
       bumpThreadMeta(tid, pushed && pushed.key);   // tells other clients their cache is stale
       const preview = gif ? "GIF" : "📷 Picture";
       if (isGroupId(target.uid)) {
@@ -17170,11 +18566,13 @@ async function handlePictureFile(file) {
       markThreadRead(target.uid, payload.ts);
     } else {
       await push(ref(db, `${ROOT}/room`), payload);
+      delivered = true;
     }
-    if (replyTarget && compose.mode === "reply") cancelCompose();
   } catch (err) {
     console.error("[chat] picture failed", err);
-    say(err && err.message ? "Picture didn't send — " + err.message : "Picture didn't send.");
+    if (!delivered && $("ycInput")?.value === originalDraft) restoreOutgoingReply(outgoing);
+    say(delivered ? "Picture sent, but thread preview couldn't update."
+      : (err && err.message ? "Picture didn't send — " + err.message : "Picture didn't send."));
   } finally {
     setUploading(false);
     const el = $("ycPictureInput"); if (el) el.value = "";
@@ -17184,12 +18582,128 @@ async function handlePictureFile(file) {
 /* ---------- reply & edit ---------- */
 /* compose.mode is null, "reply" or "edit" */
 const compose = { mode: null, target: null };
+let composeGeneration = 0;
+
+// Each outgoing message owns its reply snapshot, never the live composer.
+function consumeOutgoingReply() {
+  const target = compose.mode === "reply" ? compose.target : null;
+  const replyTo = target ? {
+    key: target.key,
+    uid: target.uid || null,
+    name: target.name || nameFor(target.uid) || "someone",
+    text: excerptOf(target)
+  } : null;
+  if (compose.mode === "reply") cancelCompose();
+  else composeGeneration++;
+  return {
+    target, replyTo, generation: composeGeneration,
+    uid: state.uid, authUid: state.authUid, view: state.view,
+    peer: state.openThread?.uid
+  };
+}
+
+function outgoingComposerIsCurrent(outgoing) {
+  return composeGeneration === outgoing.generation && !compose.mode &&
+    state.uid === outgoing.uid && state.authUid === outgoing.authUid &&
+    state.view === outgoing.view && state.openThread?.uid === outgoing.peer;
+}
+
+function restoreOutgoingReply(outgoing) {
+  if (!outgoing.target || !outgoingComposerIsCurrent(outgoing)) return;
+  composeGeneration++;
+  compose.mode = "reply";
+  compose.target = outgoing.target;
+  paintComposeChip();
+  autoGrow();
+}
 
 function msgPath(key) {
   if (state.view === "thread" && state.openThread) {
     return `${msgsPath(threadId(state.uid, state.openThread.uid))}/${key}`;
   }
   return `${ROOT}/room/${key}`;
+}
+
+function isFirebaseMessageKey(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
+function canDeleteOwnMessage(message, boxId) {
+  return state.ownMessageDeletion === true && sessionStarted && !!state.authUid && !!state.uid && !state.kicked &&
+    (boxId === "ycRoomScroll" || boxId === "ycThreadScroll") &&
+    isFirebaseMessageKey(message?.key) && message.uid === state.uid && !message.system && message.kind !== "deleted";
+}
+
+const DELETED_MESSAGE_TEXT = "Message deleted.";
+
+async function deleteOwnMessage(message, boxId, peer, button) {
+  if (!canDeleteOwnMessage(message, boxId) || button.disabled) return;
+  const isThread = boxId === "ycThreadScroll";
+  if (isThread && (!isFirebaseMessageKey(peer) || state.view !== "thread" || peer !== state.openThread?.uid)) return;
+  if (!isThread && state.view !== "room") return;
+  if (!window.confirm("Delete this message for everyone?")) return;
+
+  const owner = state.uid;
+  const authUid = state.authUid;
+  const tid = isThread ? threadId(owner, peer) : null;
+  const path = tid ? msgsPath(tid) : ROOT + "/room";
+  const { ref, get, set } = dbfns;
+
+  button.disabled = true;
+  try {
+    const location = ref(db, path + "/" + message.key);
+    const current = (await get(location)).val();
+    if (state.authUid !== authUid || !canDeleteOwnMessage(message, boxId)) return;
+    if (!current || current.uid !== owner || current.system || current.kind === "deleted") {
+      say("That message can no longer be deleted.");
+      return;
+    }
+    // The rules verify ownership at the write. Keep the key for pagination
+    // and reply links while removing the original text and attachments.
+    const deleted = { uid: owner, ts: current.ts, system: true, kind: "deleted", text: DELETED_MESSAGE_TEXT };
+    await set(location, deleted);
+    if (state.authUid !== authUid || state.uid !== owner) return;
+    if (tid) {
+      if (threadPage?.tid === tid) {
+        threadPage.deleted.set(message.key, { ...deleted, key: message.key });
+        lastThreadMsgs = mergeThreadPages();
+        renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+      }
+      await bumpThreadMeta(tid, "", message.key);
+      if (state.authUid === authUid && state.uid === owner) {
+        if (threadPage?.tid === tid) cacheThread(tid, mergeThreadPages());
+        await updateDeletedMessagePreview(owner, peer, current.ts);
+      }
+    }
+    if (compose.target?.key === message.key) cancelCompose();
+  } catch (error) {
+    console.error("[chat] message deletion failed", error);
+    say("Couldn't delete that message.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function updateDeletedMessagePreview(owner, peer, timestamp) {
+  const { ref, get, runTransaction } = dbfns;
+  const group = isGroupId(peer);
+  const indexes = group ? [ROOT + "/groups/" + peer + "/info/last"] :
+    [ROOT + "/dmIndex/" + owner + "/" + peer, ROOT + "/dmIndex/" + peer + "/" + owner];
+  const matches = group
+    ? entry => entry?.from === owner && entry.ts === timestamp
+    : entry => entry?.lastFrom === owner && entry.lastTs === timestamp;
+  const results = await Promise.allSettled(indexes.map(async path => {
+    const index = ref(db, path);
+    if (!matches((await get(index)).val())) return;
+    await runTransaction(index, entry => {
+      if (!matches(entry)) return;
+      return group ? { ...entry, text: DELETED_MESSAGE_TEXT, deleted: true } :
+        { ...entry, lastText: DELETED_MESSAGE_TEXT, lastDeleted: true };
+    }, { applyLocally: false });
+  }));
+  for (const result of results) {
+    if (result.status === "rejected") console.debug("[chat] message preview update unavailable", result.reason?.code);
+  }
 }
 
 function excerptOf(m) {
@@ -17202,25 +18716,45 @@ function excerptOf(m) {
 function paintComposeChip() {
   const chip = $("ycComposeChip");
   if (!chip) return;
+  const editing = compose.mode === "edit";
+  const replying = compose.mode === "reply";
+  const dock = $("ycComposeDock");
+  if (dock) {
+    if (editing || replying) dock.dataset.mode = compose.mode;
+    else delete dock.dataset.mode;
+  }
+  const input = $("ycInput");
+  const submit = $("ycSendBtn");
+  input?.setAttribute("aria-label", editing ? "Edit message" : replying ? "Reply to message" : "Message");
+  if (submit) {
+    submit.title = editing ? "Save edit" : replying ? "Send reply" : "Send";
+    submit.setAttribute("aria-label", submit.title);
+  }
   if (!compose.mode) { chip.style.display = "none"; return; }
   chip.style.display = "flex";
-  $("ycChipLabel").textContent = compose.mode === "edit"
-    ? "Editing your message"
+  $("ycChipLabel").textContent = editing
+    ? "Editing message"
     : "Replying to " + (compose.target.name || nameFor(compose.target.uid));
-  richPreview($("ycChipText"), excerptOf(compose.target));
+  const preview = $("ycChipText");
+  if (editing && dock) preview.textContent = "";
+  else richPreview(preview, excerptOf(compose.target));
 }
 
 function startReply(m) {
+  composeGeneration++;
   compose.mode = "reply";
   compose.target = m;
   paintComposeChip();
-  const i = $("ycInput"); if (i) i.focus();
+  const i = $("ycInput");
+  if (i) { i.focus(); autoGrow(); }
 }
 
 function startEdit(m) {
   if (!m || m.uid !== state.uid) return;
   if (imageSrcOf(m)) { say("Pictures can't be edited — delete and resend."); return; }
   if (cardOf(m)) { say("Cards can't be edited — delete and resend."); return; }
+  closeShare();
+  composeGeneration++;
   compose.mode = "edit";
   compose.target = m;
   paintComposeChip();
@@ -17229,12 +18763,15 @@ function startEdit(m) {
 }
 
 function cancelCompose() {
+  composeGeneration++;
   const wasEdit = compose.mode === "edit";
+  const wasReply = compose.mode === "reply";
   compose.mode = null;
   compose.target = null;
   paintComposeChip();
   const i = $("ycInput");
   if (i && wasEdit) { i.value = ""; autoGrow(); i.focus(); }
+  else if (i && wasReply) autoGrow();
 }
 
 async function saveEdit(text) {
@@ -17308,14 +18845,27 @@ const YC_EMOJI_RAW = {"smileys": "😠 angry face|👿 angry face with horns|�
    open so it costs nothing at startup. */
 const EMOJI_CELL = 34;
 const EMOJI_CATS = [
-  ["recent", "\u{1F551}"], ["smileys", "\u{1F600}"], ["people", "\u{1F44B}"],
-  ["nature", "\u{1F33F}"], ["food", "\u{1F354}"], ["activities", "\u26BD"],
-  ["travel", "\u2708\uFE0F"], ["objects", "\u{1F4A1}"], ["symbols", "\u2764\uFE0F"], ["flags", "\u{1F3C1}"]
+  ["recent", "Recently used", "🕒"],
+  ["smileys", "Smileys", "😀"],
+  ["people", "People", "👋"],
+  ["nature", "Nature", "🌿"],
+  ["food", "Food and drink", "🍔"],
+  ["activities", "Activities", "⚽"],
+  ["travel", "Travel and places", "✈️"],
+  ["objects", "Objects", "💡"],
+  ["symbols", "Symbols", "❤️"],
+  ["flags", "Flags", "🏁"]
 ];
 const emojiState = {
   built: false, by: {}, all: [], view: [], pool: [],
-  cols: 8, cat: "recent", onPick: null, anchor: null
+  cat: "recent", onPick: null, active: -1, columns: 1
 };
+
+function revealPickerRow(scroller, top, height) {
+  const { scrollTop, clientHeight } = scroller;
+  if (top < scrollTop || height >= clientHeight) scroller.scrollTop = top;
+  else if (top + height > scrollTop + clientHeight) scroller.scrollTop = top + height - clientHeight;
+}
 
 function emojiRecents() {
   try { return JSON.parse(localStorage.getItem("yc_emoji_recent") || "[]").slice(0, 32); }
@@ -17406,19 +18956,31 @@ function emojiSetView() {
   } else {
     emojiState.view = emojiState.by[emojiState.cat] || [];
   }
+  emojiState.active = -1;
+  const preview = $("ycEmojiActiveName");
+  if (preview) preview.textContent = "";
   const sc = $("ycEmojiScroll"); if (sc) sc.scrollTop = 0;
-  paintEmojiCats();
+  paintEmojiCats(Boolean(q));
+  const label = $("ycEmojiLabel");
+  if (label) label.textContent = q ? "Search results" : EMOJI_CATS.find(([key]) => key === emojiState.cat)[1];
+  const empty = $("ycEmojiEmpty");
+  if (empty) {
+    empty.hidden = emojiState.view.length > 0;
+    empty.textContent = empty.hidden ? "" : q ? "No emoji found" : "Emoji you use will show up here";
+  }
   renderEmojiGrid();
 }
 
-function paintEmojiCats() {
+function paintEmojiCats(searching) {
   const box = $("ycEmojiCats");
   if (!box) return;
   if (!box.children.length) {
-    EMOJI_CATS.forEach(([key, icon]) => {
+    EMOJI_CATS.forEach(([key, name, icon]) => {
       const b = document.createElement("button");
+      b.type = "button";
       setEmoji(b, icon);
-      b.title = key;
+      b.title = name;
+      b.setAttribute("aria-label", name);
       b.dataset.cat = key;
       b.onclick = (e) => {
         e.stopPropagation();
@@ -17429,34 +18991,30 @@ function paintEmojiCats() {
       box.appendChild(b);
     });
   }
-  const searching = !!(($("ycEmojiSearch") && $("ycEmojiSearch").value) || "").trim();
-  [...box.children].forEach((b) => b.classList.toggle("on", !searching && b.dataset.cat === emojiState.cat));
+  for (const b of box.children) {
+    b.setAttribute("aria-pressed", String(!searching && b.dataset.cat === emojiState.cat));
+  }
 }
 
 function renderEmojiGrid() {
   const box = $("ycEmojiScroll"), layer = $("ycEmojiLayer");
-  if (!box || !layer) return;
+  const width = layer?.clientWidth;
+  if (!box || !width) return;
 
-  const cols = Math.max(6, Math.floor((box.clientWidth || 300) / EMOJI_CELL));
-  emojiState.cols = cols;
-
+  const cols = Math.max(1, Math.floor(width / EMOJI_CELL));
+  emojiState.columns = cols;
+  const colWidth = width / cols;
   const n = emojiState.view.length;
   const rows = Math.ceil(n / cols);
   layer.style.height = (rows * EMOJI_CELL) + "px";
-
-  const empty = $("ycEmojiFoot");
-  if (!n) {
-    emojiState.pool.forEach((b) => { b.style.display = "none"; });
-    if (empty) empty.textContent = emojiState.cat === "recent" && !($("ycEmojiSearch") || {}).value
-      ? "Emoji you use will show up here" : "Nothing matches";
-    return;
-  }
+  layer.tabIndex = n ? 0 : -1;
 
   // only the rows in view (plus a little overscan) ever become DOM
   const first = Math.max(0, Math.floor(box.scrollTop / EMOJI_CELL) - 2);
   const last  = Math.min(rows - 1, Math.ceil((box.scrollTop + box.clientHeight) / EMOJI_CELL) + 2);
 
   let i = 0;
+  let activeId = "";
   for (let r = first; r <= last; r++) {
     for (let c = 0; c < cols; c++) {
       const idx = r * cols + c;
@@ -17466,20 +19024,52 @@ function renderEmojiGrid() {
         b = document.createElement("button");
         b.className = "yc-emoji-cell";
         b.type = "button";
+        b.tabIndex = -1;
+        b.setAttribute("role", "option");
         emojiState.pool.push(b);
         layer.appendChild(b);
       }
       const item = emojiState.view[idx];
       b.style.display = "";
-      b.style.transform = `translate(${c * EMOJI_CELL}px, ${r * EMOJI_CELL}px)`;
+      b.id = `ycEmojiOption${idx}`;
+      const x = Math.round((c + .5) * colWidth - EMOJI_CELL / 2);
+      b.style.transform = `translate(${x}px, ${r * EMOJI_CELL}px)`;
       setEmoji(b, item.c);
       b.title = item.n;
+      b.setAttribute("aria-label", item.n);
+      const active = idx === emojiState.active;
+      b.setAttribute("aria-selected", String(active));
+      if (active) activeId = b.id;
       i++;
     }
   }
-  for (; i < emojiState.pool.length; i++) emojiState.pool[i].style.display = "none";
+  for (; i < emojiState.pool.length; i++) {
+    const b = emojiState.pool[i];
+    b.style.display = "none";
+    b.removeAttribute("id");
+  }
+  if (activeId) layer.setAttribute("aria-activedescendant", activeId);
+  else layer.removeAttribute("aria-activedescendant");
+}
 
-  if (empty) empty.textContent = n + (n === 1 ? " emoji" : " emoji");
+function highlightEmoji(index) {
+  const box = $("ycEmojiScroll");
+  const item = emojiState.view[index];
+  if (!box || !item) return;
+  emojiState.active = index;
+  const top = Math.floor(index / emojiState.columns) * EMOJI_CELL;
+  revealPickerRow(box, top, EMOJI_CELL);
+  const preview = $("ycEmojiActiveName");
+  if (preview) preview.textContent = item.n;
+  renderEmojiGrid();
+}
+
+function pickEmoji(ch) {
+  if (!ch) return;
+  rememberEmoji(ch);
+  const fn = emojiState.onPick || insertEmojiIntoComposer;
+  closeEmoji();
+  try { fn(ch); } catch (err) { console.error("[chat] emoji pick failed", err); }
 }
 
 function insertEmojiIntoComposer(ch) {
@@ -17498,16 +19088,23 @@ function openEmoji(onPick) {
   emojiState.onPick = onPick || insertEmojiIntoComposer;
   const pop = $("ycEmojiPop");
   if (!pop) return;
+  closeMentionPop();
   const si = $("ycEmojiSearch");
   if (si) si.value = "";
   if (emojiState.cat === "recent" && !emojiRecents().length) emojiState.cat = "smileys";
-  pop.classList.add("open");
+  setDevMotionMenuOpen(pop, true);
+  $("ycEmojiBtn")?.setAttribute("aria-expanded", "true");
   emojiSetView();
-  if (si) setTimeout(() => si.focus(), 30);
+  if (si) setTimeout(() => {
+    if (pop.classList.contains("open") && !pop.contains(document.activeElement)) si.focus({ preventScroll: true });
+  }, 30);
 }
 function closeEmoji() {
   const pop = $("ycEmojiPop");
-  if (pop) pop.classList.remove("open");
+  if (pop?.classList.contains("open")) {
+    setDevMotionMenuOpen(pop, false);
+    $("ycEmojiBtn")?.setAttribute("aria-expanded", "false");
+  }
   emojiState.onPick = null;
 }
 function toggleEmoji(e) {
@@ -17539,18 +19136,21 @@ function bumpOpenThreadMeta() {
   }
 }
 
-async function toggleReaction(m, emoji) {
+async function toggleReaction(m, emoji, news = false) {
   if (!m || !m.key || !state.ready || !state.name || !sessionStarted) return;
   if (state.kicked) { say("You've been removed from the chat."); return; }
   if (state.muted)  { say("You're muted in chat."); return; }
 
+  if (news && (state.view !== "announce" || !isFirebaseMessageKey(m.key))) return;
+  if (typeof emoji !== "string" || !emoji || emoji.length > 64 || /[.#$\[\]\/\u0000-\u001f\u007f]/.test(emoji)) return;
   const { ref, set, remove } = dbfns;
-  const path = `${msgPath(m.key)}/reactions/${emoji}/${state.uid}`;
+  const messagePath = news ? `${ROOT}/news/${m.key}` : msgPath(m.key);
+  const path = `${messagePath}/reactions/${emoji}/${state.uid}`;
   const mine = reactorsOf(m, emoji).includes(state.uid);
   try {
     if (mine) await remove(ref(db, path));
     else await set(ref(db, path), true);
-    bumpOpenThreadMeta();
+    if (!news) bumpOpenThreadMeta();
   } catch (err) {
     console.error("[chat] reaction failed", err);
     say("Couldn't save that reaction.");
@@ -17559,10 +19159,10 @@ async function toggleReaction(m, emoji) {
 
 function closeReactPicker() {
   const p = $("ycReactPicker");
-  if (p) p.classList.remove("open");
+  if (p) setDevMotionMenuOpen(p, false);
 }
 
-function openReactPicker(m, anchor) {
+function openReactPicker(m, anchor, news = false) {
   const pop = $("ycReactPicker");
   const panel = $("ycPanel");
   if (!pop || !panel) return;
@@ -17570,43 +19170,86 @@ function openReactPicker(m, anchor) {
   pop.innerHTML = "";
   REACTION_SET.forEach((emoji) => {
     const b = document.createElement("button");
+    b.type = "button";
     setEmoji(b, emoji);
     b.title = emoji;
-    if (reactorsOf(m, emoji).includes(state.uid)) b.classList.add("mine");
-    b.onclick = (e) => { e.stopPropagation(); closeReactPicker(); toggleReaction(m, emoji); };
+    b.setAttribute("aria-label", "React " + emoji);
+    const reacted = reactorsOf(m, emoji).includes(state.uid);
+    b.setAttribute("aria-pressed", String(reacted));
+    if (reacted) b.classList.add("mine");
+    b.onclick = (e) => { e.stopPropagation(); closeReactPicker(); toggleReaction(m, emoji, news); };
     pop.appendChild(b);
   });
   const more = document.createElement("button");
-  more.textContent = "\u2795";
+  more.type = "button";
+  more.className = "yc-react-more";
+  more.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   more.title = "More emoji";
+  more.setAttribute("aria-label", "More emoji");
   more.onclick = (e) => {
     e.stopPropagation();
     closeReactPicker();
-    openEmoji((ch) => toggleReaction(m, ch));
+    openEmoji((ch) => toggleReaction(m, ch, news));
   };
   pop.appendChild(more);
 
-  pop.classList.add("open");
-  // anchor it to the button, then nudge it back inside the panel
+  // Keep full-size emoji targets; use balanced rows instead of shrinking
+  // the picker when the chat panel is narrow.
   const a = anchor.getBoundingClientRect();
   const p = panel.getBoundingClientRect();
+  const available = Math.max(0, p.width - 16);
+  const size = 34, gap = 2, chrome = 12;
+  const fit = Math.max(1, Math.floor((available - chrome + gap) / (size + gap)));
+  const total = REACTION_SET.length + 1;
+  const cols = fit >= total ? total : Math.min(fit, Math.ceil(total / Math.ceil(total / fit)));
+  pop.style.setProperty("--yc-reaction-cols", String(cols));
+  pop.style.setProperty("--yc-reaction-radius", cols === total ? "999px" : "20px");
+  // Only exceptionally narrow panels need smaller targets.
+  pop.style.setProperty("--yc-reaction-size", Math.min(size, Math.max(1, available - chrome)) + "px");
+  setDevMotionMenuOpen(pop, true);
+  // Anchor to the button, then nudge it back inside the panel.
   const w = pop.offsetWidth || 240;
+  const h = pop.offsetHeight || 46;
   let left = a.left - p.left + a.width / 2 - w / 2;
   left = Math.max(8, Math.min(left, p.width - w - 8));
-  let top = a.top - p.top - (pop.offsetHeight || 46) - 8;
-  if (top < 8) top = a.bottom - p.top + 8;
+  let top = a.top - p.top - h - 6;
+  const below = top < 8;
+  if (below) top = a.bottom - p.top + 6;
+  top = Math.max(8, Math.min(top, p.height - h - 8));
   pop.style.left = left + "px";
   pop.style.top = top + "px";
+  if (devMotionEnabled()) {
+    const pivot = Math.max(0, Math.min(w, a.left + a.width / 2 - p.left - left));
+    pop.style.setProperty('--ym-reaction-origin', pivot + 'px ' + (below ? 'top' : 'bottom'));
+  }
 }
 
 /* ---------- @ mentions / "/" commands (same popup, same keys) ---------- */
 const mention = { open: false, mode: "user", start: -1, items: [], sel: 0 };
 
+function moveMentionSelection(delta) {
+  const previous = mention.sel;
+  const count = mention.items.length;
+  mention.sel = (previous + delta + count) % count;
+  if (mention.mode !== "emoji") {
+    updateMentionPop();
+    return;
+  }
+  const pop = $("ycMentionPop");
+  const row = pop?.children[mention.sel];
+  if (!row) return;
+  pop.children[previous]?.classList.remove("sel");
+  row.classList.add("sel");
+  revealPickerRow(pop, row.offsetTop, row.offsetHeight);
+}
+
 function closeMentionPop() {
+  // Normal typing has no open suggestion popup. Avoid touching the DOM.
+  if (!mention.open) return;
   mention.open = false;
   mention.mode = "user";
   const pop = $("ycMentionPop");
-  if (pop) { pop.classList.remove("open"); pop.innerHTML = ""; }
+  if (pop) { pop.classList.remove("open", "yc-shortcode-pop"); pop.innerHTML = ""; }
 }
 
 /* Only jam commands exist today, and only the ones that actually make sense
@@ -17680,29 +19323,32 @@ function updateMentionPop() {
         mention.mode = "emoji";
         mention.start = colon;
         mention.items = items;
-        if (mention.sel >= items.length) mention.sel = 0;
+        mention.sel = 0;
         pop.innerHTML = "";
         items.forEach((c, i) => {
           const row = document.createElement("div");
           row.className = "yc-mention-opt" + (i === mention.sel ? " sel" : "");
           const ic = document.createElement("span");
-          ic.className = "nm";
+          ic.className = "yc-shortcode-icon";
           appendWithEmoji(ic, c.emoji);
           row.appendChild(ic);
           const nm = document.createElement("span");
-          nm.className = "nm";
+          nm.className = "yc-shortcode-name";
           nm.textContent = c.name;
           row.appendChild(nm);
           row.onmousedown = (ev) => { ev.preventDefault(); pickMention(i); };
           pop.appendChild(row);
         });
-        pop.classList.add("open");
+        pop.classList.add("open", "yc-shortcode-pop");
+        pop.scrollTop = 0;
         return;
       }
     }
     closeMentionPop();
     return;
   }
+
+  if (mention.mode === "emoji") pop.classList.remove("yc-shortcode-pop");
 
   // "/" only counts as a command when it's the very first character typed
   if (upto[0] === "/" && !/\s/.test(upto.slice(1))) {
@@ -17821,53 +19467,79 @@ async function send(override) {
   const mentions = isCard ? [] : findMentions(text);
   const payload = { uid: state.uid, name: state.name, text, ts: Date.now() };
   if (mentions.length) payload.mentions = mentions;
-  if (compose.mode === "reply" && compose.target) {
-    payload.replyTo = {
-      key:  compose.target.key,
-      uid:  compose.target.uid || null,
-      name: compose.target.name || nameFor(compose.target.uid) || "someone",
-      text: excerptOf(compose.target)
-    };
-  }
-  const wasReply = compose.mode === "reply";
+  const outgoing = consumeOutgoingReply();
+  if (outgoing.replyTo) payload.replyTo = outgoing.replyTo;
+  const thread = state.view === "thread" && state.openThread ? { ...state.openThread } : null;
+  const originalDraft = inp.value;
+  let delivered = false;
 
   try {
-    if (state.view === "thread" && state.openThread) {
-      const other = state.openThread.uid;
-      const tid = threadId(state.uid, other);
+    if (thread) {
+      const other = thread.uid;
+      const tid = threadId(payload.uid, other);
       const pushed = await push(ref(db, `${msgsPath(tid)}`), payload);
+      delivered = true;
       bumpThreadMeta(tid, pushed && pushed.key);   // tells other clients their cache is stale
       const preview = previewText(text).slice(0, 60);
       if (isGroupId(other)) {
         await touchGroup(other, preview, payload.ts);
       } else {
-        await update(ref(db, `${ROOT}/dmIndex/${state.uid}/${other}`), {
-          name: state.openThread.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
+        await update(ref(db, `${ROOT}/dmIndex/${payload.uid}/${other}`), {
+          name: thread.name, lastText: preview, lastTs: payload.ts, lastFrom: payload.uid, lastDeleted: null
         });
-        await update(ref(db, `${ROOT}/dmIndex/${other}/${state.uid}`), {
-          name: state.name, lastText: preview, lastTs: payload.ts, lastFrom: state.uid, lastDeleted: null
+        await update(ref(db, `${ROOT}/dmIndex/${other}/${payload.uid}`), {
+          name: payload.name, lastText: preview, lastTs: payload.ts, lastFrom: payload.uid, lastDeleted: null
         });
       }
-      markThreadRead(other, payload.ts);
+      if (state.uid === payload.uid && state.authUid === outgoing.authUid) markThreadRead(other, payload.ts);
     } else {
       await push(ref(db, `${ROOT}/room`), payload);
+      delivered = true;
     }
-    if (wasReply) cancelCompose();
   } catch (err) {
     console.error("[chat] send failed", err);
-    if (!isCard) {
-      inp.value = text;   // don't eat the message
-      autoGrow();
+    if (delivered) {
+      say("Message sent, but thread preview couldn't update.");
+      return;
+    }
+    // Never resurrect an old reply or overwrite a newer draft on late failure.
+    const canRestore = outgoingComposerIsCurrent(outgoing) && inp.value === originalDraft;
+    if (canRestore) {
+      if (!isCard) { inp.value = text; autoGrow(); }
+      restoreOutgoingReply(outgoing);
     }
     say("Message didn't send — check your Firebase rules.");
   }
 }
 
+// Let supporting browsers size the textarea as part of their normal layout,
+// rather than forcing a synchronous layout of the app on every keystroke.
+let composerNativeGrow = false;
+let composerGrowFrame = 0;
+function initComposerGrow(inp) {
+  if (typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")) {
+    inp.style.removeProperty("height");
+    inp.style.setProperty("field-sizing", "content");
+    composerNativeGrow = true;
+  }
+}
 function autoGrow() {
+  if (composerNativeGrow) return;
+  if (composerGrowFrame) {
+    cancelAnimationFrame(composerGrowFrame);
+    composerGrowFrame = 0;
+  }
   const inp = $("ycInput");
   if (!inp) return;
   inp.style.height = "auto";
   inp.style.height = Math.min(inp.scrollHeight, 140) + "px";
+}
+function scheduleComposerGrow() {
+  if (composerNativeGrow || composerGrowFrame) return;
+  composerGrowFrame = requestAnimationFrame(() => {
+    composerGrowFrame = 0;
+    autoGrow();
+  });
 }
 
 /* ---------- announcements (persistent, set from the control panel) ---------- */
@@ -17909,7 +19581,7 @@ function isAdmin() { return !!state.uid && ADMIN_UIDS.includes(state.uid); }
 
 function initAdmin() {
   if (!isAdmin() || !db || !dbfns) return null;
-  if (document.getElementById("ycAdmBtn")) return null;
+  if (document.getElementById("ycAdmOverlay")) return null;
 
   const { ref, onValue, push, set: dbSet, update, remove, get, query, limitToLast } = dbfns;
   const SYS_UID = "system", SYS_NAME = "Youtify";
@@ -17917,6 +19589,18 @@ function initAdmin() {
   let open = false;
   let people = {}, profiles = {}, moderation = {}, roomMsgs = {}, newsMsgs = {}, banner = null;
   const unsubs = [];
+  const adminFeedOffs = [];
+  function stopAdminFeeds() {
+    adminFeedOffs.splice(0).forEach(off => { try { off(); } catch (e) {} });
+    roomMsgs = {}; newsMsgs = {}; profiles = {}; moderation = {};
+  }
+  function startAdminFeeds() {
+    if (adminFeedOffs.length) return;
+    adminFeedOffs.push(onValue(ref(db, ROOT + "/profiles"), snap => { profiles = snap.val() || {}; renderAll(); }));
+    adminFeedOffs.push(onValue(ref(db, ROOT + "/moderation"), snap => { moderation = snap.val() || {}; renderAll(); }));
+    adminFeedOffs.push(onValue(query(ref(db, ROOT + "/room"), limitToLast(80)), snap => { roomMsgs = snap.val() || {}; renderAll(); }));
+    adminFeedOffs.push(onValue(query(ref(db, ROOT + "/news"), limitToLast(80)), snap => { newsMsgs = snap.val() || {}; renderAll(); }));
+  }
 
   /* ---------- tiny dom helper ---------- */
   function h(tag, props, ...kids) {
@@ -18116,71 +19800,23 @@ function initAdmin() {
     await remove(ref(db, `${ROOT}/news`)); logLine("Cleared the announcements");
   });
 
-  /* ---------- styles ---------- */
-  if (!$a("ycAdmStyle")) {
-    const st = document.createElement("style");
-    st.id = "ycAdmStyle";
-    st.textContent = `
-#ycAdmBtn{position:fixed;left:14px;bottom:14px;z-index:99990;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.18);
-  background:rgba(20,20,24,.92);color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)}
-#ycAdmBtn:hover{border-color:var(--accent,#1db954)}
-#ycAdmBtn .n{display:none;margin-left:6px;background:#ef4444;border-radius:9px;padding:1px 6px;font-size:11px}
-#ycAdmBtn.alert .n{display:inline}
-#ycAdmOverlay.app-dialog-overlay{z-index:99991}
-#ycAdm.app-dialog{--dialog-width:760px;font:14px system-ui,sans-serif}
-#ycAdm *{box-sizing:border-box}
-#ycAdm .top .sp{flex:1}
-#ycAdm .admin-card-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:9px}
-#ycAdm .admin-card-header .dialog-card-title{margin:0}
-#ycAdm button:not(.app-dialog-close){font:600 12.5px system-ui,sans-serif;padding:7px 11px;border-radius:12px;border:1px solid var(--layout-edge);background:var(--layout-inset-surface);color:var(--layout-ink);cursor:pointer}
-#ycAdm .app-dialog-close{font-size:20px}
-#ycAdm button:hover{background:var(--layout-active)}
-#ycAdm button.pri{background:var(--layout-control,#f3f6ff);border-color:transparent;color:var(--layout-control-ink,#172130)}
-#ycAdm button.dng:hover{color:#f87171;border-color:#f87171}
-#ycAdm button:disabled{opacity:.5;cursor:default}
-#ycAdm input[type=text],#ycAdm textarea,#ycAdm select{width:100%;background:var(--layout-inset-surface);color:var(--layout-ink);border:1px solid var(--layout-edge);border-radius:12px;padding:8px 10px;font:14px system-ui,sans-serif}
-#ycAdm textarea{min-height:70px;resize:vertical}
-#ycAdm label{display:block;font-size:12px;opacity:.65;margin:10px 0 4px}
-#ycAdm .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
-#ycAdm .card{background:var(--layout-inset-surface);border:1px solid var(--layout-stroke);border-radius:12px;padding:12px}
-#ycAdm .empty{opacity:.5;padding:12px;text-align:center;font-size:13px}
-#ycAdm .person{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--layout-stroke);border-radius:12px;margin-bottom:8px}
-#ycAdm .person.stale{border-color:rgba(251,191,36,.4)}
-#ycAdm .person.restricted{border-color:rgba(239,68,68,.45)}
-#ycAdm .person .mid{flex:1;min-width:0}
-#ycAdm .person .nm{font-weight:700}
-#ycAdm .person .id{opacity:.45;font:11px ui-monospace,monospace;margin-left:6px}
-#ycAdm .person .tr{font-size:12.5px;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#ycAdm .person .meta{font-size:11.5px;opacity:.55;margin-top:2px}
-#ycAdm .person .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-#ycAdm .tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;font-size:10.5px;background:rgba(255,255,255,.1)}
-#ycAdm .tag.stale,#ycAdm .tag.unknown{background:rgba(251,191,36,.2);color:#fbbf24}
-#ycAdm .tag.ok{background:rgba(34,197,94,.18);color:#4ade80}
-#ycAdm .tag.m{background:rgba(239,68,68,.2);color:#f87171}
-#ycAdm .feed{max-height:230px;overflow-y:auto}
-#ycAdm .msg{display:flex;gap:8px;padding:8px 6px;border-bottom:1px solid var(--layout-stroke)}
-#ycAdm .msg:last-child{border:none}
-#ycAdm .msg .c{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
-#ycAdm .msg .c .hd{font-size:11.5px;opacity:.55;margin-bottom:2px}
-#ycAdm .msg .c img{display:block;max-width:140px;max-height:100px;border-radius:8px;margin-top:4px}
-#ycAdm .banner{border:1px solid var(--accent,#1db954);border-radius:10px;padding:10px;margin-top:10px;font-size:13px}
-#ycAdm .ycAdmLogRow{font-size:12.5px;padding:3px 2px;display:flex;gap:8px}
-#ycAdm .ycAdmLogRow .t{opacity:.45;flex-shrink:0}
-#ycAdm .updbar{display:flex;align-items:center;gap:10px;padding:10px;margin-bottom:10px;border-radius:10px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);font-size:13px}
-#ycAdm .updbar .txt{flex:1}
-#ycAdm .ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
-#ycAdm .ver input[type=text]{width:90px}
-#ycAdm .ver label{display:flex;gap:6px;align-items:center;margin:0;opacity:.8}
-`;
-    document.head.appendChild(st);
-  }
-
   /* ---------- skeleton ---------- */
-  const btn = h("button", { id: "ycAdmBtn", type: "button", onclick: () => toggle(true) }, "🛠 Admin", h("span", { class: "n", id: "ycAdmN" }));
+  const launchers = document.querySelectorAll("#sidebar [data-admin-launcher]");
+  let returnFocus;
+  function openFromNav(event) {
+    const menu = event.currentTarget.closest("[popover]");
+    returnFocus = menu ? $a("layoutMobileToolsToggle") : event.currentTarget;
+    menu?.hidePopover();
+    toggle(true);
+  }
+  for (const launcher of launchers) {
+    launcher.hidden = false;
+    launcher.addEventListener("click", openFromNav);
+  }
   const overlay = h("div", { id: "ycAdmOverlay", class: "app-dialog-overlay", onclick: (e) => { if (e.target === overlay) toggle(false); } });
   const panel = h("div", { id: "ycAdm", class: "app-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "ycAdmTitle" });
   overlay.appendChild(panel);
-  document.body.append(btn, overlay);
+  document.body.append(overlay);
   overlay.addEventListener("keydown", event => Utils.handleDialogKeys(event, overlay, () => toggle(false)));
 
   function toggle(on) {
@@ -18188,9 +19824,11 @@ function initAdmin() {
     overlay.classList.toggle("active", on);
     if (on) {
       build();
+      startAdminFeeds();
       panel.querySelector(".top button").focus({ preventScroll: true });
     } else {
-      btn.focus({ preventScroll: true });
+      stopAdminFeeds();
+      returnFocus?.focus({ preventScroll: true });
     }
   }
 
@@ -18216,70 +19854,92 @@ function initAdmin() {
       logLine(auto.checked ? "Auto-notify on" : "Auto-notify off");
       autoNotifyPass();
     });
-    const themeIn = h("input", { type: "text", id: "ycAdmTheme", placeholder: "theme name" });
-    const renameIn = h("input", { type: "text", id: "ycAdmRename", placeholder: "new chat name (pick a person)" });
+    const themeIn = h("input", { type: "text", id: "ycAdmTheme", "aria-label": "Theme name", placeholder: "theme name" });
+    const renameIn = h("input", { type: "text", id: "ycAdmRename", "aria-label": "New chat name", placeholder: "new chat name (pick a person)" });
+
+    const navigation = h("nav", { class: "admin-nav", "aria-label": "Admin sections" });
+    function page(key, label, ...cards) {
+      const id = "ycAdmPage-" + key;
+      const section = h("section", { id, class: "admin-page app-dialog-body dialog-stack", "aria-label": label }, ...cards);
+      section.hidden = key !== "people";
+      navigation.append(h("button", {
+        type: "button", "aria-controls": id, "aria-pressed": String(!section.hidden),
+        onclick: () => {
+          for (const button of navigation.children) {
+            const targetId = button.getAttribute("aria-controls");
+            const active = targetId === id;
+            $a(targetId).hidden = !active;
+            button.setAttribute("aria-pressed", String(active));
+          }
+        }
+      }, label));
+      return section;
+    }
 
     panel.append(
-      h("header", { class: "top app-dialog-header" }, h("h2", { id: "ycAdmTitle", class: "app-dialog-title", text: "Youtify Control" }), h("span", { id: "ycAdmPulse", style: "opacity:.6;font-size:12px" }), h("span", { class: "sp" }),
+      h("header", { class: "top app-dialog-header" }, h("h2", { id: "ycAdmTitle", class: "app-dialog-title", text: "Admin panel" }), h("span", { id: "ycAdmPulse" }), h("span", { class: "sp" }),
         h("button", { class: "app-dialog-close", type: "button", "aria-label": "Close admin panel", onclick: () => toggle(false) }, "×")),
-      h("div", { class: "app-dialog-body dialog-stack" },
-        h("section", { class: "dialog-card" },
-          h("h3", { class: "dialog-card-title" }, "Who's connected"),
-          h("div", { class: "ver" }, h("span", { text: "Latest version" }), ver, h("label", null, auto, "Auto-notify people on old versions")),
-          h("div", { id: "ycAdmUpd" }),
-          h("div", { id: "ycAdmRoster" })),
+      h("div", { class: "admin-workspace" }, navigation,
+        page("people", "People",
+          h("section", { class: "dialog-card" },
+            h("h3", { class: "dialog-card-title" }, "Who's connected"),
+            h("div", { class: "ver" }, h("label", { for: "ycAdmLatest", text: "Latest version" }), ver, h("label", null, auto, "Auto-notify people on old versions")),
+            h("div", { id: "ycAdmUpd" }),
+            h("div", { id: "ycAdmRoster" })),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Restrictions"),
-            h("p", { class: "dialog-card-description" }, "Persists across refreshes")),
-          h("div", { id: "ycAdmMods" })),
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Restrictions"),
+              h("p", { class: "dialog-card-description" }, "Persists across refreshes")),
+            h("div", { id: "ycAdmMods" }))),
 
-        h("section", { class: "dialog-card" },
-          h("h3", { class: "dialog-card-title" }, "Broadcast"),
-          h("label", { for: "ycAdmTarget", text: "Send to" }), sel,
-          h("div", { id: "ycAdmBanner" }),
-          h("label", { for: "ycAdmText", text: "Announcement" }),
-          h("textarea", { id: "ycAdmText", placeholder: "Announce an update or smth :\\" }),
-          h("div", { class: "row" },
-            h("button", { class: "pri", type: "button", onclick: sendBanner }, "Show banner"),
-            h("button", { type: "button", onclick: sendToast }, "Send as toast"),
-            h("button", { type: "button", id: "ycAdmMain", onclick: mainSend }, "Post to announcements"))),
+        page("controls", "Controls",
+          h("section", { class: "dialog-card" },
+            h("h3", { class: "dialog-card-title" }, "Broadcast"),
+            h("label", { for: "ycAdmTarget", text: "Send to" }), sel,
+            h("div", { id: "ycAdmBanner" }),
+            h("label", { for: "ycAdmText", text: "Announcement" }),
+            h("textarea", { id: "ycAdmText", placeholder: "Announce an update or smth :\\" }),
+            h("div", { class: "row" },
+              h("button", { class: "pri", type: "button", onclick: sendBanner }, "Show banner"),
+              h("button", { type: "button", onclick: sendToast }, "Send as toast"),
+              h("button", { type: "button", id: "ycAdmMain", onclick: mainSend }, "Post to announcements"))),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Remote control"),
-            h("p", { class: "dialog-card-description" }, "Applies to the person selected above")),
-          h("div", { class: "row", style: "margin-top:0" },
-            h("button", { type: "button", onclick: () => remote("play") }, "▶ Play"),
-            h("button", { type: "button", onclick: () => remote("pause") }, "⏸ Pause"),
-            h("button", { type: "button", onclick: () => remote("prev") }, "⏮ Prev"),
-            h("button", { type: "button", onclick: () => remote("next") }, "⏭ Next"),
-            h("button", { type: "button", onclick: () => remote("changelog") }, "Changelog"),
-            h("button", { class: "dng", type: "button", onclick: () => remote("reload") }, "Reload")),
-          h("div", { class: "row" }, themeIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => { const v = themeIn.value.trim(); if (v) remote("theme", v); } }, "Set theme")),
-          h("div", { class: "row" }, renameIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => {
-            const v = renameIn.value.trim();
-            if (!v) return;
-            if (target() === "all") { alert("Pick a person in the target dropdown first."); return; }
-            remote("rename", v);
-          } }, "Rename"))),
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Remote control"),
+              h("p", { class: "dialog-card-description" }, "Uses the recipient selected in Broadcast.")),
+            h("div", { class: "row", style: "margin-top:0" },
+              h("button", { type: "button", onclick: () => remote("play") }, "Play"),
+              h("button", { type: "button", onclick: () => remote("pause") }, "Pause"),
+              h("button", { type: "button", onclick: () => remote("prev") }, "Previous"),
+              h("button", { type: "button", onclick: () => remote("next") }, "Next"),
+              h("button", { type: "button", onclick: () => remote("changelog") }, "Changelog"),
+              h("button", { class: "dng", type: "button", onclick: () => remote("reload") }, "Reload")),
+            h("div", { class: "row" }, themeIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => { const v = themeIn.value.trim(); if (v) remote("theme", v); } }, "Set theme")),
+            h("div", { class: "row" }, renameIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => {
+              const v = renameIn.value.trim();
+              if (!v) return;
+              if (target() === "all") { alert("Pick a person in the target dropdown first."); return; }
+              remote("rename", v);
+            } }, "Rename")))),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Announcements"),
-            h("button", { class: "dng", type: "button", onclick: clearNews }, "Clear all")),
-          h("div", { class: "feed", id: "ycAdmNews" })),
+        page("activity", "Activity",
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Announcements"),
+              h("button", { class: "dng", type: "button", onclick: clearNews }, "Clear all")),
+            h("div", { class: "feed", id: "ycAdmNews" })),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Room chat"),
-            h("button", { class: "dng", type: "button", onclick: clearRoom }, "Clear all messages")),
-          h("div", { class: "feed", id: "ycAdmRoom" })),
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Room chat"),
+              h("button", { class: "dng", type: "button", onclick: clearRoom }, "Clear all messages")),
+            h("div", { class: "feed", id: "ycAdmRoom" })),
 
-        h("section", { class: "dialog-card" },
-          h("h3", { class: "dialog-card-title" }, "Log"),
-          h("div", { class: "feed", id: "ycAdmLog", style: "max-height:180px" }, h("div", { class: "empty", text: "Nothing sent yet." })))
+          h("section", { class: "dialog-card" },
+            h("h3", { class: "dialog-card-title" }, "Log"),
+            h("div", { class: "feed", id: "ycAdmLog", style: "max-height:180px" }, h("div", { class: "empty", text: "Nothing sent yet." }))))
       )
     );
     renderAll();
@@ -18413,26 +20073,27 @@ function initAdmin() {
   /* little red dot on the button when people are outdated */
   function refreshBadge() {
     const n = outdatedPeople().length;
-    btn.classList.toggle("alert", n > 0);
-    const s = $a("ycAdmN"); if (s) s.textContent = String(n);
+    for (const launcher of launchers) {
+      launcher.querySelector(".yc-nav-pip").textContent = n ? String(n) : "";
+      launcher.setAttribute("aria-label", n ? `Admin, ${n} on an older version` : "Admin");
+    }
   }
 
   /* ---------- live data ---------- */
   unsubs.push(onValue(ref(db, `${ROOT}/presence`), (s) => { people = s.val() || {}; refreshBadge(); renderAll(); autoNotifyPass(); }));
-  unsubs.push(onValue(ref(db, `${ROOT}/profiles`), (s) => { profiles = s.val() || {}; renderAll(); }));
-  unsubs.push(onValue(ref(db, `${ROOT}/moderation`), (s) => { moderation = s.val() || {}; renderAll(); }));
-  unsubs.push(onValue(query(ref(db, `${ROOT}/room`), limitToLast(80)), (s) => { roomMsgs = s.val() || {}; renderAll(); }));
-  unsubs.push(onValue(query(ref(db, `${ROOT}/news`), limitToLast(80)), (s) => { newsMsgs = s.val() || {}; renderAll(); }));
   unsubs.push(onValue(ref(db, `${ROOT}/announcement`), (s) => { banner = s.val(); renderBanner(); }));
   const tick = setInterval(() => { if (open) renderRoster(); }, 10000);   // keep "seen Xs ago" honest
 
   /* teardown (called on logout) */
   return function teardownAdmin() {
+    stopAdminFeeds();
     clearInterval(tick);
-    document.removeEventListener("keydown", onKey);
     unsubs.forEach((u) => { try { if (typeof u === "function") u(); } catch (e) {} });
-    btn.remove(); overlay.remove();
-    const st = $a("ycAdmStyle"); if (st) st.remove();
+    for (const launcher of launchers) {
+      launcher.hidden = true;
+      launcher.removeEventListener("click", openFromNav);
+    }
+    overlay.remove();
   };
 }
 
@@ -18459,7 +20120,7 @@ function runCommand(cmd) {
   const p = cmd.payload;
   switch (cmd.type) {
     case "toast":
-      say(p || "");
+      toast(p || "", 3000, {badge:true});
       break;
 
     case "announce":
@@ -18470,7 +20131,7 @@ function runCommand(cmd) {
         $("ycAnnounceClose").style.display = 'none';
         $("ycAnnounceUpBut").innerHTML = `<button class="yc-announce-close" onclick="if (document.referrer) { window.open('${document.referrer}'); window.close(); } else { window.location.reload(); }">Update</button>`;
       }
-      say("📢 " + (p || ""));
+      toast("📢 " + (p || ""), 3000, {badge:true});
       break;
 
     case "clearAnnounce":
@@ -18772,12 +20433,16 @@ function toggleShareStats() {
   say(on ? "Your stats are visible to everyone now." : "Your stats are hidden.");
 }
 function paintShareSwitch() {
-  const sw = $("ycShareSwitch");
-  if (sw) sw.classList.toggle("on", sharingStats());
+  $("ycShareSwitch")?.setAttribute("aria-checked", String(sharingStats()));
 }
 
 /* ---------- viewing someone's profile ---------- */
 function openProfile(uid) {
+  if (state.openProfile !== uid) {
+    $("ycProfileDetails")?.replaceChildren();
+    const scroll = $("ycProfileScroll");
+    if (scroll) scroll.scrollTop = 0;
+  }
   state.openProfile = uid;
   if (uid === state.uid) publishStats(true);
   showView("profile");
@@ -18794,13 +20459,14 @@ function dmFromProfile() {
   openThread(uid, nameFor(uid));
 }
 
-function statCard(label, value, wide) {
-  const c = document.createElement("div");
-  c.className = "yc-stat-card" + (wide ? " wide" : "");
-  const v = document.createElement("div"); v.className = "v"; v.textContent = value;
-  const k = document.createElement("div"); k.className = "k"; k.textContent = label;
-  c.append(v, k);
-  return c;
+function profileFact(label, value) {
+  const fact = document.createElement("div");
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const reading = document.createElement("dd");
+  reading.textContent = value;
+  fact.append(term, reading);
+  return fact;
 }
 function sectionTitle(text) {
   const h = document.createElement("div");
@@ -18829,131 +20495,108 @@ function trackRow(rank, title, sub, right) {
   return row;
 }
 
+function profileSection(title, className) {
+  const section = document.createElement("section");
+  section.className = className;
+  const heading = document.createElement("h3");
+  heading.className = "yc-section-label";
+  heading.textContent = title;
+  section.appendChild(heading);
+  return section;
+}
+
 function renderProfile(uid) {
-  const box = $("ycProfileScroll");
+  const box = $("ycProfileDetails");
   if (!box) return;
 
   const mine = uid === state.uid;
-  const prof = (state.profiles || {})[uid] || {};
-  const pres = (state.people || {})[uid];
-  const nm   = mine ? (state.name || "You") : nameFor(uid, prof.name);
-  const bio  = mine ? (state.bio || "") : (prof.bio || "");
+  const prof = state.profiles[uid] || {};
+  const presence = state.people[uid];
+  const name = mine ? (state.name || "You") : nameFor(uid, prof.name);
+  const bio = (mine ? state.bio : prof.bio) || "";
 
-  $("ycProfileTitle").textContent = mine ? "Your profile" : "Profile";
-  $("ycProfileSub").textContent = pres ? "online" : "offline";
-  const dm = $("ycProfileDm");
-  if (dm) dm.style.display = mine ? "none" : "";
+  paintAvatarInto("ycProfileAv", uid, name);
+  $("ycProfileTitle").textContent = name;
+  $("ycProfileHandle").textContent = "@" + handleOf(uid);
+  const online = $("ycProfilePresence");
+  online.textContent = presence ? "Online" : "Offline";
+  online.classList.toggle("online", !!presence);
+  const action = $("ycProfileAction");
+  action.textContent = mine ? "Edit profile" : "Message";
+  action.onclick = mine ? () => {
+    showView("me");
+    $("ycEditProfile").open = true;
+    $("ycMeName").focus();
+  } : dmFromProfile;
 
-  box.innerHTML = "";
-
-  /* ---- hero ---- */
-  const hero = document.createElement("div");
-  hero.className = "yc-hero";
-  hero.appendChild(avatarEl(uid, nm));
-
-  const name = document.createElement("div");
-  name.className = "yc-hero-name";
-  name.textContent = nm;
-  hero.appendChild(name);
-
-  const handle = document.createElement("div");
-  handle.className = "yc-hero-handle";
-  handle.textContent = "@" + handleOf(uid);
-  hero.appendChild(handle);
-
-  const bioEl = document.createElement("div");
-  bioEl.className = "yc-hero-bio" + (bio ? "" : " empty");
-  bioEl.textContent = bio || (mine ? "No bio yet — add one from your profile." : "No bio yet.");
-  hero.appendChild(bioEl);
-
-  const track = pres && pres.track;
-  const chip = document.createElement("div");
-  chip.className = "yc-hero-chip" + (track ? " live" : "");
-  if (track) {
+  const bioText = $("ycProfileBio");
+  bioText.textContent = bio;
+  bioText.hidden = !bio;
+  const expanded = new Set(Array.from(box.querySelectorAll("details[open]"), detail => detail.dataset.section));
+  box.replaceChildren();
+  if (presence?.track) {
+    const listening = profileSection("Now playing", "yc-profile-panel yc-profile-listening");
+    const track = document.createElement("div");
+    track.className = "yc-profile-track";
     const eq = document.createElement("span");
     eq.className = "yc-eq";
+    eq.setAttribute("aria-hidden", "true");
     eq.innerHTML = "<i></i><i></i><i></i>";
-    const t = document.createElement("span"); t.className = "t"; t.textContent = track;
-    chip.append(eq, t);
-  } else {
-    const t = document.createElement("span"); t.className = "t";
-    t.textContent = pres ? "not playing anything" : "offline";
-    chip.append(t);
+    const title = document.createElement("span");
+    title.textContent = presence.track;
+    track.append(eq, title);
+    listening.appendChild(track);
+    box.appendChild(listening);
   }
-  hero.appendChild(chip);
 
-  const actions = document.createElement("div");
-  actions.className = "yc-hero-actions";
-  if (mine) {
-    const edit = document.createElement("button");
-    edit.className = "accent";
-    edit.textContent = "Edit profile";
-    edit.onclick = () => showView("me");
-    actions.appendChild(edit);
-  } else {
-    const msg = document.createElement("button");
-    msg.className = "accent";
-    msg.textContent = "Message";
-    msg.onclick = () => openThread(uid, nm);
-    actions.appendChild(msg);
-  }
-  hero.appendChild(actions);
-  box.appendChild(hero);
-
-  /* ---- stats ---- */
-  const data = (state.stats || {})[uid];
-
+  const data = state.stats[uid];
+  const summary = profileSection("Listening stats", "yc-profile-panel yc-profile-stats");
+  box.appendChild(summary);
   if (!data) {
-    const e = document.createElement("div");
-    e.className = "yc-empty";
-    e.style.margin = "22px auto";
-    e.innerHTML = mine
-      ? "No listening stats yet.<br>Play some music and they'll show up here."
-      : "<b>" + nm + "</b> isn't sharing their stats.";
-    box.appendChild(e);
+    const empty = document.createElement("p");
+    empty.textContent = mine ? "Play some music to see your stats here." : name + " isn't sharing their stats.";
+    summary.appendChild(empty);
     return;
   }
 
-  box.appendChild(sectionTitle("Listening"));
-
-  const grid = document.createElement("div");
-  grid.className = "yc-stat-grid";
-  grid.append(
-    statCard("Total plays", (data.totalPlays || 0).toLocaleString()),
-    statCard("Listening time", fmtDur(data.totalTime))
+  const facts = document.createElement("dl");
+  facts.className = "yc-profile-facts";
+  facts.append(
+    profileFact("Total plays", (data.totalPlays || 0).toLocaleString()),
+    profileFact("Listening time", fmtDur(data.totalTime))
   );
-  if (data.uniqueTracks) {
-    grid.append(statCard("Tracks played", (data.uniqueTracks || 0).toLocaleString()));
-    grid.append(statCard("Top artist", (data.artists && data.artists[0] ? data.artists[0].a : "—")));
-  } else {
-    grid.append(statCard("Top artist", (data.artists && data.artists[0] ? data.artists[0].a : "—"), true));
-  }
-  box.appendChild(grid);
+  if (data.uniqueTracks) facts.appendChild(profileFact("Tracks played", data.uniqueTracks.toLocaleString()));
+  facts.appendChild(profileFact("Top artist", data.artists?.[0]?.a || "—"));
+  summary.appendChild(facts);
 
-  if (data.tracks && data.tracks.length) {
-    box.appendChild(sectionTitle("Top tracks"));
-    data.tracks.forEach((t, i) => {
-      box.appendChild(trackRow(i + 1, t.t, t.a, (t.p || 0) + (t.p === 1 ? " play" : " plays")));
-    });
+  const charts = document.createElement("div");
+  charts.className = "yc-profile-panel yc-profile-charts";
+  const addChart = (title, items, renderRow) => {
+    if (!items?.length) return;
+    const section = document.createElement("details");
+    section.className = "yc-profile-chart";
+    section.dataset.section = title;
+    section.open = expanded.has(title);
+    const label = document.createElement("summary");
+    label.textContent = title;
+    const list = document.createElement("div");
+    list.className = "yc-profile-track-list";
+    items.forEach((item, index) => list.appendChild(renderRow(item, index)));
+    section.append(label, list);
+    charts.appendChild(section);
+  };
+  const plays = count => (count || 0) + (count === 1 ? " play" : " plays");
+  addChart("Top tracks", data.tracks, (track, i) => trackRow(i + 1, track.t, track.a, plays(track.p)));
+  if (data.artists?.length > 1) {
+    addChart("Top artists", data.artists, (artist, i) => trackRow(i + 1, artist.a, null, plays(artist.p)));
   }
+  addChart("Recently played", data.recent, track =>
+    trackRow(null, track.t, track.a, track.ts ? { muted: ago(track.ts) } : null));
+  if (charts.firstElementChild) box.appendChild(charts);
 
-  if (data.artists && data.artists.length > 1) {
-    box.appendChild(sectionTitle("Top artists"));
-    data.artists.forEach((a, i) => {
-      box.appendChild(trackRow(i + 1, a.a, null, (a.p || 0) + (a.p === 1 ? " play" : " plays")));
-    });
-  }
-
-  if (data.recent && data.recent.length) {
-    box.appendChild(sectionTitle("Recently played"));
-    data.recent.forEach((r) => {
-      box.appendChild(trackRow(null, r.t, r.a, r.ts ? { muted: ago(r.ts) } : null));
-    });
-  }
-
-  const foot = document.createElement("div");
-  foot.style.cssText = "font-size:11px;color:var(--text-muted);text-align:center;padding:12px 0 4px";
-  foot.textContent = "stats updated " + ago(data.ts);
+  const foot = document.createElement("p");
+  foot.className = "yc-profile-updated";
+  foot.textContent = "Stats updated " + ago(data.ts);
   box.appendChild(foot);
 }
 
@@ -18961,7 +20604,9 @@ function renderProfile(uid) {
 function dmIconBtn(uid, name) {
   const b = document.createElement("button");
   b.className = "yc-statbtn";
+  b.type = "button";
   b.title = "Message them";
+  b.setAttribute("aria-label", "Message " + name);
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.9-.9L3 21l2-4.9A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"></path></svg>';
   b.onclick = (e) => { e.stopPropagation(); openThread(uid, name); };
   return b;
@@ -18978,14 +20623,13 @@ function paintBioCount() {
 /* ---------- panel open/close ---------- */
 function applyChatLayout() {
   const panel = $("ycPanel");
-  const workspace = $("ycWorkspace");
-  document.body.classList.toggle("yc-classic-chat", classicChat);
-  $("classicChatToggle").setAttribute("aria-checked", String(classicChat));
-
-  // Move the live panel so the composer, messages and listeners survive a switch.
-  if (classicChat) $("ycAnnounce").after(panel);
-  else workspace.append(panel);
-  workspace.hidden = classicChat || !panel.classList.contains("open");
+  document.body.classList.toggle("yc-experimental-chat", experimentalChat);
+  $("experimentalChatToggle")?.setAttribute("aria-checked", String(experimentalChat));
+  if (!experimentalChat) unreadChatOnly = false;
+  $("ycAllThreadsFilter")?.setAttribute("aria-pressed", String(!unreadChatOnly));
+  $("ycUnreadThreadsFilter")?.setAttribute("aria-pressed", String(unreadChatOnly));
+  const heading = panel.querySelector(".yc-head h2");
+  if (heading) heading.textContent = experimentalChat ? "Messages" : "Conversations";
 
   closeReactPicker();
   closeEmoji();
@@ -18998,7 +20642,7 @@ function applyChatLayout() {
 
 function sizeMobileChat() {
   const workspace = $("ycWorkspace");
-  if (classicChat || wideChat.matches || !panelIsOpen()) return;
+  if (wideChat.matches || !panelIsOpen()) return;
   const playerTop = $("player").getBoundingClientRect().top;
   const chatTop = workspace.getBoundingClientRect().top;
   workspace.style.setProperty("--yc-workspace-height", Math.floor(playerTop - Math.max(0, chatTop) - 8) + "px");
@@ -19009,23 +20653,28 @@ function refreshVisible() {
   markVisibleRead();
 }
 
-function open() {
-  $("ycWorkspace").hidden = classicChat;
+function open(navigate) {
+  $("ycWorkspace").hidden = false;
   $("ycPanel").inert = false;
   $("ycPanel").classList.add("open");
   $("ycNavButton")?.setAttribute("aria-expanded", "true");
   document.body.classList.add("yc-chat-open");
+  // Select the alert destination before refreshVisible (including fullscreen
+  // teardown) can acknowledge the conversation that was open behind it.
+  if (typeof navigate === "function") navigate();
   if (document.body.classList.contains("full-lyrics-open")) closeFullLyricsPlayer();
   if (!chatLoaded) setLoading(true, state.name ? "loading chat…" : "connecting…");
   if (!state.authUid && !configLooksFake()) showGate(defaultGateMode());
-  refreshVisible();
-  const messages = state.view === "thread" ? $("ycThreadScroll") : $("ycRoomScroll");
-  scrollToBottom(messages);
+  if (typeof navigate === "function") sizeMobileChat();
+  else {
+    refreshVisible();
+    const box = {thread:"ycThreadScroll", room:"ycRoomScroll", announce:"ycNewsScroll"}[state.view];
+    if (box) scrollToBottom($(box));
+  }
   if (wideChat.matches && state.name && $("ycComposer").style.display !== "none") {
     $("ycInput").focus({ preventScroll: true });
   } else {
-    const heading = classicChat ? $("ycPanel").querySelector(".yc-classic-close") : $("ycWorkspace");
-    heading?.focus({ preventScroll: true });
+    $("ycWorkspace").focus({ preventScroll: true });
   }
 }
 function close(restoreFocus = false) {
@@ -19323,7 +20972,7 @@ window.YoutifyChat = {
   dmFromProfile,
   toggleShareStats,
   toggleReceipts,
-  toggleNotifs,
+  toggleNotifs, markAllRead, baseTitle, paintUnreadTitle,
   startJam, endJam, joinJam, leaveJam,
   get jam() { return jam; },
   publishStats,
@@ -19334,38 +20983,45 @@ window.YoutifyChat = {
 document.addEventListener("DOMContentLoaded", () => {
   const inp = $("ycInput");
   if (inp) {
-    inp.addEventListener("input", autoGrow);
-    /* Swap a completed :shortcode: for the emoji as soon as the closing colon
-       is typed, so you can see it worked instead of finding out on send. */
+    initComposerGrow(inp);
+    // One input handler, with at most one deferred size measurement on older browsers.
     inp.addEventListener("input", () => {
       const at = inp.selectionStart;
-      if (at < 3 || inp.value[at - 1] !== ":") return;
-      const before = inp.value.slice(0, at);
-      const m = before.match(/:([A-Za-z0-9_+-]{2,}):$/);
-      if (!m) return;
-      const swapped = shortcodeToEmoji(m[0]);
-      if (swapped === m[0]) return;
-      const head = before.slice(0, before.length - m[0].length);
-      inp.value = head + swapped + inp.value.slice(at);
-      const caret = (head + swapped).length;
-      inp.setSelectionRange(caret, caret);
-      closeMentionPop();
-      autoGrow();
-    });
-
-    inp.addEventListener("input", updateMentionPop);
-    inp.addEventListener("input", () => {
+      const value = inp.value;
+      // Preserve immediate :shortcode: replacement and the caret position.
+      if (at >= 3 && value[at - 1] === ":") {
+        const before = value.slice(0, at);
+        const m = before.match(/:([A-Za-z0-9_+-]{2,}):$/);
+        if (m) {
+          const swapped = shortcodeToEmoji(m[0]);
+          if (swapped !== m[0]) {
+            const head = before.slice(0, before.length - m[0].length);
+            inp.value = head + swapped + value.slice(at);
+            const caret = (head + swapped).length;
+            inp.setSelectionRange(caret, caret);
+            closeMentionPop();
+          }
+        }
+      }
+      scheduleComposerGrow();
+      updateMentionPop();
       if (inp.value.trim()) announceTyping();
-      else stopTyping();
+      else if (typingIdleTimer !== null) stopTyping();
     });
     inp.addEventListener("blur", () => stopTyping());
     inp.addEventListener("click", updateMentionPop);
-    inp.addEventListener("blur", () => setTimeout(closeMentionPop, 120));
+    inp.addEventListener("blur", () => setTimeout(() => {
+      if (document.activeElement !== inp) closeMentionPop();
+    }, 120));
 
     inp.addEventListener("keydown", (e) => {
       if (mention.open) {
-        if (e.key === "ArrowDown") { e.preventDefault(); mention.sel = (mention.sel + 1) % mention.items.length; updateMentionPop(); e.stopPropagation(); return; }
-        if (e.key === "ArrowUp")   { e.preventDefault(); mention.sel = (mention.sel - 1 + mention.items.length) % mention.items.length; updateMentionPop(); e.stopPropagation(); return; }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          moveMentionSelection(e.key === "ArrowDown" ? 1 : -1);
+          return;
+        }
         if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(mention.sel); e.stopPropagation(); return; }
         if (e.key === "Escape") { e.preventDefault(); closeMentionPop(); e.stopPropagation(); return; }
       }
@@ -19435,24 +21091,67 @@ document.addEventListener("DOMContentLoaded", () => {
   }, { passive: true });
 
   const eScroll = $("ycEmojiScroll");
-  if (eScroll) eScroll.addEventListener("scroll", () => renderEmojiGrid(), { passive: true });
+  if (eScroll) {
+    eScroll.addEventListener("scroll", renderEmojiGrid, { passive: true });
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(renderEmojiGrid).observe(eScroll);
+  }
 
   const eLayer = $("ycEmojiLayer");
-  if (eLayer) eLayer.addEventListener("click", (e) => {
-    const b = e.target.closest(".yc-emoji-cell");
-    if (!b || !b.dataset.ch) return;
-    e.stopPropagation();
-    const ch = b.dataset.ch;
-    rememberEmoji(ch);
-    const fn = emojiState.onPick || insertEmojiIntoComposer;
-    closeEmoji();
-    try { fn(ch); } catch (err) { console.error("[chat] emoji pick failed", err); }
-  });
+  if (eLayer && eScroll) {
+    eLayer.addEventListener("click", (e) => {
+      const b = e.target.closest(".yc-emoji-cell");
+      if (!b) return;
+      e.stopPropagation();
+      pickEmoji(b.dataset.ch);
+    });
+    eLayer.addEventListener("focus", () => {
+      const { active, columns } = emojiState;
+      if (active < 0) highlightEmoji(Math.floor(eScroll.scrollTop / EMOJI_CELL) * columns);
+    });
+    eLayer.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") return;
+      e.stopPropagation();
+      const { active, columns, view } = emojiState;
+      if (active < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+
+      const last = view.length - 1;
+      const rowStart = active - active % columns;
+      const rowEnd = Math.min(rowStart + columns - 1, last);
+      let next = active;
+      switch (e.key) {
+        case "ArrowLeft": next = Math.max(rowStart, active - 1); break;
+        case "ArrowRight": next = Math.min(rowEnd, active + 1); break;
+        case "ArrowUp": if (rowStart > 0) next = active - columns; break;
+        case "ArrowDown": if (rowEnd < last) next = Math.min(last, active + columns); break;
+        case "Home": next = 0; break;
+        case "End": next = last; break;
+        case "Enter":
+        case " ":
+          e.preventDefault();
+          pickEmoji(view[active]?.c);
+          return;
+        default: return;
+      }
+      e.preventDefault();
+      if (next !== active) highlightEmoji(next);
+    });
+  }
 
   const eSearch = $("ycEmojiSearch");
   if (eSearch) eSearch.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") e.stopPropagation();
+    if (!e.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        (e.key === "ArrowDown" || e.key === "ArrowUp") && emojiState.view.length && eLayer) {
+      e.preventDefault();
+      eLayer.focus({ preventScroll: true });
+    }
+  });
+  $("ycEmojiPop")?.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
     e.stopPropagation();
-    if (e.key === "Escape") { e.preventDefault(); closeEmoji(); const i = $("ycInput"); if (i) i.focus(); }
+    closeEmoji();
+    $("ycInput")?.focus({ preventScroll: true });
   });
   if (eSearch) eSearch.addEventListener("input", () => emojiSetView());
 
@@ -19469,17 +21168,28 @@ document.addEventListener("DOMContentLoaded", () => {
     e.target.value = "";
   });
 
-  const layoutToggle = $("classicChatToggle");
-  if (layoutToggle) {
-    try { classicChat = localStorage.getItem(CHAT_LAYOUT_KEY) === "classic"; } catch {}
-    if (classicChat) applyChatLayout();
-    layoutToggle.addEventListener("click", () => {
-      classicChat = !classicChat;
-      try { localStorage.setItem(CHAT_LAYOUT_KEY, classicChat ? "classic" : "workspace"); } catch {}
-      applyChatLayout();
+  try {
+    experimentalChat = localStorage.getItem(CHAT_LAYOUT_KEY) === "experimental";
+  } catch {}
+  if (experimentalChat) applyChatLayout();
+  $("experimentalChatToggle")?.addEventListener("click", () => {
+    experimentalChat = !experimentalChat;
+    try { localStorage.setItem(CHAT_LAYOUT_KEY, experimentalChat ? "experimental" : "workspace"); } catch {}
+    applyChatLayout();
+  });
+  for (const [id, unread] of [["ycAllThreadsFilter", false], ["ycUnreadThreadsFilter", true]]) {
+    $(id)?.addEventListener("click", () => {
+      unreadChatOnly = unread;
+      $("ycAllThreadsFilter")?.setAttribute("aria-pressed", String(!unread));
+      $("ycUnreadThreadsFilter")?.setAttribute("aria-pressed", String(unread));
+      filterThreads();
     });
   }
+  for (const [id, target] of [["ycRoomLatest", "ycRoomScroll"], ["ycThreadLatest", "ycThreadScroll"], ["ycNewsLatest", "ycNewsScroll"]]) {
+    $(id)?.addEventListener("click", () => scrollToBottom($(target), false));
+  }
   $("ycDmSearch")?.addEventListener("input", filterThreads);
+  $("ycPeopleSearch")?.addEventListener("input", renderPeople);
   wideChat.addEventListener("change", () => {
     if (persistentDmRail() && state.view === "dms") showView("room");
     else { placeDmList(); renderThreads(); }
@@ -19494,6 +21204,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // Drag & drop a picture onto the panel.
   const panel = $("ycPanel");
   if (panel) {
+    // Isolate the existing scrollport layout from composer and player changes.
+    for (const scroll of panel.querySelectorAll(".yc-scroll")) scroll.style.contain = "layout";
     panel.addEventListener("click", (e) => {
       if (!e.target.closest || !e.target.closest(".yc-react-picker, .yc-msg-actions")) closeReactPicker();
       if (!e.target.closest || !e.target.closest(".yc-emoji-pop, #ycEmojiBtn")) closeEmoji();
@@ -19537,6 +21249,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!slot || !main) return;
   const originalGetById = document.getElementById.bind(document);
   let searchBox = slot.querySelector('.search-container');
+  let observedHeader;
+  const headerObserver = new MutationObserver(sync);
 
   // Other app code looks up searchInput by ID; follow the live search box.
   document.getElementById = function (id) {
@@ -19548,7 +21262,13 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   function sync() {
-    const header = main.querySelector('#searchContainer');
+    const candidate = originalGetById('searchContainer');
+    const header = candidate && main.contains(candidate) ? candidate : null;
+    if (header !== observedHeader) {
+      headerObserver.disconnect();
+      if (header) headerObserver.observe(header, { childList: true, attributes: true, attributeFilter: ['style'] });
+      observedHeader = header;
+    }
     const inMain = header?.querySelector('.search-container');
     const inSlot = slot.querySelector('.search-container');
     const view = typeof currentView !== 'undefined' ? currentView : 'home';
@@ -19573,11 +21293,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  new MutationObserver(sync).observe(main, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ['style']
-  });
+  // Queue rows and other descendants update independently of the header.
+  new MutationObserver(sync).observe(main, { childList: true });
+  new MutationObserver(sync).observe(slot, { childList: true });
   sync();
-  setInterval(sync, 800);
 })();
 
 // ===================== Christmas theme + Snake easter egg =====================
@@ -19796,3 +21515,167 @@ class WinterSnakeGame {
     });
   }
 })();
+
+// Dev motion: measure only on an actual tab change, never while typing or playing.
+function prepareDevTabMotion(previous, next) {
+  if (!next || previous === next) return;
+  if (document.body.classList.contains('performance-mode') ||
+      !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+  let x = 0, y = 0;
+  if (previous && previous.parentElement === next.parentElement) {
+    const from = previous.getBoundingClientRect();
+    const to = next.getBoundingClientRect();
+    if (from.width && from.height && to.width && to.height) {
+      x = from.left + from.width / 2 - to.left - to.width / 2;
+      y = from.bottom - to.bottom;
+    }
+  }
+  next.style.setProperty('--ym-tab-x', x + 'px');
+  next.style.setProperty('--ym-tab-y', y + 'px');
+}
+
+
+
+/* Animate only small headings on a real library view change. Re-rendering a
+   playlist after a reorder, download progress and search typing stay instant. */
+function animateDevLibraryHeading(main, key, selector) {
+  if (!main || main.dataset.ymLibraryView === key) return;
+  main.dataset.ymLibraryView = key;
+  if (document.body.classList.contains('performance-mode') ||
+      !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+  const heading = main.querySelector(selector);
+  if (!heading || typeof heading.animate !== 'function') return;
+  // Animate the text inside detail heroes rather than the artwork or tracklist.
+  const hero = heading.matches('.album-hero, .layout-playlist-hero');
+  const title = hero ? heading.querySelector('h1') : heading;
+  const subtitle = hero ? title?.nextElementSibling : null;
+  [title, subtitle].forEach((target, i) => target?.animate?.([
+    { opacity: .22, translate: '0 6px' },
+    { opacity: 1, translate: '0 0' }
+  ], { duration: 245, delay: i * 40, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }));
+}
+
+
+function devMotionEnabled() {
+  return !document.body.classList.contains('performance-mode') &&
+    window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+}
+
+/* Keep unchanged digits still and preserve textContent for badge readers. */
+function updateDevCountBadge(badge, value) {
+  if (!badge) return;
+  const next = String(value);
+  const previous = badge.textContent || '';
+  if (previous === next) return;
+  const count = Number.parseInt(next, 10);
+  const previousCount = Number.parseInt(previous, 10) || 0;
+  if (!(count > previousCount) || !badge.animate || !devMotionEnabled()) {
+    badge.textContent = next;
+    return;
+  }
+  const isDigit = char => /\p{Nd}/u.test(char);
+  const oldDigits = [...previous].filter(isDigit);
+  const newDigits = [...next].filter(isDigit);
+  let digitIndex = oldDigits.length - newDigits.length;
+  const fragment = document.createDocumentFragment();
+  const animated = [];
+  for (const char of next) {
+    if (!isDigit(char) || char === oldDigits[digitIndex++]) {
+      fragment.append(char);
+      continue;
+    }
+    const digit = document.createElement('span');
+    digit.className = 'ym-count-digit';
+    digit.textContent = char;
+    fragment.append(digit);
+    animated.push(digit);
+  }
+  const digits = document.createElement('span');
+  digits.className = 'ym-count';
+  digits.append(fragment);
+  badge.replaceChildren(digits);
+  animated.forEach((digit, i) => {
+    digit.animate([
+      { opacity: .2, translate: '0 50%', scale: '.82' },
+      { opacity: 1, translate: '0 -8%', scale: '1.08', offset: .68 },
+      { opacity: 1, translate: 'none', scale: '1' }
+    ], { duration: 245, delay: i * 28, easing: 'ease-out', fill: 'backwards' });
+  });
+}
+
+function showDevInputError(input, message) {
+  if (!input.validity.customError) {
+    input.setAttribute('aria-invalid', 'true');
+    input.addEventListener('input', () => {
+      input.setCustomValidity('');
+      input.removeAttribute('aria-invalid');
+    }, { once: true });
+  }
+  input.setCustomValidity(message);
+  input.focus();
+  input.reportValidity();
+  if (!devMotionEnabled() || !input.animate) return;
+  input.devShake?.cancel();
+  input.devShake = input.animate([
+    { translate: '0' }, { translate: '-5px' }, { translate: '4px' },
+    { translate: '-2px' }, { translate: '0' }
+  ], { duration: 240 });
+}
+
+function playDevConfetti(origin) {
+  const burst = document.createElement('div');
+  burst.className = 'ym-confetti';
+  burst.setAttribute('aria-hidden', 'true');
+  burst.style.left = origin.left + origin.width / 2 + 'px';
+  burst.style.top = origin.top + origin.height / 2 + 'px';
+  document.body.querySelector('.ym-confetti')?.remove();
+  document.body.append(burst);
+  const colors = ['var(--accent)', '#74d7bd', '#ffd58a', '#a8a6ff', '#ff9cb5'];
+  const animations = Array.from({ length: 12 }, (_, i) => {
+    const piece = document.createElement('span');
+    const x = (i - 5.5) * 13;
+    const y = -34 - (i % 5) * 12;
+    piece.style.backgroundColor = colors[i % colors.length];
+    burst.append(piece);
+    return piece.animate([
+      { translate: '0 0', rotate: '0deg', opacity: 1 },
+      { translate: `${x * .75}px ${y}px`, rotate: `${x * 2}deg`, opacity: 1, offset: .44 },
+      { translate: `${x}px ${y + 62}px`, rotate: `${x * 4}deg`, opacity: 0 }
+    ], { duration: 540 + (i % 3) * 45, easing: 'ease-out' });
+  });
+  Promise.allSettled(animations.map(animation => animation.finished)).then(() => burst.remove());
+}
+
+function playDevInputDissolve(input) {
+  if (!input.value || !devMotionEnabled() || !input.animate) return;
+  const bounds = input.getBoundingClientRect();
+  if (!bounds.width) return;
+  const style = getComputedStyle(input);
+  const left = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+  const right = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+  const ghost = document.createElement('span');
+  ghost.className = 'ym-input-ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  Object.assign(ghost.style, {
+    top: bounds.top + 'px', left: bounds.left + left + 'px', height: bounds.height + 'px',
+    width: Math.max(0, bounds.width - left - right) + 'px', font: style.font,
+    color: style.color, letterSpacing: style.letterSpacing, direction: style.direction
+  });
+  document.body.querySelector('.ym-input-ghost')?.remove();
+  const text = document.createElement('span');
+  text.textContent = input.value;
+  text.style.translate = -input.scrollLeft + 'px';
+  ghost.append(text);
+  document.body.append(ghost);
+  ghost.animate([
+    { opacity: 1, filter: 'blur(0)', translate: '0 0' },
+    { opacity: 0, filter: 'blur(3px)', translate: '0 -3px' }
+  ], { duration: 190, easing: 'ease-out' }).finished.then(() => ghost.remove(), () => ghost.remove());
+}
+
+/* Close interactions immediately, even when CSS retains a visual exit frame. */
+function setDevMotionMenuOpen(menu, open) {
+  if (!menu) return;
+  if (menu.inert !== !open) menu.inert = !open;
+  if (menu.classList.contains('open') !== open) menu.classList.toggle('open', open);
+}

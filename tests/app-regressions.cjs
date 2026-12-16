@@ -17,7 +17,7 @@ const audio={currentTime:20,duration:100,volume:1,paused:false,play:async functi
 const audio2={...audio,paused:true};
 const context={console,constrainedHardware:false,requestAnimationFrame:setImmediate,syncLayoutVolume(){},document,URL,AbortSignal,AbortController,Map,Set,Date,Math,Number,Promise,setTimeout,clearTimeout,queue:[],currentTrackIndex:-1,userQueue:[],currentVolume:1,isMuted:false,previousVolume:1,isPlaying1:false,isPlaying2:false,audio,audio2,audioContext:{state:'running'},AudioEngine:{},localStorage:{setItem:(k,v)=>store.set(k,v)},lyricsManager:null,toast(){},uqRender(){},currentView:'home',getQueueSearchQuery:()=>elements.get('searchInput').value,playTrackAtIndex(){},crossfadeTickHandle:null,isCrossfading:false,confirm:()=>true,apiKey:'key'};
 vm.createContext(context);
-if (dev) {
+{
  context.document.body = {classList: {contains: () => false}};
  context.window = {matchMedia: () => ({matches: false})};
  vm.runInContext(section('function devMotionEnabled()', '/* Keep unchanged digits'), context);
@@ -48,7 +48,7 @@ await check('undo restores deleted songs without discarding later additions',()=
 await check('duration loading deduplicates requests and limits concurrency',async()=>{const q=context.QueueManager;context.queue=Array.from({length:6},(_,i)=>({uid:i,type:'import'}));const calls=new Map(),pending=[];let active=0,max=0;q.refreshSearchStatus=()=>{};q.getAudioDuration=track=>{calls.set(track.uid,(calls.get(track.uid)||0)+1);active++;max=Math.max(max,active);return new Promise(resolve=>pending.push(()=>{active--;resolve(100)}))};q.loadMissingDurations();q.loadMissingDurations();assert.equal(active,3);while(pending.length){pending.shift()();await new Promise(resolve=>setImmediate(resolve))}assert.equal(max,3);assert.equal(calls.size,6);assert([...calls.values()].every(n=>n===1));assert.equal(q.durationWorkers,0)});
 await check('latest YouTube search wins when older request finishes last',async()=>{const pending=[];context.youtubeAPI={search:(query,signal)=>new Promise(resolve=>pending.push({query,signal,resolve}))};vm.runInContext(section("let lastYouTubeSearchQuery = ''",'function addYouTubeTrack(index)'),context);elements.get('ytSearchInput').value='old';const old=context.searchYouTube();elements.get('ytSearchInput').value='new';const latest=context.searchYouTube();assert(pending[0].signal.aborted);pending[1].resolve({videos:[{video_id:'new',title:'New song',author:'Artist'}]});await latest;pending[0].resolve({videos:[{video_id:'old',title:'Old song'}]});await old;assert.equal(vm.runInContext('lastSearchVideos[0].video_id',context),'new');assert.equal(elements.get('searchResults').attrs['aria-busy'],'false')});
 await check('lyrics reset before the first timestamp and recover after seeking',()=>{const m=Object.create(context.UnifiedLyricsManager.prototype);Object.assign(m,{currentSource:'spotify',isOpen:true,currentLineIndex:1,parsedLines:[{startMs:10000},{startMs:20000},{startMs:30000}],highlightLine(index){this.currentLineIndex=index}});audio.currentTime=0;m.handleTimeUpdate();assert.equal(m.currentLineIndex,-1);audio.currentTime=25;m.handleTimeUpdate();assert.equal(m.currentLineIndex,1)});
-if (dev) context.streamingManager=vm.runInContext('new (class {activeURLs=new Set();'+section('  createPlaybackURL(file) {','  setPlaybackSource(')+'})()',context);
+context.streamingManager=vm.runInContext('new (class {activeURLs=new Set();'+section('  createPlaybackURL(file) {','  setPlaybackSource(')+'})()',context);
 await check('metadata probes release temporary URLs and audio sources',async()=>{const q=context.QueueManager;const originalURL=context.URL;let revoked=0,released=0;context.URL={createObjectURL:()=> 'blob:test',revokeObjectURL:()=>revoked++};context.Audio=class{constructor(){this.duration=123}set src(value){queueMicrotask(()=>this.onloadedmetadata?.())}removeAttribute(){released++}load(){}};const method=section('  static getAudioDuration(track) {','  static rebuild()');const Probe=vm.runInContext('(class {'+method+'})',context);assert.equal(await Probe.getAudioDuration({type:'import',file:{}}),123);assert.equal(revoked,1);assert.equal(released,1);context.URL=originalURL});
 await check('mirrored lyric highlights preserve the existing input DOM',()=>{vm.runInContext(section('function mirrorLyricsContent(source, target) {','function syncFullLyricsModes()'),context);const classes=()=>({toggle(name,value){this[name]=value},contains(name){return name==='active'}});const sourceLine={classList:classes()},targetLine={classList:classes()};const a={dataset:{lyricsRevision:'2'},querySelectorAll:()=>[sourceLine]};const b={dataset:{lyricsRevision:'2'},querySelectorAll:()=>[targetLine],set innerHTML(value){throw new Error('Focused input was recreated')}};context.mirrorLyricsContent(a,b);assert.equal(targetLine.classList.active,true)});
 
@@ -60,16 +60,13 @@ const lyricManager = () => Object.assign(Object.create(context.UnifiedLyricsMana
  updateFetchButtonVisibility(){}, renderLyrics(){this.rendered=true}, loadAmOffset(){},
  showError(title, message){this.error={title,message}}, saveLyricsToDB:async()=>{}
 });
-await check('LRC import handles repeats, fractions, offsets and instrumental gaps',()=>{
- const m=lyricManager(); const data=m.parseLocalLyrics('[offset:200]\n[00:10.50][01:20.125]Repeated\n[00:15.000]\n[ar:Artist]');
- assert.equal(data.source,'imported-lrc');assert.equal(data.lines.length,3);
- assert.equal(data.lines[0].startMs,10300);assert.equal(data.lines[1].text,'♪');assert.equal(data.lines[2].startMs,79925);
+await check('local lyrics importer is removed from the manager and settings',()=>{
+ const m=lyricManager();
+ for(const method of ['parseLocalLyrics','parseLocalTTML','chooseLyricsFile','importLyricsFile']) assert.equal(typeof m[method],'undefined');
+ const html=fs.readFileSync(require('node:path').join(__dirname,'..',dev ? 'app-dev.html' : 'app.html'),'utf8');
+ assert.doesNotMatch(html,/chooseLyricsFile|>Import lyrics</);
 });
-await check('plain lyric import preserves headings without invented timing',()=>{
- const m=lyricManager(),data=m.parseLocalLyrics('[Chorus]\nSome words');assert.equal(data.source,'imported-text');
- assert.equal(data.lines[0].text,'[Chorus]');assert.equal(data.lines[1].startMs,undefined);
- assert.throws(()=>m.parseLocalLyrics('  \n '));assert.throws(()=>m.parseLocalLyrics('[ar:Artist]'));
-});
+
 await check('am-lyrics normalization accepts word arrays and text, sorts and rejects bad timestamps',()=>{
  const m=lyricManager(),lines=m.amLinesToParsed([{text:'Later',timestamp:5000},{text:[{text:'First '},{text:'line'}],timestamp:1000},{text:'Invalid',timestamp:'bad'},{text:'Backing',timestamp:0,background:true}]);
  assert.equal(lines.length,3);assert.equal(lines[0].text,'Backing');assert.equal(lines[1].text,'First line');assert.equal(lines[1].startMs,1000);assert.equal(lines[2].index,2);assert.equal(lines[2].text,'Later');
@@ -102,11 +99,7 @@ await check('legacy featured-artist cache keys are still read',async()=>{
  m.db={transaction:()=>({objectStore:()=>({get(key){seen.push(key);const req={};queueMicrotask(()=>{req.result=key===oldId?{lyrics:'saved'}:null;req.onsuccess()});return req}})})};
  const result=await m.getLyricsFromDB(track);assert.equal(result.lyrics,'saved');assert.equal(seen[0],m.getLyricsTrackId(track));assert.equal(seen[1],oldId);
 });
-await check('import does not attach lyrics to a song selected while reading the file',async()=>{
- const m=lyricManager();context.queue=[{title:'A',artist:'A'}];context.currentTrackIndex=0;
- let resolve;const task=m.importLyricsFile({size:10,text:()=>new Promise(done=>resolve=done)});
- context.queue=[{title:'B',artist:'B'}];resolve('[00:01]Wrong song');await task;assert.equal(m.parsedLines.length,0);assert.equal(m.cache.size,0);
-});
+
 await check('Next advances with repeat one while natural ending repeats the current song',()=>{
  context.queue=[{uid:'a'},{uid:'b'}];context.currentTrackIndex=0;context.repeatMode='one';context.uqPeek=()=>-1;context.uqReturnIndex=-1;context.isShuffle=false;context.updatePlayerUIWithoutAAB=()=>{};
  let selected=-1;context.playTrackAtIndex=(_,__,index)=>selected=index;
@@ -136,7 +129,7 @@ await check('settings open without mounting the removed lyrics section',()=>{
  context.svgfile='';context.ensureHalloweenToggle=()=>{};context.lyricsManager=lyricManager();context.lyricsManager.apiKey='sensitive-key';
  vm.runInContext(section('function addLyricsSettings() {','function saveLyricsKey()'),context);
  vm.runInContext(section('class SettingsManager {','// Legacy wrappers')+'\nthis.SettingsManager=SettingsManager;',context);
- context.SettingsManager.open();assert.equal(inserted,undefined);assert.equal(typeof context.lyricsManager.importLyricsFile,'function');assert.equal(typeof context.lyricsManager.refreshAllLyrics,'function');
+ context.SettingsManager.open();assert.equal(inserted,undefined);assert.equal(typeof context.lyricsManager.importLyricsFile,'undefined');assert.equal(typeof context.lyricsManager.refreshAllLyrics,'function');
  document.querySelector=originalQuery;context.lyricsManager=null;
 });
 
