@@ -10716,7 +10716,7 @@ function toggleLyrics() {
 (function installExperimentalMotion() {
   const root=document.documentElement, media=window.matchMedia('(prefers-reduced-motion: reduce)');
   const running=new Set(), byElement=new WeakMap(), ghosts=new Set(), visuals=new WeakMap(), imageTasks=new Map(), managedArtwork=new WeakSet();
-  let enabled=false, themeFrame=0, tooltipAbort=null, tip=null, target=null, title='', timer=0, lastTip=-Infinity;
+  let enabled=false, themeFrame=0, tooltipAbort=null, tip=null, target=null, title='', timer=0, lastTip=-Infinity, crossfadeCleanup=null;
   const settle='cubic-bezier(.32,.72,0,1)';
   function active(){return enabled&&!media.matches&&!document.body?.classList.contains('performance-mode')}
   function stop(node){
@@ -10742,6 +10742,7 @@ function toggleLyrics() {
   }
   function cancel(){
     hideTip();lastTip=-Infinity;
+    crossfadeCleanup?.();
     finishFlight();
     for(const done of [...imageTasks.values()])done();
     for(const a of [...running]){const node=a.effect?.target;if(node&&byElement.get(node)===a)stop(node);else a.cancel()}running.clear();
@@ -10882,15 +10883,18 @@ function toggleLyrics() {
   // Crossfade reuses the experimental text/cover choreography, not a document
   // snapshot. The audio handoff and lyric clock are independent of image loads.
   function crossfadeVisuals(remaining,update){
+    crossfadeCleanup?.();
     const duration=Math.max(1,Math.min(650,Number(remaining)||1));
     const entries=[],animations=[],listeners=[];
     let disposed=false;
     const cleanup=()=>{
       if(disposed)return;disposed=true;
+      if(crossfadeCleanup===cleanup)crossfadeCleanup=null;
       for(const detach of listeners.splice(0))detach();
       for(const [node,a] of animations)if(byElement.get(node)===a)stop(node);
       for(const {ghost} of entries)removeGhost(ghost);
     };
+    crossfadeCleanup=cleanup;
     const run=(node,frames,options={})=>{
       if(disposed)return;
       const a=animate(node,frames,{duration,...options});
