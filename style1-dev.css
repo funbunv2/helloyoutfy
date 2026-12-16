@@ -9234,3 +9234,23 @@ html:not(.ym-experimental) .ym-exp-nav-marker,body.performance-mode .ym-exp-nav-
     transition-property:none!important;
   }
 }
+
+/* Give the animated underline its own breathing room below the toolbar glyph.
+   Reserve the same space in every navigation button to avoid a jump on selection. */
+@media (min-width:861px) and (prefers-reduced-motion:no-preference) {
+  html.ym-experimental body:not(.performance-mode) .sidebar .nav .nav-item {
+    padding-block:0 8px;
+  }
+  html.ym-experimental body:not(.performance-mode) .sidebar .nav .nav-icon {
+    flex:0 0 24px;
+    height:24px;
+  }
+  html.ym-experimental body:not(.performance-mode) .sidebar .nav .nav-icon > svg {
+    flex:none;
+    width:24px;
+    height:24px;
+  }
+  html.ym-experimental body:not(.performance-mode) .sidebar .nav .nav-item.active:not(:hover) .nav-icon {
+    transform:none;
+  }
+}
