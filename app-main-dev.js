@@ -3668,6 +3668,17 @@ isPlaying2 = false;
   }
 
   static transitionCrossfadeVisuals(session, duration, update) {
+    const motion=globalThis.window?.YoutifyExperimentalMotion;
+    if(motion?.active()){
+      // Switch the audio clock and real DOM immediately at the midpoint. Only
+      // the decorative layers animate, never the live lyric surface.
+      let applied=false;
+      const apply=()=>{if(applied||PlayerController.crossfadeSession!==session)return;applied=true;update()};
+      session.completeVisualUpdate=apply;
+      try{session.visualCleanup=motion.crossfadeVisuals(duration,apply)}
+      catch(error){console.warn('Experimental crossfade motion unavailable:',error);apply()}
+      return;
+    }
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced || !document.startViewTransition) { update(); return; }
     const ids = ['playerTitle', 'playerArtist', 'playerImg', 'miniTitle', 'miniArtist', 'miniImg',
@@ -4328,8 +4339,11 @@ function initMiniPlayer() {
     const next=this.scrollTop>100&&currentTrackIndex!==-1?true:this.scrollTop<50?false:show;
     if(next===show)return;
     const change=()=>miniPlayer.classList.toggle('show',next);
-    if(motion?.active()&&!PlayerController.crossfadeSession&&!document.body.classList.contains('full-lyrics-open'))motion.morphArtwork(document.getElementById(next?'playerImg':'miniImg'),change,()=>document.getElementById(next?'miniImg':'playerImg'));
-    else change();
+    if(motion?.active()&&!document.body.classList.contains('full-lyrics-open')){
+      const session=PlayerController.crossfadeSession;
+      session?.completeVisualUpdate?.();session?.transition?.skipTransition();session?.visualCleanup?.();
+      motion.morphArtwork(document.getElementById(next?'playerImg':'miniImg'),change,()=>document.getElementById(next?'miniImg':'playerImg'));
+    }else change();
   });
 }
 
@@ -10770,7 +10784,7 @@ function toggleLyrics() {
   function icon(node){animate(node,[{opacity:.2,scale:'.92',filter:'blur(1px)'},{opacity:1,scale:'1',filter:'none'}],{duration:155})}
   function success(node){if(byElement.has(node))return;animate(node,[{scale:'1'},{scale:'1.055',offset:.42},{scale:'1'}],{duration:220})}
   // Snapshot only small, known player visuals; never duplicate chat messages or interactive controls.
-  function snapshot(node,kind){
+  function snapshot(node,kind,track=true){
     if(!active()||!node?.isConnected||!node.getClientRects().length)return;
     const r=node.getBoundingClientRect(),s=getComputedStyle(node);
     if(!r.width||!r.height||s.visibility==='hidden')return;
@@ -10781,11 +10795,14 @@ function toggleLyrics() {
       if(!node.naturalWidth||!node.currentSrc)return;
       const img=document.createElement('img');img.src=node.currentSrc;img.alt='';
       Object.assign(img.style,{width:'100%',height:'100%',objectFit:s.objectFit,objectPosition:s.objectPosition,borderRadius:s.borderRadius});g.append(img);
+    }else if(kind==='background'){
+      if(!s.backgroundImage||s.backgroundImage==='none')return;
+      Object.assign(g.style,{backgroundImage:s.backgroundImage,backgroundSize:s.backgroundSize,backgroundPosition:s.backgroundPosition,backgroundRepeat:s.backgroundRepeat,backgroundColor:s.backgroundColor});
     }else if(kind==='icon'){
       const clone=node.cloneNode(true);clone.removeAttribute('id');clone.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
       g.style.display='flex';g.style.alignItems='center';g.style.justifyContent='center';g.append(clone);
     }else{g.textContent=node.textContent;g.style.textOverflow=s.textOverflow;g.style.padding=s.padding}
-    document.body.append(g);ghosts.add(g);visuals.set(node,g);return g;
+    document.body.append(g);ghosts.add(g);if(track)visuals.set(node,g);return g;
   }
   function fadeGhost(g,kind='text'){
     if(!g?.isConnected)return;
@@ -10861,6 +10878,74 @@ function toggleLyrics() {
       {transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',opacity:0}],{duration:340});
     const done=()=>{removeGhost(g);if(artFlight===flight)artFlight=null};
     if(a)a.finished.then(done,done);else done();
+  }
+  // Crossfade reuses the experimental text/cover choreography, not a document
+  // snapshot. The audio handoff and lyric clock are independent of image loads.
+  function crossfadeVisuals(remaining,update){
+    const duration=Math.max(1,Math.min(650,Number(remaining)||1));
+    const entries=[],animations=[],listeners=[];
+    let disposed=false;
+    const cleanup=()=>{
+      if(disposed)return;disposed=true;
+      for(const detach of listeners.splice(0))detach();
+      for(const [node,a] of animations)if(byElement.get(node)===a)stop(node);
+      for(const {ghost} of entries)removeGhost(ghost);
+    };
+    const run=(node,frames,options={})=>{
+      if(disposed)return;
+      const a=animate(node,frames,{duration,...options});
+      if(a)animations.push([node,a]);
+      return a;
+    };
+    const value=(node,kind)=>kind==='image'?node.getAttribute('src'):kind==='background'?node.style.backgroundImage:node.textContent;
+    try{
+      finishFlight();
+      const targets=[
+        ['playerTitle','text'],['playerArtist','text'],['playerImg','image'],
+        ['miniTitle','text'],['miniArtist','text'],['miniImg','image'],
+        ['heroTitle','text'],['heroArtist','text'],['heroArt','background'],
+        ['fullLyricsTitle','text'],['fullLyricsArtist','text'],['fullLyricsArt','image']
+      ];
+      for(const [id,kind] of targets){
+        const node=document.getElementById(id);
+        if(!visibleRect(node))continue;
+        if(id.startsWith('mini')&&!document.getElementById('miniPlayer')?.classList.contains('show'))continue;
+        if(id.startsWith('fullLyrics')&&!document.getElementById('fullLyricsPlayer')?.classList.contains('open'))continue;
+        stop(node);node.devTextAnimation?.cancel();node.devCoverAnimation?.cancel();
+        const ghost=snapshot(node,kind,false);
+        entries.push({node,kind,ghost,before:value(node,kind)});
+      }
+      update();
+      if(!active()){cleanup();return cleanup}
+      for(const {node,kind,ghost,before} of entries){
+        if(before===value(node,kind)||!visibleRect(node)){removeGhost(ghost);continue}
+        if(kind==='text'){
+          const a=run(ghost,[{opacity:1,translate:'0 0'},{opacity:0,translate:'0 -5px'}],{duration:Math.min(duration,Math.max(1,duration*.72)),easing:'ease-out'});
+          if(a)a.finished.then(()=>removeGhost(ghost),()=>removeGhost(ghost));else removeGhost(ghost);
+          run(node,[{opacity:.15,translate:'0 5px',clipPath:'inset(25% 0 0 0)'},{opacity:1,translate:'0 0',clipPath:'inset(0)'}]);
+        }else{
+          const reveal=()=>{
+            if(disposed)return;
+            if(ghost?.isConnected){
+              const a=run(ghost,[{opacity:1},{opacity:0}],{easing:'ease-in-out'});
+              if(a)a.finished.then(()=>removeGhost(ghost),()=>removeGhost(ghost));else removeGhost(ghost);
+            }else run(node,[{opacity:.35,scale:'.98'},{opacity:1,scale:'1'}]);
+          };
+          if(kind==='image'&&node.getAttribute('src')&&(!node.complete||!node.naturalWidth)){
+            const detach=()=>{node.removeEventListener('load',loaded);node.removeEventListener('error',failed)};
+            const loaded=()=>{detach();reveal()};
+            const failed=()=>{detach();removeGhost(ghost)};
+            listeners.push(detach);
+            node.addEventListener('load',loaded,{once:true});node.addEventListener('error',failed,{once:true});
+          }else reveal();
+        }
+      }
+      // A fixed decorative layer must not linger after its source moves.
+      const moved=e=>{if(entries.some(({node,ghost})=>ghost?.isConnected&&e.target?.contains?.(node)))cleanup()};
+      document.addEventListener('scroll',moved,true);window.addEventListener('resize',cleanup);
+      listeners.push(()=>{document.removeEventListener('scroll',moved,true);window.removeEventListener('resize',cleanup)});
+    }catch(error){cleanup();throw error}
+    return cleanup;
   }
   function indicator(previous,next){
     if(!active()||!previous||!next||previous===next||previous.parentElement!==next.parentElement)return;
@@ -10958,7 +11043,7 @@ function toggleLyrics() {
   }
   media.addEventListener?.('change',bindTooltips);
   if(document.body)new MutationObserver(bindTooltips).observe(document.body,{attributes:true,attributeFilter:['class']});
-  window.YoutifyExperimentalMotion={sync,active,animate,stop,page,indexDirection,icon,success,theme,text,replaceIcon,artwork,clearArtwork,ownsArtwork,origin,spring,springFrames,rubber,takeOffset,reply,exit,morphArtwork,indicator,captureRects,settleRects,reactionRects,reactionChange,message,searchPanel,finishFlight};
+  window.YoutifyExperimentalMotion={sync,active,animate,stop,page,indexDirection,icon,success,theme,text,replaceIcon,artwork,clearArtwork,ownsArtwork,origin,spring,springFrames,rubber,takeOffset,reply,exit,morphArtwork,indicator,captureRects,settleRects,reactionRects,reactionChange,message,searchPanel,finishFlight,crossfadeVisuals};
 })();
 
 (function () {
@@ -12594,7 +12679,7 @@ const FullLyricsPlayer = (() => {
     if (artwork && cover?.getAttribute('src') !== artwork) {
       const motion=globalThis.window?.YoutifyExperimentalMotion;
       if(motion?.active()&&!PlayerController.crossfadeSession){motionAnimations.get(cover)?.cancel();cover.onload=null;motion.artwork(cover,artwork)}
-      else {motion?.clearArtwork(cover);cover.onload=()=>animateMotion(cover,[{opacity:0},{opacity:1}]);cover.setAttribute('src',artwork)}
+      else {motion?.clearArtwork(cover);cover.onload=motion?.active()?null:()=>animateMotion(cover,[{opacity:0},{opacity:1}]);cover.setAttribute('src',artwork)}
     }
     if (!artwork && cover?.hasAttribute('src')) {globalThis.window?.YoutifyExperimentalMotion?.clearArtwork(cover);cover.removeAttribute('src')}
     cover?.setAttribute('alt', artwork ? `${track.title} album art` : '');
@@ -12924,7 +13009,9 @@ const BigLyricsMorph = (() => {
     if (opening === FullLyricsPlayer.isOpen()) return;
 
     const motion=globalThis.window?.YoutifyExperimentalMotion;
-    if(motion?.active()&&!PlayerController.crossfadeSession){
+    if(motion?.active()){
+      const session=PlayerController.crossfadeSession;
+      session?.completeVisualUpdate?.();session?.transition?.skipTransition();session?.visualCleanup?.();
       const small=()=> {
         const mini=$('miniImg'),player=$('playerImg');
         return $('miniPlayer')?.classList.contains('show')&&mini?.getClientRects().length ? mini : player;
