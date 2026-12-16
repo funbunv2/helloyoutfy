@@ -11147,11 +11147,13 @@ function toggleLyrics() {
     const r=node.getBoundingClientRect(),icon=node.querySelector('.yn-icon')?.getBoundingClientRect();
     if(!r.width||!r.height)return;
     const x=icon?Math.max(0,icon.left-r.left):12,y=icon?Math.max(0,icon.top-r.top):12;
-    const right=Math.max(0,r.width-x-(icon?.width||29)),bottom=Math.max(0,r.height-y-(icon?.height||29));
-    const collapsed={opacity:.15,clipPath:'inset('+y+'px '+right+'px '+bottom+'px '+x+'px round 14px)',scale:'.98',transformOrigin:x+'px '+y+'px'};
-    const expanded={opacity:1,clipPath:'inset(0px 0px 0px 0px round 14px)',scale:'1',transformOrigin:x+'px '+y+'px'};
+    // Do not animate clip-path on a backdrop-filter surface: some compositors
+    // render the filter's rectangular bounds beyond the rounded card.
+    const origin=(x+(icon?.width||29)/2)+'px '+(y+(icon?.height||29)/2)+'px';
+    const collapsed={opacity:0,scale:Math.max(.12,Math.min(.42,(icon?.width||29)/r.width))+' '+Math.max(.35,Math.min(.8,(icon?.height||29)/r.height)),transformOrigin:origin};
+    const expanded={opacity:1,scale:'1 1',transformOrigin:origin};
     const style=!opening&&byElement.has(node)?getComputedStyle(node):null;
-    const first=style?{opacity:style.opacity,clipPath:style.clipPath,scale:style.scale,transformOrigin:expanded.transformOrigin}:expanded;
+    const first=style?{opacity:style.opacity,scale:style.scale,transformOrigin:origin}:expanded;
     return animate(node,opening?[collapsed,expanded]:[first,collapsed],{duration:opening?320:215,easing:opening?settle:'ease-in',fill:opening?'none':'forwards'});
   }
   function playlistMorph(source,change,destination){
@@ -17829,13 +17831,12 @@ function keepChatPinnedAfterMedia(box, img) {
     });
   }
 }
-function scrollToBottom(box, smooth) {
-  if (!box) return;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      box.scrollTo({ top: box.scrollHeight, behavior: smooth ? "smooth" : "auto" });
-    });
-  });
+function scrollToBottom(box, smooth = false) {
+  if (!box || !box.clientHeight) return;
+  // Commit the scroll before the browser paints the newly visible chat.
+  // A delayed RAF would expose the oldest rows and could override user scrolling.
+  if (smooth) box.scrollTo({top:box.scrollHeight,behavior:"smooth"});
+  else box.scrollTop=box.scrollHeight;
 }
 
 function messageAction(label, glyph, action) {
@@ -18226,7 +18227,7 @@ function renderMessages(box, msgs, emptyText, force) {
 
   const changed = syncChatRows(box, want);
   if (box.dataset.rendered !== "1") box.dataset.rendered = "1";
-  if ((changed || force) && stick) scrollToBottom(box);
+  if ((changed || force || first) && stick) scrollToBottom(box);
   else if (changed) box.scrollTop = keepScroll;
   // Apply effects after final DOM ordering/scroll anchoring. No delays to insertion.
   effects.forEach(({el,oldReactions,fresh,mine,sendFrom},i)=>{
@@ -21316,7 +21317,10 @@ function refreshVisible() {
   markVisibleRead();
 }
 
+let mainScrollBeforeChat=null;
 function open(navigate) {
+  const wasOpen=panelIsOpen(),main=document.getElementById("mainContent");
+  if(!wasOpen&&main?.getClientRects().length)mainScrollBeforeChat={node:main,top:main.scrollTop,view:currentView};
   const motion=globalThis.window?.YoutifyExperimentalMotion,positions=motion?.advancedLayoutCapture();
   $("ycWorkspace").hidden = false;
   $("ycPanel").inert = false;
@@ -21330,15 +21334,18 @@ function open(navigate) {
   if (!chatLoaded) setLoading(true, state.name ? "loading chat…" : "connecting…");
   if (!state.authUid && !configLooksFake()) showGate(defaultGateMode());
   if (typeof navigate === "function") sizeMobileChat();
-  else {
-    refreshVisible();
-    const box = {thread:"ycThreadScroll", room:"ycRoomScroll", announce:"ycNewsScroll"}[state.view];
-    if (box) scrollToBottom($(box));
-  }
+  else refreshVisible();
   if (wideChat.matches && state.name && $("ycComposer").style.display !== "none") {
     $("ycInput").focus({ preventScroll: true });
   } else {
     $("ycWorkspace").focus({ preventScroll: true });
+  }
+  // Focus and the mobile height adjustment can change the scrollable area.
+  // Do the final positioning synchronously, before the first visible frame.
+  if(!wasOpen||typeof navigate==="function"){
+    sizeMobileChat();
+    const box={thread:"ycThreadScroll",room:"ycRoomScroll",announce:"ycNewsScroll"}[state.view];
+    if(box)scrollToBottom($(box));
   }
   motion?.advancedLayoutSettle(positions);
 }
@@ -21349,6 +21356,8 @@ function close(restoreFocus = false) {
   $("ycPanel").classList.remove("open");
   $("ycNavButton")?.setAttribute("aria-expanded", "false");
   document.body.classList.remove("yc-chat-open");
+  const saved=mainScrollBeforeChat;mainScrollBeforeChat=null;
+  if(saved?.node.isConnected&&saved.view===currentView&&saved.node.getClientRects().length)saved.node.scrollTop=saved.top;
   closeReactPicker();
   closeEmoji();
   closeShare();
