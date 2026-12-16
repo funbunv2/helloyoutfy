@@ -17715,8 +17715,6 @@ function renderPeople() {
 }
 
 const wideChat = window.matchMedia("(min-width: 861px)");
-const CHAT_LAYOUT_KEY = "youtify_chat_layout";
-let experimentalChat = false;
 let unreadChatOnly = false;
 
 function persistentDmRail() {
@@ -17848,7 +17846,7 @@ function filterThreads() {
   const box = $("ycDmList");
   if (!box) return;
   const query = ($("ycDmSearch")?.value || "").trim().toLocaleLowerCase();
-  const unreadOnly = experimentalChat && unreadChatOnly;
+  const unreadOnly = unreadChatOnly;
   const searchEmpty = box.querySelector(".yc-search-empty");
   const rows = box.querySelectorAll("[data-thread-name]");
   let match = false;
@@ -20623,13 +20621,11 @@ function paintBioCount() {
 /* ---------- panel open/close ---------- */
 function applyChatLayout() {
   const panel = $("ycPanel");
-  document.body.classList.toggle("yc-experimental-chat", experimentalChat);
-  $("experimentalChatToggle")?.setAttribute("aria-checked", String(experimentalChat));
-  if (!experimentalChat) unreadChatOnly = false;
+  document.body.classList.toggle("yc-experimental-chat", true);
   $("ycAllThreadsFilter")?.setAttribute("aria-pressed", String(!unreadChatOnly));
   $("ycUnreadThreadsFilter")?.setAttribute("aria-pressed", String(unreadChatOnly));
   const heading = panel.querySelector(".yc-head h2");
-  if (heading) heading.textContent = experimentalChat ? "Messages" : "Conversations";
+  if (heading) heading.textContent = "Messages";
 
   closeReactPicker();
   closeEmoji();
@@ -21168,15 +21164,8 @@ document.addEventListener("DOMContentLoaded", () => {
     e.target.value = "";
   });
 
-  try {
-    experimentalChat = localStorage.getItem(CHAT_LAYOUT_KEY) === "experimental";
-  } catch {}
-  if (experimentalChat) applyChatLayout();
-  $("experimentalChatToggle")?.addEventListener("click", () => {
-    experimentalChat = !experimentalChat;
-    try { localStorage.setItem(CHAT_LAYOUT_KEY, experimentalChat ? "experimental" : "workspace"); } catch {}
-    applyChatLayout();
-  });
+  // The redesigned chat is the only layout. Ignore old saved layout preferences.
+  applyChatLayout();
   for (const [id, unread] of [["ycAllThreadsFilter", false], ["ycUnreadThreadsFilter", true]]) {
     $(id)?.addEventListener("click", () => {
       unreadChatOnly = unread;
