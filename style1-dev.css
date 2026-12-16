@@ -9095,66 +9095,110 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 body.performance-mode #ycProfileDetails .yc-eq i { animation: none; }
 
 
-/* Experimental animation refinements — opt in from Settings > Appearance.
-   Existing motion is unchanged when disabled. Never animate the audio clock,
-   scrolling message lists, or pointer-held layout/seek positions. */
-@media (prefers-reduced-motion: no-preference) {
+/* Experimental motion studies — opt in from Settings > Appearance.
+   Baseline release and non-experimental styles are preserved above. */
+.ym-exp-ghost {
+  position:fixed; z-index:2147482000; pointer-events:none; user-select:none;
+  overflow:hidden; box-sizing:border-box; margin:0; display:block;
+}
+.ym-exp-ghost img { display:block; }
+.ym-exp-tooltip {
+  position:fixed; z-index:2147483000; pointer-events:none; user-select:none;
+  max-width:min(300px,calc(100vw - 16px)); padding:6px 10px;
+  border:1px solid var(--layout-edge,var(--border));
+  border-radius:8px; color:var(--layout-ink,var(--text-primary));
+  background:var(--layout-solid,var(--bg-elevated,var(--bg-secondary)));
+  box-shadow:0 4px 12px #0004; font-family:inherit; font-weight:500;
+  font-size:12px; line-height:1.3; overflow-wrap:anywhere;
+}
+@media (prefers-reduced-motion:no-preference) {
   html.ym-experimental body:not(.performance-mode) {
-    --ym-spring: cubic-bezier(.22,1,.36,1);
-    --ym-settle: cubic-bezier(.22,1,.36,1);
-    --ym-fast: 150ms;
-    --ym-normal: 220ms;
+    --ym-spring:cubic-bezier(.32,.72,0,1);
+    --ym-settle:cubic-bezier(.32,.72,0,1);
+    --ym-fast:150ms; --ym-normal:220ms;
+    --ym-exp-move:cubic-bezier(.77,0,.175,1);
   }
-  html.ym-experimental body:not(.performance-mode) :is(.btn,.player-btn,.volume-btn,.queue-utility-btn,.queue-action-btn,.yc-send,.yc-attach,.yc-react,.app-dialog-close,.sidecar-icon-button):not(:disabled):not([aria-disabled="true"]):active {
-    scale: .97;
-    transition: scale 150ms ease-out;
+  html.ym-experimental body:not(.performance-mode) :is(.btn,.player-btn,.volume-btn,.queue-utility-btn,.queue-action-btn,.yc-send,.yc-attach,.yc-react,.app-dialog-close,.sidecar-icon-button,.settings-tab,.yc-tab,.color-swatch):not(:disabled):not([aria-disabled="true"]):active {
+    scale:.97; transition:scale 150ms ease-out;
   }
-  html.ym-experimental body:not(.performance-mode) :is(.player-btn,.volume-btn,.queue-utility-btn,.queue-action-btn,.yc-send,.yc-attach,.app-dialog-close,.sidecar-icon-button):active > svg {
-    scale: 1;
+  html.ym-experimental body:not(.performance-mode) :is(.player-btn,.volume-btn,.queue-utility-btn,.queue-action-btn,.yc-send,.yc-attach,.app-dialog-close,.sidecar-icon-button):active > svg {scale:1}
+  html.ym-experimental body:not(.performance-mode) .toggle-slider .slider-thumb {
+    transition:transform 220ms var(--ym-exp-move),scale 150ms ease-out,background-color 150ms ease-out;
   }
-  html.ym-experimental body:not(.performance-mode) .toggle-slider:not(:disabled):active .slider-thumb {
-    scale: 1.12 .9;
-  }
+  html.ym-experimental body:not(.performance-mode) .toggle-slider:not(:disabled):active .slider-thumb {scale:1.12 .92}
   @keyframes ym-exp-dialog-in {
-    from { opacity: 0; scale: .97; translate: 0 4px; }
-    to { opacity: 1; scale: 1; translate: 0 0; }
+    from {opacity:0;scale:.97;translate:0 4px}
+    to {opacity:1;scale:1;translate:0 0}
   }
   html.ym-experimental body:not(.performance-mode) :is(.app-dialog-overlay.active > .app-dialog,dialog.app-dialog[open],.modal-overlay.active > .modal) {
-    animation: ym-exp-dialog-in 220ms cubic-bezier(.32,.72,0,1);
+    animation:ym-exp-dialog-in 220ms var(--ym-settle);
   }
-  html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu) {
-    --ym-menu-start: .95;
+  @keyframes ym-exp-menu-in {
+    from {opacity:0;scale:.95}
+    to {opacity:1;scale:1}
   }
-  @supports (transition-behavior: allow-discrete) {
-    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu) {
-      transition: opacity 150ms ease,scale 176ms var(--ym-settle),display 176ms allow-discrete,visibility 176ms allow-discrete;
+  html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu,#trackContextMenu,.uq-menu) {
+    --ym-menu-start:.95;
+    transform-origin:var(--ym-exp-origin,50% bottom);
+  }
+  html.ym-experimental body:not(.performance-mode) :is(#queueOverflowMenu,.queue-sort-menu,#trackContextMenu) {transform-origin:var(--ym-exp-origin,top right)}
+  html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu,#trackContextMenu).open {
+    animation:ym-exp-menu-in 220ms var(--ym-settle);
+  }
+  @supports (transition-behavior:allow-discrete) {
+    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu,#trackContextMenu) {
+      animation:none; opacity:0; scale:.95; pointer-events:none;
+      transition:opacity 140ms ease-in,scale 176ms var(--ym-settle),display 176ms allow-discrete,visibility 176ms allow-discrete;
     }
-    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu):not(.open) {
-      scale: .95;
-    }
-    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu).open {
-      scale: 1;
-      animation: none;
-      transition: opacity 170ms ease,scale 220ms var(--ym-settle),display 220ms allow-discrete,visibility 220ms allow-discrete;
+    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu,#trackContextMenu).open {
+      animation:none; opacity:1;scale:1;pointer-events:auto;
+      transition:opacity 170ms ease-out,scale 220ms var(--ym-settle),display 220ms allow-discrete,visibility 220ms allow-discrete;
     }
     @starting-style {
-      html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu).open { scale: .95; opacity: 0; }
+      html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu,#trackContextMenu).open {scale:.95;opacity:0}
     }
   }
-  @keyframes ym-exp-reply-in {
-    from { opacity: 0; clip-path: inset(0 0 100% 0); translate: 0 3px; }
-    to { opacity: 1; clip-path: inset(0); translate: 0 0; }
+  /* Short, capped stagger, never stagger message history or large emoji grids. */
+  @keyframes ym-exp-row-in {
+    from {opacity:0;translate:0 -3px}
+    to {opacity:1;translate:0 0}
   }
-  html.ym-experimental body:not(.performance-mode) #ycComposeChip[style*="display: flex"] {
-    animation: ym-exp-reply-in 200ms var(--ym-settle);
+  html.ym-experimental body:not(.performance-mode) :is(#queueOverflowMenu,.queue-sort-menu,#trackContextMenu,#ycReactPicker).open > button:not(:focus-visible) {
+    animation:ym-exp-row-in 160ms var(--ym-settle) var(--ym-exp-delay,0ms) backwards;
   }
+  html.ym-experimental body:not(.performance-mode) :is(#queueOverflowMenu,.queue-sort-menu,#trackContextMenu,#ycReactPicker) > button:nth-child(2) {--ym-exp-delay:30ms}
+  html.ym-experimental body:not(.performance-mode) :is(#queueOverflowMenu,.queue-sort-menu,#trackContextMenu,#ycReactPicker) > button:nth-child(3) {--ym-exp-delay:60ms}
+  html.ym-experimental body:not(.performance-mode) :is(#queueOverflowMenu,.queue-sort-menu,#trackContextMenu,#ycReactPicker) > button:nth-child(4) {--ym-exp-delay:90ms}
+  html.ym-experimental body:not(.performance-mode) :is(#queueOverflowMenu,.queue-sort-menu,#trackContextMenu,#ycReactPicker) > button:nth-child(n+5) {--ym-exp-delay:120ms}
+  html.ym-experimental body:not(.performance-mode) #ycComposeChip {animation:none; overflow:clip}
   html.ym-experimental body:not(.performance-mode) .yc-react {
-    transition: scale 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out;
+    transition:scale 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out;
   }
-  html.ym-experimental body:not(.performance-mode) :is(.yc-react.mine,.yc-news-react-add):active {
-    scale: .97;
+  html.ym-experimental body:not(.performance-mode) .uq-reordering .uq-item:not(.uq-lifting) {transition:transform 180ms var(--ym-exp-move)}
+  /* Only visual handles rubber-band. The saved layout always stays in bounds. */
+  html.ym-experimental body:not(.performance-mode) #devLayoutCanvas[data-dragging] .dev-piece {
+    translate:var(--ym-exp-drag-x,0px) var(--ym-exp-drag-y,0px); transition:none;
+  }
+  html.ym-experimental body:not(.performance-mode) :is(.uq-lifting,#progressBar.is-dragging,.volume-slider.is-dragging,#fullLyricsProgress.is-dragging) {transition:none}
+  html.ym-experimental body:not(.performance-mode) #ynStack .ym-success-check {animation-duration:250ms;animation-delay:30ms}
+  @keyframes ym-exp-confirm {0%,100%{scale:1}45%{scale:1.08}}
+  html.ym-experimental body:not(.performance-mode) #ynStack .ym-favorite-heart {animation:ym-exp-confirm 220ms ease-out}
+  /* Native details: animate auto height only for the small settings/profile disclosure. */
+  @supports (interpolate-size:allow-keywords) and selector(details::details-content) {
+    html.ym-experimental body:not(.performance-mode) :is(.settings-api-help,.yc-edit-disclosure) {
+      interpolate-size:allow-keywords;
+    }
+    html.ym-experimental body:not(.performance-mode) :is(.settings-api-help,.yc-edit-disclosure)::details-content {
+      block-size:0;overflow:clip;opacity:0;
+      transition:block-size 176ms var(--ym-exp-move),opacity 140ms ease,content-visibility 176ms allow-discrete;
+    }
+    html.ym-experimental body:not(.performance-mode) :is(.settings-api-help,.yc-edit-disclosure)[open]::details-content {
+      block-size:auto;opacity:1;
+      transition:block-size 220ms var(--ym-exp-move),opacity 180ms ease,content-visibility 220ms allow-discrete;
+    }
   }
 }
-html.ym-theme-switching *,html.ym-theme-switching *::before,html.ym-theme-switching *::after {
-  transition: none !important;
-}
+html.ym-theme-switching *,html.ym-theme-switching *::before,html.ym-theme-switching *::after {transition:none !important}
+html:not(.ym-experimental) :is(.ym-exp-ghost,.ym-exp-tooltip),
+body.performance-mode :is(.ym-exp-ghost,.ym-exp-tooltip) {display:none!important}
+@media (prefers-reduced-motion:reduce) { :is(.ym-exp-ghost,.ym-exp-tooltip){display:none!important} }

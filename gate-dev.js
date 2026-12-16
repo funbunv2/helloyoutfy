@@ -476,6 +476,7 @@ function setupLayoutEditor() {
     draft[id] = fit(r);
     markEdited();
     paint();
+    return v;
   }
   function registerHandle(id,label) {
     nodes[id].dataset.layoutPiece = id;
@@ -500,22 +501,53 @@ function setupLayoutEditor() {
       e.preventDefault();
       handle.focus({preventScroll:true});
       select(id);
-      drag = {pointer:e.pointerId, base:{...draft[id]}, x:e.clientX,y:e.clientY,resize:e.target===grip};
+      const motion=window.YoutifyExperimentalMotion;
+      const offset=motion?.takeOffset(handle)||{x:0,y:0};
+      drag = {pointer:e.pointerId,base:{...draft[id]},x:e.clientX,y:e.clientY,resize:e.target===grip,
+        offsetX:offset.x,offsetY:offset.y,lastX:e.clientX,lastY:e.clientY,time:performance.now(),vx:0,vy:0,edgeX:offset.x,edgeY:offset.y};
+      if(motion?.active()&&!drag.resize){
+        handle.style.setProperty('--ym-exp-drag-x',offset.x+'px');handle.style.setProperty('--ym-exp-drag-y',offset.y+'px');
+      }
       handle.setPointerCapture(e.pointerId);
       dialog.dataset.dragging = "";
     };
+    function updateDrag(e){
+      const d=drag, motion=window.YoutifyExperimentalMotion;
+      const now=performance.now(),dt=now-d.time;
+      if(dt>0&&dt<100){d.vx=(e.clientX-d.lastX)*1000/dt;d.vy=(e.clientY-d.lastY)*1000/dt}
+      else{d.vx=0;d.vy=0}
+      d.time=now;d.lastX=e.clientX;d.lastY=e.clientY;
+      const enhanced=motion?.active()&&!d.resize;
+      const dx=e.clientX-d.x+(enhanced?d.offsetX:0),dy=e.clientY-d.y+(enhanced?d.offsetY:0);
+      const size=change(id,d.base,dx,dy,d.resize);
+      if(enhanced){
+        const w=size.w||1,h=size.h||1;
+        const x=d.base.x*w+dx,y=d.base.y*h+dy,maxX=Math.max(0,(1-d.base.w)*w),maxY=Math.max(0,(1-d.base.h)*h);
+        d.edgeX=motion.rubber(x,0,maxX)-Math.max(0,Math.min(maxX,x));
+        d.edgeY=motion.rubber(y,0,maxY)-Math.max(0,Math.min(maxY,y));
+        handle.style.setProperty('--ym-exp-drag-x',d.edgeX+'px');handle.style.setProperty('--ym-exp-drag-y',d.edgeY+'px');
+      }else{d.edgeX=0;d.edgeY=0;handle.style.removeProperty('--ym-exp-drag-x');handle.style.removeProperty('--ym-exp-drag-y')}
+    }
+    function finishDrag(settle){
+      const d=drag;drag=null;delete dialog.dataset.dragging;
+      handle.style.removeProperty('--ym-exp-drag-x');handle.style.removeProperty('--ym-exp-drag-y');
+      if(settle&&d&&!d.resize)window.YoutifyExperimentalMotion?.spring(handle,d.edgeX,d.edgeY,d.vx,d.vy);
+    }
     handle.onpointermove = e => {
-      if (drag?.pointer===e.pointerId && handle.hasPointerCapture(e.pointerId))
-        change(id,drag.base,e.clientX-drag.x,e.clientY-drag.y,drag.resize);
+      if(drag?.pointer===e.pointerId&&handle.hasPointerCapture(e.pointerId))updateDrag(e);
     };
     handle.onpointerup = e => {
-      if (drag?.pointer === e.pointerId)
-        change(id,drag.base,e.clientX-drag.x,e.clientY-drag.y,drag.resize);
+      if(drag?.pointer===e.pointerId){
+        const velocity={vx:drag.vx,vy:drag.vy,time:drag.time};
+        updateDrag(e);
+        if(performance.now()-velocity.time<100){drag.vx=velocity.vx;drag.vy=velocity.vy}
+        finishDrag(true);
+      }
     };
     handle.onpointercancel = e => {
-      if (drag?.pointer === e.pointerId) { draft[id]=drag.base; paint(); }
+      if(drag?.pointer===e.pointerId){draft[id]=drag.base;paint();finishDrag(false)}
     };
-    handle.onlostpointercapture = () => { drag=null; delete dialog.dataset.dragging; };
+    handle.onlostpointercapture = () => { if(drag)finishDrag(false); };
     handle.onkeydown = e => {
       const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
       if (!delta) return;
@@ -620,7 +652,14 @@ function setupLayoutEditor() {
     window.YoutifyNotificationLayout?.finish(true);
     restore(); dialog.close();
   };
-  dialog.onclose = () => { window.YoutifyNotificationLayout?.finish(false); drag=null; draft=null; delete dialog.dataset.dragging; status.textContent=""; paint(); };
+  dialog.onclose = () => {
+    window.YoutifyNotificationLayout?.finish(false);
+    for(const handle of Object.values(handles)){
+      window.YoutifyExperimentalMotion?.stop(handle);
+      handle.style.removeProperty('--ym-exp-drag-x');handle.style.removeProperty('--ym-exp-drag-y');
+    }
+    drag=null; draft=null; delete dialog.dataset.dragging; status.textContent=""; paint();
+  };
   // The same normalized layout survives zoom and breakpoint changes.
   window.addEventListener("resize",paint);
   compact.addEventListener("change",paint);
