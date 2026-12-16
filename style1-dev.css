@@ -9202,3 +9202,21 @@ html.ym-theme-switching *,html.ym-theme-switching *::before,html.ym-theme-switch
 html:not(.ym-experimental) :is(.ym-exp-ghost,.ym-exp-tooltip),
 body.performance-mode :is(.ym-exp-ghost,.ym-exp-tooltip) {display:none!important}
 @media (prefers-reduced-motion:reduce) { :is(.ym-exp-ghost,.ym-exp-tooltip){display:none!important} }
+
+
+/* Dev continuity pass: scoped to the experimental toggle. */
+.ym-exp-nav-marker {position:fixed;z-index:2147482001;width:16px;height:2px;border-radius:2px;background:var(--layout-focus,var(--accent));pointer-events:none}
+.ym-exp-art-flight {z-index:2147482002;will-change:transform,opacity}
+html:not(.ym-experimental) .ym-exp-nav-marker,body.performance-mode .ym-exp-nav-marker{display:none!important}
+@media (prefers-reduced-motion:reduce){.ym-exp-nav-marker{display:none!important}}
+@media (prefers-reduced-motion:no-preference){
+  html.ym-experimental body:not(.performance-mode) :is(#settingsModal .settings-tab[aria-selected="true"],#ycPanel .yc-tab.active)::after{animation:none}
+  html.ym-experimental body:not(.performance-mode) .ym-exp-marker-moving :is(.settings-tab[aria-selected="true"],.yc-tab.active,.nav-item.active)::after{opacity:0}
+  html.ym-experimental body:not(.performance-mode) .nav-item{position:relative}
+  html.ym-experimental body:not(.performance-mode) .nav-item.active::after{
+    content:'';position:absolute;pointer-events:none;inset-inline-start:calc(50% - 8px);bottom:2px;
+    width:16px;height:2px;border-radius:2px;background:var(--layout-focus,var(--accent))
+  }
+  html.ym-experimental body:not(.performance-mode) .ym-exp-marker-moving .nav-item.active::after{opacity:0}
+  html.ym-experimental body:not(.performance-mode) #settingsModal .settings-page:not([hidden]){animation:none}
+}

@@ -595,11 +595,14 @@ function setupLayoutEditor() {
     const value = presets.value;
     presetDelete.disabled = !value.startsWith("custom:");
     if (!value) return;
+    const motion=window.YoutifyExperimentalMotion;
+    const positions=motion?.active()?motion.captureRects(Object.values(handles)):null;
     const custom = customPresets.find(p => "custom:"+p.id === value);
     if (custom) { draft = normalizeLayout(custom.layout); presetName.value = custom.name; reset = false; }
     else { draft=presetLayout(value); presetName.value=""; reset=value==="default"; }
     status.textContent="";
     paint();
+    if(positions)motion.settleRects(positions);
   };
   dialog.querySelector("[data-preset-save]").onclick = () => {
     const name = presetName.value.trim();
