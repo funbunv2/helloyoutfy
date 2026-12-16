@@ -2652,6 +2652,7 @@ class ThemeManager {
   }
 
   static change(theme) {
+    globalThis.window?.YoutifyExperimentalMotion?.theme();
     document.getElementById('ctb').innerText = "Create Theme";
     ThemeManager.clearAABInlineOverrides();
     ThemeManager.hideBlobs();
@@ -3548,6 +3549,7 @@ isPlaying2 = false;
     btn.innerHTML = playing
       ? `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`
       : `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
+    if (globalThis.window?.YoutifyExperimentalMotion?.active()) window.YoutifyExperimentalMotion.icon(btn.querySelector("svg"));
   }
 
   static updateVolumeUI() {
@@ -6513,7 +6515,10 @@ class SettingsManager {
 
   static selectSection(tab, modal) {
     if (tab.getAttribute('aria-selected') === 'true') return;
-    prepareDevTabMotion(modal.querySelector('.settings-tab[aria-selected="true"]'), tab);
+    const previous = modal.querySelector('.settings-tab[aria-selected="true"]');
+    const motion = globalThis.window?.YoutifyExperimentalMotion;
+    const direction = motion?.active() ? motion.indexDirection([...modal.querySelectorAll('.settings-tab')], previous, tab) : 1;
+    prepareDevTabMotion(previous, tab);
     modal.querySelectorAll('.settings-tab').forEach(item => {
       const selected = item === tab;
       item.setAttribute('aria-selected', String(selected));
@@ -6521,6 +6526,7 @@ class SettingsManager {
       document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
     });
     modal.querySelector('.settings-content').scrollTop = 0;
+    if (motion?.active()) motion.page(document.getElementById(tab.getAttribute('aria-controls')), direction);
   }
 
   static handleKeydown(event, modal) {
@@ -10646,10 +10652,78 @@ function toggleLyrics() {
 // ============================================================================
 // DEV SETTINGS PREFERENCES
 // ============================================================================
+
+/* Experimental motion is opt-in and independent of the existing dev motion.
+   Only real state changes animate. No polling, scroll listeners, or audio-clock changes. */
+(function installExperimentalMotion() {
+  const root = document.documentElement;
+  const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const running = new Set();
+  const byElement = new WeakMap();
+  let enabled = false, themeFrame = 0;
+  const settle = 'cubic-bezier(.22,1,.36,1)';
+  function active() {
+    return enabled && !media.matches && !document.body?.classList.contains('performance-mode');
+  }
+  function cancel() {
+    for (const animation of running) animation.cancel();
+    running.clear();
+  }
+  function sync(value) {
+    enabled = value === true;
+    root.classList.toggle('ym-experimental', enabled);
+    if (!active()) cancel();
+  }
+  function animate(node, frames, options = {}) {
+    if (!active() || !node?.animate || !node.isConnected) return;
+    byElement.get(node)?.cancel();
+    const a = node.animate(frames, { duration: 200, easing: settle, ...options });
+    byElement.set(node, a);
+    running.add(a);
+    const cleanup = () => {
+      running.delete(a);
+      if (byElement.get(node) === a) byElement.delete(node);
+    };
+    a.finished.then(cleanup, cleanup);
+    return a;
+  }
+  function page(node, direction) {
+    if (!node) return;
+    animate(node, [
+      { opacity: .35, translate: (direction < 0 ? -12 : 12) + 'px 0' },
+      { opacity: 1, translate: '0 0' }
+    ], { duration: 215 });
+  }
+  function indexDirection(items, from, to) {
+    const a = items.indexOf(from), b = items.indexOf(to);
+    return a >= 0 && b >= 0 && b < a ? -1 : 1;
+  }
+  function icon(node) {
+    animate(node, [{ opacity: .25, scale: '.90', filter: 'blur(1px)' },
+      { opacity: 1, scale: '1', filter: 'none' }], { duration: 150 });
+  }
+  function success(node) {
+    animate(node, [{ scale: '1' }, { scale: '1.055', offset: .45 }, { scale: '1' }], { duration: 180 });
+  }
+  function theme() {
+    if (!active()) return;
+    root.classList.add('ym-theme-switching');
+    cancelAnimationFrame(themeFrame);
+    themeFrame = requestAnimationFrame(() => {
+      themeFrame = requestAnimationFrame(() => root.classList.remove('ym-theme-switching'));
+    });
+  }
+  media.addEventListener?.('change', () => { if (!active()) cancel(); });
+  if (document.body) new MutationObserver(() => { if (!active()) cancel(); })
+    .observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  window.YoutifyExperimentalMotion = { sync, active, page, indexDirection, icon, success, theme };
+})();
+
 (function () {
   const options = {
     restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
-    hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false }
+    hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false },
+    experimentalMotion: { key: 'youtify_dev_experimental_motion_v2', id: 'experimentalMotionBtn', defaultOn: false }
   };
   const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
     try { const saved = localStorage.getItem(option.key); return [name, saved === null ? option.defaultOn !== false : saved === 'on']; }
@@ -10660,6 +10734,7 @@ function toggleLyrics() {
   let source = 'auto';
   try { const saved = localStorage.getItem(sourceKey); if (sources.has(saved)) source = saved; } catch {}
   function sync() {
+    window.YoutifyExperimentalMotion?.sync(values.experimentalMotion);
     const select = document.getElementById('preferredLyricsSource');
     if (select) select.value = source;
     for (const [name, option] of Object.entries(options)) {
@@ -18280,6 +18355,7 @@ function showView(v) {
   // Desktop already has a permanent DM list; legacy back actions return to Room.
   if (v === "dms" && persistentDmRail()) v = "room";
   // Retract typing before anything clears the scope we'd be retracting from.
+  const previousView = state.view;
   if (v !== state.view) stopTyping();
 
   // Leaving a DM for good? stop listening, otherwise its messages keep
@@ -18308,6 +18384,11 @@ function showView(v) {
     if (el) el.style.display = k === v ? "flex" : "none";
   });
 
+  const motion = globalThis.window?.YoutifyExperimentalMotion;
+  if (v !== previousView && motion?.active()) {
+    const order = ["gate", "room", "dms", "announce", "people", "me", "profile", "thread", "group", "newgroup"];
+    motion.page($(map[v]), motion.indexDirection(order, previousView, v));
+  }
   const chatTabs = [...document.querySelectorAll(".yc-tab")];
   const isActiveChatTab = (t) => {
     const key = t.dataset.tab;
@@ -19151,6 +19232,13 @@ async function toggleReaction(m, emoji, news = false) {
     if (mine) await remove(ref(db, path));
     else await set(ref(db, path), true);
     if (!news) bumpOpenThreadMeta();
+    // Acknowledge only a successful write; no optimistic count changes.
+    if (!mine && globalThis.window?.YoutifyExperimentalMotion?.active()) {
+      const view = $(news ? "ycViewNews" : state.view === "room" ? "ycViewRoom" : "ycViewThread");
+      const row = [...(view?.querySelectorAll(".yc-msg[data-key]") || [])].find(el => el.dataset.key === m.key);
+      const chip = row?.querySelector(".yc-react.mine");
+      if (chip) window.YoutifyExperimentalMotion.success(chip);
+    }
   } catch (err) {
     console.error("[chat] reaction failed", err);
     say("Couldn't save that reaction.");

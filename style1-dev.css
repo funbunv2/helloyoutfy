@@ -9093,3 +9093,68 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
   #ycProfileDetails .yc-eq i { animation: none; }
 }
 body.performance-mode #ycProfileDetails .yc-eq i { animation: none; }
+
+
+/* Experimental animation refinements — opt in from Settings > Appearance.
+   Existing motion is unchanged when disabled. Never animate the audio clock,
+   scrolling message lists, or pointer-held layout/seek positions. */
+@media (prefers-reduced-motion: no-preference) {
+  html.ym-experimental body:not(.performance-mode) {
+    --ym-spring: cubic-bezier(.22,1,.36,1);
+    --ym-settle: cubic-bezier(.22,1,.36,1);
+    --ym-fast: 150ms;
+    --ym-normal: 220ms;
+  }
+  html.ym-experimental body:not(.performance-mode) :is(.btn,.player-btn,.volume-btn,.queue-utility-btn,.queue-action-btn,.yc-send,.yc-attach,.yc-react,.app-dialog-close,.sidecar-icon-button):not(:disabled):not([aria-disabled="true"]):active {
+    scale: .97;
+    transition: scale 150ms ease-out;
+  }
+  html.ym-experimental body:not(.performance-mode) :is(.player-btn,.volume-btn,.queue-utility-btn,.queue-action-btn,.yc-send,.yc-attach,.app-dialog-close,.sidecar-icon-button):active > svg {
+    scale: 1;
+  }
+  html.ym-experimental body:not(.performance-mode) .toggle-slider:not(:disabled):active .slider-thumb {
+    scale: 1.12 .9;
+  }
+  @keyframes ym-exp-dialog-in {
+    from { opacity: 0; scale: .97; translate: 0 4px; }
+    to { opacity: 1; scale: 1; translate: 0 0; }
+  }
+  html.ym-experimental body:not(.performance-mode) :is(.app-dialog-overlay.active > .app-dialog,dialog.app-dialog[open],.modal-overlay.active > .modal) {
+    animation: ym-exp-dialog-in 220ms cubic-bezier(.32,.72,0,1);
+  }
+  html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu) {
+    --ym-menu-start: .95;
+  }
+  @supports (transition-behavior: allow-discrete) {
+    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu) {
+      transition: opacity 150ms ease,scale 176ms var(--ym-settle),display 176ms allow-discrete,visibility 176ms allow-discrete;
+    }
+    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu):not(.open) {
+      scale: .95;
+    }
+    html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu).open {
+      scale: 1;
+      animation: none;
+      transition: opacity 170ms ease,scale 220ms var(--ym-settle),display 220ms allow-discrete,visibility 220ms allow-discrete;
+    }
+    @starting-style {
+      html.ym-experimental body:not(.performance-mode) :is(#ycReactPicker,#ycSharePop,#ycEmojiPop,#queueOverflowMenu,.queue-sort-menu).open { scale: .95; opacity: 0; }
+    }
+  }
+  @keyframes ym-exp-reply-in {
+    from { opacity: 0; clip-path: inset(0 0 100% 0); translate: 0 3px; }
+    to { opacity: 1; clip-path: inset(0); translate: 0 0; }
+  }
+  html.ym-experimental body:not(.performance-mode) #ycComposeChip[style*="display: flex"] {
+    animation: ym-exp-reply-in 200ms var(--ym-settle);
+  }
+  html.ym-experimental body:not(.performance-mode) .yc-react {
+    transition: scale 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out;
+  }
+  html.ym-experimental body:not(.performance-mode) :is(.yc-react.mine,.yc-news-react-add):active {
+    scale: .97;
+  }
+}
+html.ym-theme-switching *,html.ym-theme-switching *::before,html.ym-theme-switching *::after {
+  transition: none !important;
+}
