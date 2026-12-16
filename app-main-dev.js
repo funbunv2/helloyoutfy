@@ -2353,11 +2353,13 @@ class AudioEngine {
   }
 
   static toggleEffects() {
+    const motion=globalThis.window?.YoutifyExperimentalMotion,positions=motion?.advancedLayoutCapture();
     const panel = document.getElementById('effectsPanel');
     const isOpen = panel.classList.contains('open');
     panel.classList.toggle('open', !isOpen);
     document.body.classList.toggle('effects-open', !isOpen);
     if (!isOpen && !audioContext) AudioEngine.init();
+    motion?.advancedLayoutSettle(positions);
   }
 
 }
@@ -3846,6 +3848,7 @@ isPlaying2 = false;
         lyricsManager?.updateLyricPreloads();
         rebindAudioListeners();
         updatePlayerUIWithoutAAB(queue[currentTrackIndex]);
+        if(globalThis.window?.YoutifyExperimentalMotion?.advancedActive()&&albumArtBackground)ThemeManager.applyAlbumColors(queue[currentTrackIndex]);
         FullLyricsPlayer.syncTrackInfo();
         if (lyricsManager) void lyricsManager.onTrackChange().catch(error => console.warn('Lyrics track change failed', error));
         PlayerController.highlightCurrentTrack();
@@ -4315,10 +4318,12 @@ function togglePerformanceMode() {
 }
 
 function toggleSidebarPosition() {
+  const motion=globalThis.window?.YoutifyExperimentalMotion,positions=motion?.advancedLayoutCapture();
   sidebarBottom = !sidebarBottom;
   localStorage.setItem('youtify_sidebar_bottom', sidebarBottom ? 'on' : 'off');
   if (sidebarPosButton) sidebarPosButton.setAttribute('aria-checked', sidebarBottom ? 'true' : 'false');
   document.body.classList.toggle('sidebar-bottom', sidebarBottom);
+  motion?.advancedLayoutSettle(positions);
 }
 
 // ============================================================================
@@ -11024,7 +11029,7 @@ function toggleLyrics() {
   // Advanced effects share the same animation owner and cancellation path.
   function advancedLayoutCapture(){
     if(!advancedActive()||document.body.classList.contains('full-lyrics-open')||PlayerController.crossfadeSession)return [];
-    return captureRects(document.querySelectorAll('#app > .sidebar,#player .player-left,#player .player-center,#player .player-right'));
+    return captureRects(document.querySelectorAll('#app > .sidebar,#player .player-track,#player .player-controls-section,#player .player-right'));
   }
   function advancedLayoutSettle(positions){
     if(!advancedActive())return;
@@ -11047,12 +11052,14 @@ function toggleLyrics() {
       if(old){const x=old.rect.left-after.left,y=old.rect.top-after.top;if(Math.abs(x)+Math.abs(y)>1)animate(node,[{translate:x+'px '+y+'px'},{translate:'0 0'}],{duration:250})}
       else animate(node,[{opacity:0,translate:'0 -6px'},{opacity:1,translate:'0 0'}],{duration:200});
     }
-    for(const {rect,node} of before.values()){
+    for(const {rect,node} of [...before.values()].slice(0,4)){
       if(node.isConnected)continue;
       const ghost=document.createElement('div');ghost.className='ym-exp-ghost ym-advanced-queue-exit';ghost.inert=true;ghost.setAttribute('aria-hidden','true');
       Object.assign(ghost.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});
-      // Reuse only the row's visual text, not its handlers, IDs or controls.
-      ghost.textContent=node.querySelector('.uq-t')?.textContent||'';
+      // Inert visual clone only: no handlers, IDs, focus targets or live media.
+      const copy=node.cloneNode(true);
+      for(const el of [copy,...copy.querySelectorAll('*')]){for(const attr of [...el.attributes])if(attr.name==='id'||attr.name==='tabindex'||attr.name.startsWith('on'))el.removeAttribute(attr.name)}
+      Object.assign(copy.style,{margin:'0',width:'100%',height:'100%',transform:'none',translate:'none'});ghost.append(copy);
       document.body.append(ghost);ghosts.add(ghost);
       const a=animate(ghost,[{opacity:.75,translate:'0 0'},{opacity:0,translate:'0 -8px'}],{duration:170});
       if(a)a.finished.then(()=>removeGhost(ghost),()=>removeGhost(ghost));else removeGhost(ghost);
@@ -11075,7 +11082,8 @@ function toggleLyrics() {
     if(!advancedActive()||!from)return false;
     const bubble=row.querySelector('.yc-msg-bubble')||row,to=visibleRect(bubble);if(!to)return false;
     const x=from.right-to.right,y=from.top-to.top;
-    animate(bubble,[{opacity:.4,translate:x+'px '+y+'px',scale:'.97',transformOrigin:'right bottom'},{opacity:1,translate:'0 0',scale:'1',transformOrigin:'right bottom'}],{duration:300});
+    const sx=Math.max(.85,Math.min(1.12,from.width/to.width)),sy=Math.max(.8,Math.min(1.12,from.height/to.height));
+    animate(bubble,[{opacity:.4,translate:x+'px '+y+'px',scale:sx+' '+sy,transformOrigin:'right top'},{opacity:1,translate:'0 0',scale:'1',transformOrigin:'right top'}],{duration:300});
     return true;
   }
   function backgroundChange(node,change){
@@ -11086,7 +11094,8 @@ function toggleLyrics() {
   function searchExpand(input,results){
     if(!advancedActive()||!visibleRect(input)||!visibleRect(results))return;
     const a=input.getBoundingClientRect(),b=results.getBoundingClientRect();
-    animate(results,[{opacity:.15,clipPath:'inset(0 0 90% 0 round 14px)',translate:'0 '+Math.max(-20,Math.min(0,a.bottom-b.top))+'px'},{opacity:1,clipPath:'inset(0 round 0px)',translate:'0 0'}],{duration:260});
+    const left=Math.max(0,Math.min(b.width*.4,a.left-b.left)),right=Math.max(0,Math.min(b.width*.4,b.right-a.right)),bottom=Math.max(0,b.height-Math.min(a.height,b.height));
+    animate(results,[{opacity:.25,clipPath:'inset(0px '+right+'px '+bottom+'px '+left+'px round 14px)',translate:'0 '+Math.max(-60,Math.min(0,a.top-b.top))+'px'},{opacity:1,clipPath:'inset(0px 0px 0px 0px round 0px)',translate:'0 0'}],{duration:260});
   }
   function reactionRects(row){
     if(!active()||!visibleRect(row))return null;
