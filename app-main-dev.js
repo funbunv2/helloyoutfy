@@ -378,13 +378,17 @@ const AppNotifications = (() => {
     if (!ui) return;
     const n = history.filter(x => x.unread).length;
     ui.count.hidden = n === 0;
-    ui.count.textContent = n > 99 ? '99+' : String(n);
+    const value=n>99?'99+':String(n);
+    if(window.YoutifyExperimentalMotion?.advancedActive())updateDevCountBadge(ui.count,value);else ui.count.textContent=value;
     ui.nav.setAttribute('aria-label',n ? 'Notifications, '+n+' unread' : 'Notifications');
 
   }
   function setOpen(open,focusBack = false,nextFilter = filter,focusClose = true) {
     if (!init()) return;
     filter = nextFilter;
+    const motion=window.YoutifyExperimentalMotion;
+    if(motion?.advancedActive())motion.notificationOrigin(ui.center,ui.nav);
+    ui.center.inert=!open;
     ui.center.hidden = !open;
     ui.title.textContent = filter === 'chat' ? 'Chat notifications' : 'Notifications';
     ui.filterButtons.forEach((b,i) => b.setAttribute('aria-pressed',String(['all','app','chat'][i] === filter)));
@@ -610,6 +614,7 @@ const AppNotifications = (() => {
     const node = el('article','yn-card');
     node.append(makeIcon(entry),makeContent(entry,false),button('×','yn-close',() => dismiss(entry.id),'Dismiss notification'));
     ui.stack.append(node);
+    window.YoutifyExperimentalMotion?.notification(node,true);
     visible.set(entry.id,{entry,node,until:Date.now()+entry.duration});
   }
   function dismiss(id, immediate = false, reschedule = true) {
@@ -618,7 +623,11 @@ const AppNotifications = (() => {
     visible.delete(id);
     const node = item.node;
     // No separate cleanup timer: Web Animations owns the short exit, or remove immediately.
-    if (!immediate && node.animate && !document.body.classList.contains('performance-mode') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const motion=window.YoutifyExperimentalMotion;
+    if(!immediate&&motion?.advancedActive()){
+      node.style.pointerEvents='none';node.inert=true;
+      const a=motion.notification(node,false);if(a)a.finished.then(()=>node.remove(),()=>node.remove());else node.remove();
+    }else if (!immediate && node.animate && !document.body.classList.contains('performance-mode') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       node.style.pointerEvents = 'none'; node.inert = true;
       const style = getComputedStyle(node);
       const anim = node.animate([
@@ -3959,6 +3968,7 @@ const toggleRepeat  = () => PlayerController.toggleRepeat();
     event.preventDefault();
     slider.focus?.({ preventScroll: true });
     activePointer = { id: event.pointerId, slider };
+    slider.classList.remove('ym-slider-release');
     slider.classList.add('is-dragging');
     try { slider.setPointerCapture?.(event.pointerId); } catch {}
     setFromClientX(slider, event.clientX);
@@ -3979,6 +3989,7 @@ const toggleRepeat  = () => PlayerController.toggleRepeat();
       FullLyricsPlayer?.syncPlayback?.();
     }
     slider.classList.remove('is-dragging');
+    if(commit)window.YoutifyExperimentalMotion?.sliderRelease(slider);
     try { slider.releasePointerCapture?.(event.pointerId); } catch {}
   }
   document.addEventListener('pointerup', event => release(event, true));
@@ -4025,6 +4036,7 @@ const toggleRepeat  = () => PlayerController.toggleRepeat();
       const next = key === 'Home' ? 0 : key === 'End' ? 1 : currentVolume + delta * step;
       PlayerController.applyVolume(next);
     }
+    window.YoutifyExperimentalMotion?.sliderRelease(slider);
   }, true);
 })();
 
@@ -5920,9 +5932,13 @@ class PlaylistManager {
     </div>`;
   }
 
-  static show() {
+  static show(skipMorph=false) {
     const main = document.getElementById('mainContent');
     if (!main) return;
+    const motion=window.YoutifyExperimentalMotion,oldId=PlaylistManager.openId,source=main.querySelector('.layout-playlist-hero > .pl-cover');
+    if(!skipMorph&&oldId&&source&&motion?.advancedActive()&&!PlayerController.crossfadeSession){
+      motion.playlistMorph(source,()=>PlaylistManager.show(true),()=>[...main.querySelectorAll('[data-ym-playlist]')].find(card=>card.dataset.ymPlaylist===oldId)?.querySelector('.pl-cover'));return;
+    }
     PlaylistManager.openId = null;
     currentView = 'playlists';
     globalThis.window?.YoutifyExperimentalMotion?.indicator(document.querySelector('.nav-item.active'),document.querySelector('.nav-item[data-view="playlists"]'));
@@ -5934,7 +5950,7 @@ class PlaylistManager {
       const loaded = resolved.filter(r => r.track).length;
       const secs = PlaylistManager.totalSeconds(resolved.map(r => r.track).filter(Boolean));
       const sub = `${pl.items.length} song${pl.items.length === 1 ? '' : 's'}${secs > 0 ? ' • ' + Utils.formatDuration(secs) : ''}${loaded < pl.items.length ? ' • ' + (pl.items.length - loaded) + ' not loaded' : ''}`;
-      return `<div class="album-card" onclick="PlaylistManager.showDetail('${pl.id}')">
+      return `<div class="album-card" data-ym-playlist="${PlaylistManager.esc(pl.id)}" onclick="PlaylistManager.showDetail('${pl.id}',this)">
         <div class="ym-playlist-art${pl.items.length > 1 ? ' ym-playlist-stack' : ''}">${PlaylistManager.coverHTML(pl, resolved, 'sm')}</div>
         <h4>${PlaylistManager.esc(pl.name)}</h4>
         <p>${PlaylistManager.esc(sub)}</p>
@@ -5956,7 +5972,11 @@ class PlaylistManager {
     animateDevLibraryHeading(main, 'playlists', ':scope > div > .section-title');
   }
 
-  static showDetail(id) {
+  static showDetail(id,card) {
+    const motion=window.YoutifyExperimentalMotion;
+    if(card&&motion?.advancedActive()&&!PlayerController.crossfadeSession){
+      motion.playlistMorph(card.querySelector('.pl-cover'),()=>PlaylistManager.showDetail(id),()=>document.querySelector('.layout-playlist-hero > .pl-cover'));return;
+    }
     const pl = PlaylistManager.get(id);
     const main = document.getElementById('mainContent');
     if (!pl || !main) { PlaylistManager.show(); return; }
@@ -6490,8 +6510,9 @@ function renderStatsView() {
   const libraryArt = new Map([...queue, ...tracks].filter(track => track.albumArt).map(track => [track.uid, track.albumArt]));
   const cover = (uid) => Utils.escapeHtml(libraryArt.get(uid) || '');
   document.getElementById('searchContainer').style.display = "none";
-  document.getElementById('statTotalPlays').textContent = stats.totalPlays.toLocaleString();
-  document.getElementById('statTotalTime').textContent  = Math.floor(stats.totalTime / 3600) + 'h';
+  const plays=stats.totalPlays.toLocaleString(),hours=Math.floor(stats.totalTime / 3600)+'h';
+  if(window.YoutifyExperimentalMotion?.advancedActive()){updateDevCountBadge(document.getElementById('statTotalPlays'),plays);updateDevCountBadge(document.getElementById('statTotalTime'),hours)}
+  else {document.getElementById('statTotalPlays').textContent=plays;document.getElementById('statTotalTime').textContent=hours;}
 
   const topTracks = Object.entries(stats.trackStats).sort((a, b) => (b[1]?.plays || 0) - (a[1]?.plays || 0));
   if (topTracks.length > 0) {
@@ -10773,6 +10794,7 @@ function toggleLyrics() {
     for(const g of [...ghosts])removeGhost(g);
     for(const group of movingGroups){group.classList.remove('ym-exp-marker-moving','ym-advanced-selection-moving');markerByGroup.delete(group);selectionByGroup.delete(group)}movingGroups.clear();
     pendingSends.length=0;
+    for(const [node,timer] of sliderTimers){clearTimeout(timer);node.classList.remove('ym-slider-release')}sliderTimers.clear();
     cancelAnimationFrame(themeFrame);root.classList.remove('ym-theme-switching');
   }
   function bindTooltips(){
@@ -10809,7 +10831,11 @@ function toggleLyrics() {
     enabled=value===true;advanced=next;
     root.classList.toggle('ym-experimental',enabled||advanced);root.classList.toggle('ym-advanced',advanced);bindTooltips();
   }
-  function page(node,direction){animate(node,[{opacity:.4,translate:(direction<0?-14:14)+'px 0'},{opacity:1,translate:'0 0'}],{duration:240})}
+  function page(node,direction){
+    const prior=byElement.get(node),style=advancedActive()&&prior?getComputedStyle(node):null;
+    const first=style?{opacity:style.opacity,translate:style.translate}:{opacity:.4,translate:(direction<0?-14:14)+'px 0'};
+    animate(node,[first,{opacity:1,translate:'0 0'}],{duration:advancedActive()?290:240});
+  }
   function indexDirection(items,from,to){const a=items.indexOf(from),b=items.indexOf(to);return a>=0&&b>=0&&b<a?-1:1}
   function icon(node){animate(node,[{opacity:.2,scale:'.92',filter:'blur(1px)'},{opacity:1,scale:'1',filter:'none'}],{duration:155})}
   function success(node){if(byElement.has(node))return;animate(node,[{scale:'1'},{scale:'1.055',offset:.42},{scale:'1'}],{duration:220})}
@@ -10857,11 +10883,15 @@ function toggleLyrics() {
     function cleanup(){if(finished)return;finished=true;detach();removeGhost(g)}
     function loaded(){
       if(finished)return;finished=true;detach();
-      if(g?.isConnected)fadeGhost(g,'image');
-      else animate(node,[{opacity:.35,scale:'.98'},{opacity:1,scale:'1'}],{duration:220});
+      if(g?.isConnected){
+        if(advancedActive()){
+          const a=animate(g,[{opacity:1},{opacity:0}],{duration:340,easing:'ease-in-out'});
+          if(a)a.finished.then(()=>removeGhost(g),()=>removeGhost(g));else removeGhost(g);
+        }else fadeGhost(g,'image');
+      }else animate(node,[{opacity:.35,scale:'.98'},{opacity:1,scale:'1'}],{duration:advancedActive()?320:220});
     }
     imageTasks.set(node,cleanup);node.addEventListener('load',loaded,{once:true});node.addEventListener('error',cleanup,{once:true});
-    deadline=setTimeout(cleanup,650);node.setAttribute('src',value);
+    deadline=setTimeout(cleanup,advancedActive()?1400:650);node.setAttribute('src',value);
     if(!value)cleanup();else if(node.complete&&node.naturalWidth)loaded();
   }
   // Shared element animations use an inert visual layer. The real destination is
@@ -11097,6 +11127,49 @@ function toggleLyrics() {
     const left=Math.max(0,Math.min(b.width*.4,a.left-b.left)),right=Math.max(0,Math.min(b.width*.4,b.right-a.right)),bottom=Math.max(0,b.height-Math.min(a.height,b.height));
     animate(results,[{opacity:.25,clipPath:'inset(0px '+right+'px '+bottom+'px '+left+'px round 14px)',translate:'0 '+Math.max(-60,Math.min(0,a.top-b.top))+'px'},{opacity:1,clipPath:'inset(0px 0px 0px 0px round 0px)',translate:'0 0'}],{duration:260});
   }
+  const sliderTimers=new Map();
+  function sliderRelease(node){
+    if(!advancedActive()||!node)return;
+    clearTimeout(sliderTimers.get(node));node.classList.remove('ym-slider-release');
+    // Read the thumb's host only on release, never during the audio clock.
+    void node.offsetWidth;node.classList.add('ym-slider-release');
+    sliderTimers.set(node,setTimeout(()=>{node.classList.remove('ym-slider-release');sliderTimers.delete(node)},340));
+  }
+  function notificationOrigin(node,trigger){
+    if(!advancedActive()||!node||!trigger)return;
+    const r=trigger.getBoundingClientRect();
+    // The hidden center retains its geometry only in advanced mode.
+    const b=node.getBoundingClientRect();
+    if(b.width&&b.height)node.style.transformOrigin=Math.max(0,Math.min(b.width,r.left+r.width/2-b.left))+'px '+Math.max(0,Math.min(b.height,r.top+r.height/2-b.top))+'px';
+  }
+  function notification(node,opening){
+    if(!advancedActive()||!node)return;
+    const r=node.getBoundingClientRect(),icon=node.querySelector('.yn-icon')?.getBoundingClientRect();
+    if(!r.width||!r.height)return;
+    const x=icon?Math.max(0,icon.left-r.left):12,y=icon?Math.max(0,icon.top-r.top):12;
+    const right=Math.max(0,r.width-x-(icon?.width||29)),bottom=Math.max(0,r.height-y-(icon?.height||29));
+    const collapsed={opacity:.15,clipPath:'inset('+y+'px '+right+'px '+bottom+'px '+x+'px round 14px)',scale:'.98',transformOrigin:x+'px '+y+'px'};
+    const expanded={opacity:1,clipPath:'inset(0px 0px 0px 0px round 14px)',scale:'1',transformOrigin:x+'px '+y+'px'};
+    const style=!opening&&byElement.has(node)?getComputedStyle(node):null;
+    const first=style?{opacity:style.opacity,clipPath:style.clipPath,scale:style.scale,transformOrigin:expanded.transformOrigin}:expanded;
+    return animate(node,opening?[collapsed,expanded]:[first,collapsed],{duration:opening?320:215,easing:opening?settle:'ease-in',fill:opening?'none':'forwards'});
+  }
+  function playlistMorph(source,change,destination){
+    if(!advancedActive()||!source){change();return}
+    const img=source.querySelector('img');
+    if(img?.naturalWidth&&visibleRect(img)){
+      morphArtwork(img,change,()=>destination()?.querySelector('img'),{duration:520,easing:'cubic-bezier(.4,0,.2,1)'});
+      return;
+    }
+    const before=visibleRect(source);change();
+    const next=destination(),after=visibleRect(next);
+    if(!before||!after)return;
+    animate(next,[{translate:(before.left-after.left)+'px '+(before.top-after.top)+'px',scale:(before.width/after.width)+' '+(before.height/after.height),transformOrigin:'0 0'},{translate:'0 0',scale:'1',transformOrigin:'0 0'}],{duration:520,easing:'cubic-bezier(.4,0,.2,1)'});
+  }
+  function revealLibraryImage(node){
+    if(!advancedActive()||!node?.matches?.('#mainContent .album-card img,#mainContent .result-thumb,#mainContent .top-track-item img,#mainContent .queue-item img,#mainContent .pl-cover img')||!node.naturalWidth||!visibleRect(node)||byElement.has(node)||artFlight?.destination===node)return;
+    animate(node,[{opacity:.2,scale:'.985'},{opacity:1,scale:'1'}],{duration:260,easing:'ease-out'});
+  }
   function reactionRects(row){
     if(!active()||!visibleRect(row))return null;
     return new Map([...row.querySelectorAll('.yc-react[data-ym-emoji]')].map(chip=>[chip.dataset.ymEmoji,{rect:visibleRect(chip),count:chip.querySelector('.n')?.textContent}]));
@@ -11161,9 +11234,17 @@ function toggleLyrics() {
     if(!active())return;root.classList.add('ym-theme-switching');cancelAnimationFrame(themeFrame);
     themeFrame=requestAnimationFrame(()=>{themeFrame=requestAnimationFrame(()=>root.classList.remove('ym-theme-switching'))});
   }
+  document.addEventListener('load',e=>revealLibraryImage(e.target),true);
+  document.addEventListener('click',e=>{
+    if(!advancedActive())return;
+    const button=e.target?.closest?.('button[onclick^="nextTrack("],button[onclick^="previousTrack("]');
+    const glyph=button?.querySelector('svg');if(!glyph)return;
+    const direction=button.getAttribute('onclick').startsWith('next')?1:-1;
+    animate(glyph,[{translate:'0 0',scale:'1'},{translate:direction*3+'px 0',scale:'.9',offset:.32},{translate:direction*-1+'px 0',scale:'1.04',offset:.65},{translate:'0 0',scale:'1'}],{duration:300});
+  },true);
   media.addEventListener?.('change',bindTooltips);
   if(document.body)new MutationObserver(bindTooltips).observe(document.body,{attributes:true,attributeFilter:['class']});
-  window.YoutifyExperimentalMotion={sync,active,animate,stop,page,indexDirection,icon,success,theme,text,replaceIcon,artwork,clearArtwork,ownsArtwork,origin,spring,springFrames,rubber,takeOffset,reply,exit,morphArtwork,indicator,captureRects,settleRects,reactionRects,reactionChange,message,searchPanel,finishFlight,crossfadeVisuals,advancedActive,advancedLayoutCapture,advancedLayoutSettle,queueCapture,queueSettle,rememberSend,forgetSend,takeSend,sentMessage,backgroundChange,searchExpand};
+  window.YoutifyExperimentalMotion={sync,active,animate,stop,page,indexDirection,icon,success,theme,text,replaceIcon,artwork,clearArtwork,ownsArtwork,origin,spring,springFrames,rubber,takeOffset,reply,exit,morphArtwork,indicator,captureRects,settleRects,reactionRects,reactionChange,message,searchPanel,finishFlight,crossfadeVisuals,advancedActive,advancedLayoutCapture,advancedLayoutSettle,queueCapture,queueSettle,rememberSend,forgetSend,takeSend,sentMessage,backgroundChange,searchExpand,sliderRelease,notificationOrigin,notification,playlistMorph};
 })();
 
 (function () {
@@ -22121,6 +22202,7 @@ function prepareDevTabMotion(previous, next) {
    playlist after a reorder, download progress and search typing stay instant. */
 function animateDevLibraryHeading(main, key, selector) {
   if (!main || main.dataset.ymLibraryView === key) return;
+  const previous=main.dataset.ymLibraryView;
   main.dataset.ymLibraryView = key;
   if (document.body.classList.contains('performance-mode') ||
       !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
@@ -22130,6 +22212,13 @@ function animateDevLibraryHeading(main, key, selector) {
   const hero = heading.matches('.album-hero, .layout-playlist-hero');
   const title = hero ? heading.querySelector('h1') : heading;
   const subtitle = hero ? title?.nextElementSibling : null;
+  const motion=window.YoutifyExperimentalMotion;
+  if(motion?.advancedActive()){
+    const section=k=>{try{return JSON.parse(k)[0]}catch{return k}};
+    const order=['home','search','downloads','stats','albums','album','playlists','playlist'];
+    const direction=motion.indexDirection(order,section(previous),section(key));
+    [title,subtitle].forEach((target,i)=>motion.animate(target,[{opacity:.3,translate:direction*12+'px 0'},{opacity:1,translate:'0 0'}],{duration:280,delay:i*35,fill:'backwards'}));return;
+  }
   [title, subtitle].forEach((target, i) => target?.animate?.([
     { opacity: .22, translate: '0 6px' },
     { opacity: 1, translate: '0 0' }
@@ -22148,9 +22237,11 @@ function updateDevCountBadge(badge, value) {
   const next = String(value);
   const previous = badge.textContent || '';
   if (previous === next) return;
-  const count = Number.parseInt(next, 10);
-  const previousCount = Number.parseInt(previous, 10) || 0;
-  if (!(count > previousCount) || !badge.animate || !devMotionEnabled()) {
+  const motion=window.YoutifyExperimentalMotion,advanced=!!motion?.advancedActive();
+  const numeric=v=>Number.parseInt(v.replace(/[^0-9]/g,''),10);
+  const count = advanced?numeric(next):Number.parseInt(next,10);
+  const previousCount = (advanced?numeric(previous):Number.parseInt(previous,10)) || 0;
+  if (!(advanced?Number.isFinite(count)&&count!==previousCount:count>previousCount) || !badge.animate || !devMotionEnabled()) {
     badge.textContent = next;
     return;
   }
@@ -22176,11 +22267,10 @@ function updateDevCountBadge(badge, value) {
   digits.append(fragment);
   badge.replaceChildren(digits);
   animated.forEach((digit, i) => {
-    digit.animate([
-      { opacity: .2, translate: '0 50%', scale: '.82' },
-      { opacity: 1, translate: '0 -8%', scale: '1.08', offset: .68 },
-      { opacity: 1, translate: 'none', scale: '1' }
-    ], { duration: 245, delay: i * 28, easing: 'ease-out', fill: 'backwards' });
+    const direction=advanced&&count<previousCount?-1:1;
+    const frames=[{opacity:.2,translate:'0 '+50*direction+'%',scale:'.82'},{opacity:1,translate:'0 '+(-8*direction)+'%',scale:'1.08',offset:.68},{opacity:1,translate:'none',scale:'1'}];
+    const options={duration:245,delay:Math.min(i*28,112),easing:'ease-out',fill:'backwards'};
+    if(advanced)motion.animate(digit,frames,options);else digit.animate(frames,options);
   });
 }
 
