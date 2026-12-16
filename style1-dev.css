@@ -9300,3 +9300,21 @@ html:not(.ym-advanced) .ym-advanced-selection,body.performance-mode .ym-advanced
     transition:none;
   }
 }
+
+/* Clip glass cards to their actual rounded bounds, including animated alerts.
+   Avoid moving the backdrop-filter layer itself while the toast is scaling. */
+#ynStack .yn-card, #ynCenter {
+  overflow:hidden;
+  background-clip:padding-box;
+}
+@media (prefers-reduced-motion:no-preference) {
+  html.ym-advanced body:not(.performance-mode) #ynStack .yn-card[data-ym-exp-owner] {
+    backdrop-filter:none!important;
+    -webkit-backdrop-filter:none!important;
+  }
+}
+/* Chat positioning is immediate; only explicit smooth scrolls may animate. */
+#ycWorkspace :is(#ycRoomScroll,#ycThreadScroll,#ycNewsScroll) {
+  scroll-behavior:auto;
+  overscroll-behavior:contain;
+}
