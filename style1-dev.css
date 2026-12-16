@@ -9220,3 +9220,17 @@ html:not(.ym-experimental) .ym-exp-nav-marker,body.performance-mode .ym-exp-nav-
   html.ym-experimental body:not(.performance-mode) .ym-exp-marker-moving .nav-item.active::after{opacity:0}
   html.ym-experimental body:not(.performance-mode) #settingsModal .settings-page:not([hidden]){animation:none}
 }
+
+/* Experimental motion owns its targets; keep unrelated feedback, lyrics and
+   playback effects intact. Disable legacy entrances that target the same pixels. */
+@media (prefers-reduced-motion:no-preference) {
+  html.ym-experimental body:not(.performance-mode) :is(.uq-menu,#playPauseBtn > svg > rect,#playPauseBtn > svg > polygon,#repeatBtn > svg > text) {
+    animation:none!important;
+  }
+  html.ym-experimental body:not(.performance-mode) .yc-msg:not(.flash) .yc-msg-bubble {
+    animation:none;
+  }
+  html.ym-experimental body:not(.performance-mode) [data-ym-exp-owner] {
+    transition-property:none!important;
+  }
+}
