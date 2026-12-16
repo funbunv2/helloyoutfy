@@ -9254,3 +9254,29 @@ html:not(.ym-experimental) .ym-exp-nav-marker,body.performance-mode .ym-exp-nav-
     transform:none;
   }
 }
+
+/* Advanced Animations: all extras share the experimental ownership system.
+   No transition changes when the switch is off or motion is reduced. */
+.ym-advanced-selection {position:absolute;pointer-events:none;box-sizing:border-box;border:1px solid transparent;z-index:0}
+.ym-advanced-queue-exit {padding:10px 12px;border-radius:12px;background:var(--layout-solid,var(--bg-secondary));color:var(--text-primary);white-space:nowrap;text-overflow:ellipsis}
+@media (prefers-reduced-motion:no-preference) {
+  html.ym-advanced body:not(.performance-mode) .sidebar .nav {position:relative;isolation:isolate}
+  html.ym-advanced body:not(.performance-mode) .sidebar .nav > .nav-item {position:relative;z-index:1}
+  html.ym-advanced body:not(.performance-mode) .sidebar .nav.ym-advanced-selection-moving > .nav-item.active:not(:hover) {background:transparent!important;border-color:transparent}
+  html.ym-advanced body:not(.performance-mode) .art-blob {transition:background-color 560ms ease,opacity 420ms ease}
+  html.ym-advanced body:not(.performance-mode) #settingsModal.app-dialog-overlay {
+    display:grid;grid-template-columns:minmax(0,1fr);opacity:0;visibility:hidden;pointer-events:none;
+    animation:none!important;
+    transition:opacity 210ms var(--ym-settle),visibility 0s linear 210ms;
+  }
+  html.ym-advanced body:not(.performance-mode) #settingsModal.app-dialog-overlay.active {
+    opacity:1;visibility:visible;pointer-events:auto;transition:opacity 240ms var(--ym-settle),visibility 0s;
+  }
+  html.ym-advanced body:not(.performance-mode) #settingsModal > .settings-dialog {
+    animation:none!important;scale:.97;translate:0 6px;
+    transition:scale 240ms var(--ym-settle),translate 240ms var(--ym-settle);
+  }
+  html.ym-advanced body:not(.performance-mode) #settingsModal.active > .settings-dialog {scale:1;translate:0 0}
+}
+html:not(.ym-advanced) .ym-advanced-selection,body.performance-mode .ym-advanced-selection {display:none!important}
+@media (prefers-reduced-motion:reduce){.ym-advanced-selection{display:none!important}}
