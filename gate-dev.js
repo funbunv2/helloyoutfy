@@ -406,6 +406,8 @@ function setupLayoutEditor() {
     return Object.fromEntries(parts.map(([id],z)=>[id,fit({...r[id],z})]));
   }
   function paint() {
+    const motion=window.YoutifyExperimentalMotion;
+    const positions=dialog.open&&!drag&&motion?.advancedActive()?motion.captureRects(Object.values(handles)):null;
     const layout = dialog.open ? draft : saved;
     for (const [id,extra] of extras) {
       if (layout && id in layout) continue;
@@ -450,6 +452,7 @@ function setupLayoutEditor() {
       visibility.textContent = layout[selected].hidden ? "Show" : "Hide";
       dialog.querySelector("[data-front]").disabled = layout[selected].hidden;
     }
+    if(positions)motion.settleRects(positions);
   }
   function select(id) {
     selected = pick.value = id;
@@ -503,6 +506,7 @@ function setupLayoutEditor() {
       select(id);
       const motion=window.YoutifyExperimentalMotion;
       const offset=motion?.takeOffset(handle)||{x:0,y:0};
+      if(motion?.advancedActive())for(const other of Object.values(handles))if(other!==handle)motion.stop(other);
       drag = {pointer:e.pointerId,base:{...draft[id]},x:e.clientX,y:e.clientY,resize:e.target===grip,
         offsetX:offset.x,offsetY:offset.y,lastX:e.clientX,lastY:e.clientY,time:performance.now(),vx:0,vy:0,edgeX:offset.x,edgeY:offset.y};
       if(motion?.active()&&!drag.resize){
@@ -596,7 +600,7 @@ function setupLayoutEditor() {
     presetDelete.disabled = !value.startsWith("custom:");
     if (!value) return;
     const motion=window.YoutifyExperimentalMotion;
-    const positions=motion?.active()?motion.captureRects(Object.values(handles)):null;
+    const positions=motion?.active()&&!motion.advancedActive()?motion.captureRects(Object.values(handles)):null;
     const custom = customPresets.find(p => "custom:"+p.id === value);
     if (custom) { draft = normalizeLayout(custom.layout); presetName.value = custom.name; reset = false; }
     else { draft=presetLayout(value); presetName.value=""; reset=value==="default"; }
