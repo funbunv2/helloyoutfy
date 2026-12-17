@@ -58,7 +58,7 @@ const lyricManager = () => Object.assign(Object.create(context.UnifiedLyricsMana
  cache: new Map(), parsedLines: [], currentLineIndex: -1, amToken: 0, isOpen: true,
  exitAm(){this.amActive=false;this.amToken++}, showLoading(){}, showEmpty(){this.empty=true},
  updateFetchButtonVisibility(){}, renderLyrics(){this.rendered=true}, loadAmOffset(){},
- showError(title, message){this.error={title,message}}, saveLyricsToDB:async()=>{}
+ showError(title, message){this.error={title,message}}, showNotFound(message){this.notFound=message||true}, saveLyricsToDB:async()=>{}
 });
 await check('local lyrics importer is removed from the manager and settings',()=>{
  const m=lyricManager();
@@ -119,7 +119,7 @@ await check('provider failure reuses saved synced lyrics without requiring an AP
 });
 await check('explicit refresh bypasses a saved lyric fallback',async()=>{
  const m=lyricManager(),track={title:'Cached',artist:'Artist'};context.queue=[track];context.currentTrackIndex=0;m.apiKey='';m.tryAm=async()=>false;
- m.cache.set(m.getLyricsTrackId(track),{source:'saved-amlyrics',parsedLines:[{text:'Old',startMs:0}]});await m.fetchLyrics(track,true);assert(m.error);assert.equal(context.window.__freshLyricsRequests,0);
+ m.cache.set(m.getLyricsTrackId(track),{source:'saved-amlyrics',parsedLines:[{text:'Old',startMs:0}]});await m.fetchLyrics(track,true);assert(dev?m.notFound&&!m.error:m.error);assert.equal(context.window.__freshLyricsRequests,0);
 });
 await check('settings open without mounting the removed lyrics section',()=>{
  const originalQuery=document.querySelector,container=new Element();let inserted;
@@ -127,7 +127,7 @@ await check('settings open without mounting the removed lyrics section',()=>{
  Element.prototype.querySelector=()=>null;
  const modal=new Element();modal.classList.add=()=>{};modal.classList.contains=()=>false;elements.set('settingsModal',modal);
  context.svgfile='';context.ensureHalloweenToggle=()=>{};context.lyricsManager=lyricManager();context.lyricsManager.apiKey='sensitive-key';
- vm.runInContext(section('function addLyricsSettings() {','function saveLyricsKey()'),context);
+ if(!dev)vm.runInContext(section('function addLyricsSettings() {','function saveLyricsKey()'),context);
  vm.runInContext(section('class SettingsManager {','// Legacy wrappers')+'\nthis.SettingsManager=SettingsManager;',context);
  context.SettingsManager.open();assert.equal(inserted,undefined);assert.equal(typeof context.lyricsManager.importLyricsFile,'undefined');assert.equal(typeof context.lyricsManager.refreshAllLyrics,'function');
  document.querySelector=originalQuery;context.lyricsManager=null;

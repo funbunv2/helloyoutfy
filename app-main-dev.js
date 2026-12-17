@@ -6590,13 +6590,10 @@ class SettingsManager {
     window.ChristmasTheme?.ensureToggle();
     window.DevSettingsPreferences?.sync();
     window.refreshSavedFolderSetting?.();
-    addLyricsSettings();
     [['apiKeyInput', apiKey], ['FileURLinput', svgfile], ['appTitleInput', window.YoutifyChat?.baseTitle?.() ?? document.title]].forEach(([id, value]) => {
       const input = document.getElementById(id);
       if (input) input.value = value;
     });
-    const lyricsKeyInput = document.getElementById('lyricsApiKey');
-    if (lyricsKeyInput && lyricsManager) lyricsKeyInput.value = lyricsManager.getApiKey();
     if (window.indexedDBManager?.refresh) setTimeout(() => window.indexedDBManager.refresh(), 100);
     modal.querySelector('.settings-tab[aria-selected="true"]')?.focus({ preventScroll: true });
   }
@@ -6656,7 +6653,6 @@ class SettingsManager {
     apiKey = document.getElementById('apiKeyInput').value.trim();
     localStorage.setItem('youtifiy_api_key', apiKey);
     youtubeAPI.key = apiKey;
-    lyricsManager.setApiKey(apiKey);
     toast('API key saved');
     notifyKeysChanged();
   }
@@ -6666,9 +6662,6 @@ class SettingsManager {
     localStorage.removeItem('youtifiy_api_key');
     localStorage.removeItem('youtifiy_lyrics_key');
     youtubeAPI.key = '';
-    lyricsManager.apiKey = '';
-    const lyricsKeyInput = document.getElementById('lyricsApiKey');
-    if (lyricsKeyInput) lyricsKeyInput.value = '';
     document.getElementById('apiKeyInput').value = '';
     toast('API key reset');
     notifyKeysChanged();
@@ -6704,11 +6697,8 @@ window.applySyncedKeys = function (api, lyrics) {
   if (api) localStorage.setItem('youtifiy_api_key', api); else localStorage.removeItem('youtifiy_api_key');
   if (lyrics) localStorage.setItem('youtifiy_lyrics_key', lyrics); else localStorage.removeItem('youtifiy_lyrics_key');
   try { youtubeAPI.key = api; } catch (e) {}
-  try { if (lyricsManager) lyricsManager.apiKey = lyrics; } catch (e) {}
   const a = document.getElementById('apiKeyInput');
   if (a) a.value = api;
-  const l = document.getElementById('lyricsApiKey');
-  if (l) l.value = lyrics;
 };
 const changeAppTitle     = () => SettingsManager.changeAppTitle();
 
@@ -7529,10 +7519,6 @@ class YoutifyKaraoke {
 
 class UnifiedLyricsManager {
     constructor() {
-        this.apiKey = localStorage.getItem('youtifiy_lyrics_key') || '';
-        this.geniusErr = null;
-        this.musixErr = null;
-        this.spotifyErr = null;
         this.currentLyrics = null;
         this.parsedLines = [];
         this.isOpen = false;
@@ -7806,21 +7792,6 @@ class UnifiedLyricsManager {
                 const unsynced = el.lyrics.every(line => line.timestamp === 0 && line.endtime === 0);
                 return { lyrics: lines, parsedLines: lines, source: unsynced ? 'saved-amlyrics-text' : 'saved-amlyrics',
                     amData: { version: 1, lines: JSON.parse(JSON.stringify(el.lyrics)), ...Utils.amLyricsCredits(el) } };
-            }
-            if (!this.apiKey) return null;
-            // API fallbacks use an isolated worker; their parsing/error state
-            // must not overwrite the currently playing song.
-            const worker = Object.assign(Object.create(Object.getPrototypeOf(this)), { apiKey: this.apiKey, lyricsAbort: { signal }, parsedLines: [], songDuration: Number(track.duration) || 0 });
-            for (const [method, source] of [['tryMusix', 'musix'], ['trySpotify', 'spotify'], ['tryGenius', 'genius']]) {
-                signal.throwIfAborted();
-                const lyrics = await this.waitForLyricPreload(worker[method](track, signal), signal);
-                signal.throwIfAborted();
-                if (!lyrics) continue;
-                if (source === 'genius') worker.parseGeniusLyrics(lyrics);
-                const parsedLines = source === 'genius' ? worker.parsedLines : lyrics.slice().sort((a, b) => a.startMs - b.startMs);
-                const data = { lyrics, parsedLines, source };
-                data.amData = worker.toAmDisplayData(data);
-                return data;
             }
             return null;
         } finally {
@@ -8292,31 +8263,10 @@ class UnifiedLyricsManager {
                 this.exitAm(); this.loadCachedLyrics(saved); await this.renderCachedLyrics(saved, track);
                 return;
             }
-            // 2) fallback: RapidAPI chain
-            console.log('⚠️ am-lyrics found nothing, falling back to API', this.amErr || '');
+            console.log('⚠️ am-lyrics found nothing', this.amErr || '');
             this.exitAm();
-            if (!this.apiKey) { this.isLoading = false; this.showError('No lyrics found', 'am-lyrics had nothing for this one. Add a RapidAPI key in settings to enable the Spotify / Musix / Genius fallback'); return; }
-            this.showLoading('am-lyrics found nothing, searching Musix...');
-            try {
-                const musixResult = await this.tryMusix(track);
-                if (!isFresh()) return;
-                if (musixResult) { console.log('✅ Using Musix lyrics'); this.currentSource = 'musix'; this.currentLyrics = musixResult; this.parsedLines = musixResult; await this.cacheAndRender(musixResult, 'musix', track); return; }
-                this.showLoading('Musix not found, trying Spotify...');
-                const spotifyResult = await this.trySpotify(track);
-                if (!isFresh()) return;
-                if (spotifyResult) { console.log('✅ Using Spotify synced lyrics'); this.currentSource = 'spotify'; await this.cacheAndRender(spotifyResult, 'spotify', track); return; }
-                this.showLoading('Musix not found, trying Genius...');
-                const geniusResult = await this.tryGenius(track);
-                if (!isFresh()) return;
-                if (geniusResult) { console.log('✅ Using Genius lyrics'); this.currentSource = 'genius'; this.currentLyrics = geniusResult; this.parseGeniusLyrics(geniusResult); await this.cacheAndRender(geniusResult, 'genius', track); return; }
-                this.showNotFound('No lyrics found on Spotify, Genius, or Musix');
-            } catch (error) {
-                if (!isFresh()) return;
-                console.error('❌ Lyrics error:', error);
-                if (error.message.includes('401') || error.message.includes('403')) this.showError('Invalid API Key', 'Please check your RapidAPI key');
-                else if (error.message.includes('429')) this.showError('Rate Limited', 'Too many requests. Please wait');
-                else this.showError('Failed to load lyrics', error.message);
-            } finally { if (generation === this.fetchGeneration) this.isLoading = false; }
+            this.isLoading = false;
+            this.showNotFound();
         } catch (error) {
             if (isFresh() && error.name !== 'AbortError') this.showError('Could not load lyrics', error.message);
         } finally {
@@ -8327,428 +8277,6 @@ class UnifiedLyricsManager {
             this.updateFetchButtonVisibility();
             if (this.pendingTrackChange) { this.pendingTrackChange = false; setTimeout(() => this.onTrackChange(), 0); }
         }
-    }
-    async trySpotify(track, signal = this.lyricsAbort?.signal) {
-        try {
-            this.spotifyErr = null;
-            const q = `${track.title.replace(/\(.*?\)/g, '')} ${track.artist.split(', ')[0]}`;
-            const searchData = await this.makeApiRequest(`https://spotify-scraper.p.rapidapi.com/v1/search?term=${encodeURIComponent(q)}&type=track`, 'spotify-scraper.p.rapidapi.com', signal);
-            if (!searchData?.tracks?.items?.length) return null;
-            const bestMatch = this.findBestSpotifyMatch(searchData.tracks.items, track);
-            if (!bestMatch) return null;
-            const lyricsData = await this.makeApiRequest(`https://spotify-scraper.p.rapidapi.com/v1/track/lyrics?trackId=${bestMatch.id}&format=json`, 'spotify-scraper.p.rapidapi.com', signal);
-            if (!Array.isArray(lyricsData) || !lyricsData.length) return null;
-            const valid = lyricsData.filter(l => l && typeof l.text === 'string' && typeof l.startMs === 'number');
-            return valid.length > 0 ? valid : null;
-        } catch (error) { console.log('❌ Spotify error:', error.message); this.spotifyErr = error.message; return null; }
-    }
-    async tryMusix(track, signal = this.lyricsAbort?.signal) {
-        try {
-            this.musixErr = null;
-            const t = track.title.replace(/\(.*?\)/g, '').trim();
-            const a = track.artist.split(', ')[0].trim();
-            const lyrics = await this.makeApiRequest(
-                `https://spotify-web-api3.p.rapidapi.com/v1/social/spotify/musixmatchsearchlyrics?terms=${encodeURIComponent(t)}&artist=${encodeURIComponent(a)}`,
-                'spotify-web-api3.p.rapidapi.com', signal
-            );
-            const lyricsData = lyrics?.data;
-            if (!Array.isArray(lyricsData) || !lyricsData.length) return null;
-            const valid = lyricsData
-                .map(line => {
-                    if (typeof line !== 'string') return null;
-                    const match = line.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/);
-                    if (!match) return null;
-                    const minutes = Number(match[1]);
-                    const seconds = Number(match[2]);
-                    return {
-                        text: match[3].trim(),
-                        startMs: Math.round((minutes * 60 + seconds) * 1000)
-                    };
-                })
-                .filter(l => l && l.text);
-            return valid.length > 0 ? valid : null;
-        } catch (error) {
-            console.log('❌ Musix error:', error.message);
-            this.musixErr = error.message;
-            return null;
-        }
-    }
-    async tryGenius(track, signal = this.lyricsAbort?.signal) {
-        try {
-            this.geniusErr = null;
-            const title = track.title
-                .replace(/\(.*?\)/g, '')
-                .replace(/\[.*?\]/g, '')
-                .trim();
-            const artist = track.artist
-                .split(',')[0]
-                .trim();
-            const q = `${title} ${artist}`;
-            console.log(`Searching Genius for: ${q}`);
-            const searchData = await this.makeApiRequest(
-                `https://genius-song-lyrics1.p.rapidapi.com/search/?q=${encodeURIComponent(q)}&per_page=10&page=1`,
-                'genius-song-lyrics1.p.rapidapi.com', signal
-            );
-            if (!searchData || !Array.isArray(searchData.hits)) {
-                console.log('Genius search returned no hits:', searchData);
-                return null;
-            }
-            const bestMatch = this.findBestGeniusMatch(searchData.hits, track);
-            if (!bestMatch?.result) {
-                console.log('No suitable Genius match');
-                return null;
-            }
-            const result = bestMatch.result;
-            console.log('Genius match:', {
-                id: result.id,
-                title: result.title,
-                artist: result.primary_artist?.name,
-                url: result.url,
-                path: result.path
-            });
-            let lyrics = null;
-            try {
-                const lyricsUrl =
-                    `https://genius-song-lyrics1.p.rapidapi.com/song/lyrics/?id=${result.id}&text_format=plain`;
-                const lyricsData = await this.makeApiRequest(
-                    lyricsUrl,
-                    'genius-song-lyrics1.p.rapidapi.com', signal
-                );
-                console.log('Genius lyrics response:', lyricsData);
-                lyrics = this.extractGeniusLyrics(lyricsData);
-            } catch (e) {
-                console.log(
-                    'Genius lyrics endpoint failed:',
-                    e.message
-                );
-            }
-            if (!lyrics) {
-                const geniusUrl =
-                    result.url ||
-                    (result.path
-                        ? `https://genius.com${result.path}`
-                        : null);
-                if (geniusUrl) {
-                    console.log('Trying Genius page:', geniusUrl);
-                    lyrics = await this.scrapeGeniusLyrics(geniusUrl);
-                }
-            }
-            if (
-                !lyrics ||
-                typeof lyrics !== 'string' ||
-                !lyrics.trim()
-            ) {
-                console.log('No lyrics found');
-                return null;
-            }
-            return this.cleanLyrics(lyrics);
-        } catch (error) {
-            console.log('❌ Genius error:', error);
-            this.geniusErr = error.message;
-            return null;
-        }
-    }
-    async makeApiRequest(url, host, signal = null) {
-        const response = await fetch(url, {
-            method: 'GET',
-            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
-            headers: {
-                'x-rapidapi-key': this.apiKey,
-                'x-rapidapi-host': host,
-                'Accept': 'application/json'
-            }
-        });
-        if (!response.ok) {
-            let body = '';
-            try {
-                body = await response.text();
-            } catch { }
-            throw new Error(
-                `HTTP ${response.status}: ${response.statusText}` +
-                `${body ? ` - ${body}` : ''}`
-            );
-        }
-        return await response.json();
-    }
-    findBestSpotifyMatch(items, track) {
-        const tt = track.title.toLowerCase().trim();
-        const ta = track.artist.toLowerCase().trim();
-        const scored = items.map(item => {
-            const title = (item.name || '')
-                .toLowerCase()
-                .trim();
-            const artists =
-                item.artists
-                    ?.map(a => a.name.toLowerCase())
-                    .join(' ') || '';
-            let score = 0;
-            if (title === tt) {
-                score += 10;
-            } else if (title.includes(tt)) {
-                score += 5;
-            } else if (tt.includes(title)) {
-                score += 3;
-            }
-            if (artists.includes(ta)) {
-                score += 5;
-            }
-            if (
-                title.includes('remix') &&
-                !tt.includes('remix')
-            ) {
-                score -= 3;
-            }
-            if (
-                title.includes('live') &&
-                !tt.includes('live')
-            ) {
-                score -= 2;
-            }
-            return {
-                item,
-                score
-            };
-        });
-        scored.sort((a, b) => b.score - a.score);
-        return scored[0]?.score >= 3
-            ? scored[0].item
-            : null;
-    }
-    findBestGeniusMatch(hits, track) {
-        if (!Array.isArray(hits) || !hits.length) {
-            return null;
-        }
-        const normalize = value => {
-            return String(value || '')
-                .toLowerCase()
-                .replace(/\([^)]*\)/g, '')
-                .replace(/\[[^\]]*\]/g, '')
-                .replace(/[^\w\s]/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-        };
-        const tt = normalize(track.title);
-        const trackArtists = String(track.artist || '')
-            .split(/[,;]+/)
-            .map(a => normalize(a))
-            .filter(Boolean);
-        const scored = hits
-            .filter(hit => hit?.result)
-            .map(hit => {
-                const result = hit.result;
-                const title = normalize(result.title);
-                const artist = normalize(
-                    result.primary_artist?.name
-                );
-                let score = 0;
-                if (title === tt) {
-                    score += 15;
-                } else if (
-                    title.includes(tt) ||
-                    tt.includes(title)
-                ) {
-                    score += 7;
-                }
-                if (trackArtists.includes(artist)) {
-                    score += 15;
-                } else if (
-                    trackArtists.some(a =>
-                        artist === a ||
-                        artist.includes(a) ||
-                        a.includes(artist)
-                    )
-                ) {
-                    score += 8;
-                }
-                const originalTitle = normalize(track.title);
-                if (
-                    title.includes('remix') &&
-                    !originalTitle.includes('remix')
-                ) {
-                    score -= 5;
-                }
-                if (
-                    title.includes('live') &&
-                    !originalTitle.includes('live')
-                ) {
-                    score -= 5;
-                }
-                if (
-                    title.includes('instrumental') &&
-                    !originalTitle.includes('instrumental')
-                ) {
-                    score -= 5;
-                }
-                return {
-                    hit,
-                    score
-                };
-            });
-        scored.sort((a, b) => b.score - a.score);
-        console.log(
-            'Genius matches:',
-            scored.map(x => ({
-                title: x.hit.result.title,
-                artist: x.hit.result.primary_artist?.name,
-                score: x.score
-            }))
-        );
-        return scored[0]?.score >= 10
-            ? scored[0].hit
-            : null;
-    }
-    extractGeniusLyrics(data) {
-        if (!data) {
-            return null;
-        }
-        if (typeof data === 'string') {
-            return data.trim() || null;
-        }
-        if (Array.isArray(data)) {
-            for (const item of data) {
-                const result = this.extractGeniusLyrics(item);
-                if (result) {
-                    return result;
-                }
-            }
-            return null;
-        }
-        if (typeof data !== 'object') {
-            return null;
-        }
-        for (const key of [
-            'plain',
-            'text',
-            'lyrics',
-            'lyrics_text',
-            'content'
-        ]) {
-            if (
-                typeof data[key] === 'string' &&
-                data[key].trim()
-            ) {
-                return data[key].trim();
-            }
-        }
-        for (const [key, value] of Object.entries(data)) {
-            if (
-                key === 'html' &&
-                typeof value === 'string'
-            ) {
-                return this.stripHtml(value).trim();
-            }
-            if (
-                value &&
-                typeof value === 'object'
-            ) {
-                const result =
-                    this.extractGeniusLyrics(value);
-                if (result) {
-                    return result;
-                }
-            }
-        }
-        return null;
-    }
-    async scrapeGeniusLyrics(url) {
-        const proxies = [
-            `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`,
-            `https://corsproxy.io/?${encodeURIComponent(url)}`
-        ];
-        for (const proxyUrl of proxies) {
-            try {
-                const ctrl = new AbortController();
-                const tid = setTimeout(() => {
-                    ctrl.abort();
-                }, 10000);
-                const response = await fetch(proxyUrl, {
-                    signal: ctrl.signal
-                });
-                clearTimeout(tid);
-                if (!response.ok) {
-                    continue;
-                }
-                let html;
-                if (proxyUrl.includes('allorigins')) {
-                    const json = await response.json();
-                    html = json.contents;
-                } else {
-                    html = await response.text();
-                }
-                if (!html) {
-                    continue;
-                }
-                const doc =
-                    new DOMParser().parseFromString(
-                        html,
-                        'text/html'
-                    );
-                const selectors = [
-                    '[data-lyrics-container="true"]',
-                    '[class^="Lyrics__Container"]',
-                    '[class*="Lyrics__Container"]',
-                    '.lyrics',
-                    '.song_body-lyrics'
-                ];
-                for (const selector of selectors) {
-                    const elements =
-                        doc.querySelectorAll(selector);
-                    if (!elements.length) {
-                        continue;
-                    }
-                    const lyrics = Array.from(elements)
-                        .map(el => {
-                            const clone =
-                                el.cloneNode(true);
-                            clone
-                                .querySelectorAll('br')
-                                .forEach(br => {
-                                    br.replaceWith('\n');
-                                });
-                            return clone.textContent || '';
-                        })
-                        .join('\n\n')
-                        .replace(/\n{3,}/g, '\n\n')
-                        .trim();
-                    if (lyrics) {
-                        return lyrics;
-                    }
-                }
-            } catch (error) {
-                console.log(
-                    'Genius scrape proxy failed:',
-                    error.message
-                );
-            }
-        }
-        return null;
-    }
-    stripHtml(html) {
-        const processed = html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>\s*<p[^>]*>/gi, '\n\n').replace(/<\/div>\s*<div[^>]*>/gi, '\n').replace(/<\/h[1-6]>/gi, '\n\n');
-        const tmp = document.createElement('DIV'); tmp.innerHTML = processed; return tmp.textContent || '';
-    }
-    cleanLyrics(lyrics) {
-        if (typeof lyrics !== 'string') return '';
-        lyrics = lyrics.replace(/\[[^\]]*\]/g, '');
-        return lyrics.replace(/^\d+\s+Contributors?.*$/gim, '').replace(/^Lyrics\s*$/gim, '').replace(/(\[.*?\])/g, '\n$1\n').replace(/\n{3,}/g, '\n\n').replace(/Embed\s*$/gi, '').trim();
-    }
-    parseGeniusLyrics(lyrics) {
-        lyrics = lyrics.replace(/\[[^\]]*\]/g, '');
-        const lines = lyrics.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-        if (!lines.length) { this.parsedLines = []; return; }
-        this.parsedLines = lines.map((text, index) => ({ text, index, unsynced: true }));
-    }
-    async cacheAndRender(lyrics, source, track) {
-        const generation = this.trackLoadGeneration;
-        if (source === 'spotify' || source === 'musix') lyrics = lyrics.filter(line => Number.isFinite(line.startMs) && line.startMs >= 0).slice().sort((a, b) => a.startMs - b.startMs);
-        const lines = (source === 'spotify' || source === 'musix') ? lyrics : this.parsedLines;
-        this.currentLyrics = lyrics;
-        const data = { lyrics, source, parsedLines: lines };
-        data.amData = this.toAmDisplayData(data);
-        await this.rememberLyrics(track, data);
-        if (generation !== this.trackLoadGeneration || !this.isCurrentLyricsTrack(track)) return;
-        if (source === 'spotify' || source === 'musix') this.parsedLines = lyrics;
-        await this.renderCachedLyrics(data, track, generation);
     }
     setMiniLyricsCredit(label) {
         for (const node of globalThis.document?.querySelectorAll?.('.mini-lyrics-credit') || []) {
@@ -10678,10 +10206,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     showNotFound(msg = 'No lyrics found') {
         const c = document.getElementById('lyricsContent');
         if (!c) return;
-        const limited = this.spotifyErr?.includes('429') && this.geniusErr?.includes('429');
-        c.innerHTML = limited
-            ? `<div class="lyrics-not-found"><div class="lyrics-empty-icon" style="color:#FF0000;">⚠</div><div>Rate Limited!</div><div style="font-size:12px;margin-top:8px;opacity:0.7;">You're being rate limited or you're out of requests for the month.</div></div>`
-            : `<div class="lyrics-not-found"><div class="lyrics-empty-icon">😕</div><div>${msg}</div><div style="font-size:12px;margin-top:8px;opacity:0.7;">Tried am-lyrics, Spotify, Musix and Genius</div></div>`;
+        c.innerHTML = `<div class="lyrics-not-found"><div class="lyrics-empty-icon">😕</div><div>${this.escapeHtml(msg)}</div></div>`;
         this.updateFetchButtonVisibility();
     }
     showError(title, msg) {
@@ -10691,61 +10216,12 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     retry() { const t = queue[currentTrackIndex]; if (t) this.fetchLyrics(t); }
     escapeHtml(text) { return Utils.escapeHtml(typeof text === 'string' ? text : ''); }
-    setApiKey(key) { this.apiKey = key; localStorage.setItem('youtifiy_lyrics_key', key); notifyKeysChanged(); }
-    getApiKey() { return this.apiKey; }
     clearCache() { this.cache.clear(); toast('Memory cache cleared'); }
 }
 
 // ============================================================================
 // LYRICS SETTINGS UI
 // ============================================================================
-
-function addLyricsSettings() {
-  const section = document.getElementById('trackManagementSection');
-  const container = section?.parentNode || document.querySelector('#settingsModal .settings-dialog');
-  if (!container) return;
-  document.getElementById('lyricsSettingsSection')?.remove();
-  const settings = document.createElement('div');
-  settings.id = 'lyricsSettingsSection';
-  settings.className = 'settings-section';
-  settings.innerHTML = '';
-  if (!settings.innerHTML.trim()) return;
-  container.insertBefore(settings, section || null);
-  const keyInput = settings.querySelector('#lyricsApiKey');
-  if (keyInput) keyInput.value = lyricsManager ? lyricsManager.getApiKey() : '';
-}
-
-function saveLyricsKey() {
-  const key = document.getElementById('lyricsApiKey').value.trim();
-  if (!key) { toast('Please enter an API key'); return; }
-  if (lyricsManager) { lyricsManager.setApiKey(key); toast('API key saved for both Spotify and Genius'); }
-}
-
-async function testLyricsKey() {
-  if (!lyricsManager) return;
-  const key = document.getElementById('lyricsApiKey').value.trim();
-  if (!key) { toast('Please enter an API key first'); return; }
-  lyricsManager.setApiKey(key);
-  toast('Testing both APIs...');
-  const results = [];
-  try {
-    const r = await lyricsManager.makeApiRequest('https://spotify-scraper.p.rapidapi.com/v1/search?term=Bohemian%20Rhapsody%20Queen&type=track','spotify-scraper.p.rapidapi.com');
-    if (r?.tracks?.items?.length > 0) {
-      results.push('✅ Spotify Search');
-      const lyr = await lyricsManager.makeApiRequest(`https://spotify-scraper.p.rapidapi.com/v1/track/lyrics?trackId=${r.tracks.items[0].id}&format=json`,'spotify-scraper.p.rapidapi.com');
-      results.push(Array.isArray(lyr) && lyr.length > 0 ? '✅ Spotify Lyrics' : '⚠️ Spotify Lyrics empty');
-    } else { results.push('⚠️ Spotify Search empty'); }
-  } catch (e) { results.push('❌ Spotify: ' + e.message); }
-    try { 
-    const r = await lyricsManager.makeApiRequest('https://spotify-web-api3.p.rapidapi.com/v1/social/spotify/musixmatchsearchlyrics?terms=Bohemian%20Rhapsody&artist=Queen','spotify-web-api3.p.rapidapi.com');
-    results.push(r?.hits?.length > 0 ? '✅ Musix Search' : '⚠️ Musix Search empty');
-  } catch (e) { results.push('❌ Genius: ' + e.message); }
-  try {
-    const r = await lyricsManager.makeApiRequest('https://genius-song-lyrics1.p.rapidapi.com/search/?q=Bohemian%20Rhapsody%20Queen&per_page=1','genius-song-lyrics1.p.rapidapi.com');
-    results.push(r?.hits?.length > 0 ? '✅ Genius Search' : '⚠️ Genius Search empty');
-  } catch (e) { results.push('❌ Genius: ' + e.message); }
-  toast(results.join(' | '));
-}
 
 function toggleLyrics() {
   if (lyricsManager) return lyricsManager.toggle();

@@ -899,7 +899,7 @@ test('legacy saved am-lyrics migrate to the am-lyrics display and persist withou
   assert.equal(el.lyrics[0].text[0].lineSynced, true, 'Do not invent word timing');
   assert(db.rows.get(m.getLyricsTrackId(track)).amData);
 });
-for (const source of ['spotify', 'musix', 'imported-lrc']) {
+if (!dev) for (const source of ['spotify', 'musix', 'imported-lrc']) {
   test(`${source} uses am-lyrics strictly as a line-synced display`, async () => {
     const { manager: m, track, el, requests } = cachedRendererFixture();
     m.currentSource = source; m.parsedLines = [{ text: 'Fallback line', startMs: 2000 }, { text: 'Following line', startMs: 6000 }];
@@ -952,7 +952,7 @@ test('a snapshot with line text instead of word arrays is converted rather than 
   assert.equal(m.currentSource, 'amlyrics'); assert.equal(requests(), 0);
   assert.equal(el.lyrics[0].text[0].text, 'Saved snapshot line'); assert.equal(el.lyrics[0].endtime, 3000);
 });
-test('a fresh provider fallback uses am-lyrics for display without another am-lyrics lookup', async () => {
+if (!dev) test('a fresh provider fallback uses am-lyrics for display without another am-lyrics lookup', async () => {
   const { manager: m, track, el, requests } = cachedRendererFixture(); let amSearches = 0;
   m.apiKey = 'test-key';
   m.tryAm = async () => { amSearches++; return false; };
@@ -961,7 +961,7 @@ test('a fresh provider fallback uses am-lyrics for display without another am-ly
   assert.equal(amSearches, 1); assert.equal(requests(), 0);
   assert.equal(m.currentSource, 'amlyrics'); assert.equal(el.lyrics[0].text[0].text, 'Provider result');
 });
-test('a fresh Genius fallback uses the am-lyrics plain-text display', async () => {
+if (!dev) test('a fresh Genius fallback uses the am-lyrics plain-text display', async () => {
   const { manager: m, track, el, requests } = cachedRendererFixture();
   m.apiKey = 'test-key'; m.tryAm = async () => false;
   m.tryMusix = async () => null; m.trySpotify = async () => null;
@@ -969,6 +969,19 @@ test('a fresh Genius fallback uses the am-lyrics plain-text display', async () =
   await m.fetchLyrics(track, true);
   assert.equal(m.currentSource, 'amlyrics'); assert.equal(requests(), 0);
   assert.equal(el.lyrics.length, 2); assert.equal(m.hasSyncedLyrics(), false);
+});
+if (dev) test('am-lyrics finding nothing shows not found without any provider fallback', async () => {
+  const { manager: m, track } = cachedRendererFixture(); let notFound = false;
+  m.tryAm = async () => false; m.showNotFound = () => { notFound = true; };
+  for (const name of ['tryMusix', 'trySpotify', 'tryGenius', 'makeApiRequest', 'cacheAndRender', 'setApiKey'])
+    assert.equal(typeof m[name], 'undefined', name + ' should be removed');
+  await m.fetchLyrics(track, true);
+  assert(notFound); assert.equal(m.isFetching, false); assert.equal(m.isLoading, false);
+});
+if (dev) test('background preload stops after am-lyrics without provider fallback', async t => {
+  const { ctx, manager: m } = preloadFixture(t);
+  ctx.document.createElement = () => ({ lyrics: [], fetchLyrics: async () => {}, remove() {} });
+  assert.equal(await m.lookupPreloadedLyrics(ctx.queue[3], new AbortController().signal), null);
 });
 test('previously cached local LRC lyrics still use am-lyrics without provider calls', async () => {
   const { manager: m, track, el, requests } = cachedRendererFixture();
@@ -1088,7 +1101,7 @@ test('cancelling a detached lookup aborts its native provider request', async t 
   await assert.rejects(lookup, error => error.name === 'AbortError');
   assert(native.signal.aborted);
 });
-test('background fallback timing never uses the currently playing song duration', async t => {
+if (!dev) test('background fallback timing never uses the currently playing song duration', async t => {
   const { ctx, manager: m } = preloadFixture(t);
   m.apiKey = 'test-key'; m.songDuration = 999;
   ctx.document.createElement = () => ({ lyrics: [], fetchLyrics: async () => {}, remove() {} });
