@@ -9404,6 +9404,29 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this.amScrollUntil = Date.now() + 550;
         container.scrollTo({ top, behavior: el.shouldReduceMotion ? 'auto' : 'smooth' });
     }
+    // Put the current line where automatic follow would leave it, instantly.
+    // Used while a view transition is being captured, so the lyric snapshot
+    // already shows its final scroll position instead of scrolling mid-glide.
+    snapAmToCurrentLine() {
+        const el = this.amEl;
+        if (!el?.isConnected || el.cachedIsUnsynced || el.isUserScrolling) return;
+        const container = el.shadowRoot?.querySelector('.lyrics-container');
+        const line = this.getAmCurrentLine();
+        if (!container?.clientHeight || !line) return;
+        let top;
+        if (this.isBigAmHost(el.parentElement)) {
+            top = this.getFullscreenAmScrollTop(container, line);
+        } else {
+            if (!this.amLineNeedsScroll(container, line)) return;
+            const cr = container.getBoundingClientRect(), lr = line.getBoundingClientRect();
+            const bounds = this.amFollowBounds(container, line);
+            const margin = this.amFollowMargin(cr.height);
+            const preferredPad = typeof el.getScrollPaddingTop === 'function' ? el.getScrollPaddingTop() : 8;
+            const pad = Math.max(margin, Math.min(preferredPad, cr.height - margin - bounds.height));
+            top = Math.max(0, (Number.isFinite(line.offsetTop) ? line.offsetTop : container.scrollTop + lr.top - cr.top) + bounds.top - lr.top - pad);
+        }
+        if (Number.isFinite(top) && Math.abs(container.scrollTop - top) > 1) container.scrollTop = top;
+    }
     // Partial visibility isn't enough: keep the whole current line readable.
     updateAmJump() {
         const el = this.amEl, jump = this.amJump;
@@ -12664,6 +12687,36 @@ const BigLyricsMorph = (() => {
       rect.left < window.innerWidth && rect.top < window.innerHeight;
   }
 
+  // Where the current lyric line sits inside a lyrics box, so the two
+  // lyric snapshots can be lined up on it while they glide.
+  function activeLineOffset(container) {
+    if (!container?.getBoundingClientRect) return null;
+    const am = lyricsManager?.amEl;
+    const line = am?.parentElement === container ? lyricsManager.getAmCurrentLine?.() :
+      container.querySelector?.('.lyrics-line.active');
+    if (!line?.getBoundingClientRect) return null;
+    const box = container.getBoundingClientRect(), rect = line.getBoundingClientRect();
+    if (!(box.width > 0) || !(rect.height > 0)) return null;
+    return { y: rect.top - box.top + rect.height / 2, w: box.width };
+  }
+
+  function alignLyricGlide(from, to) {
+    const root = document.documentElement;
+    if (!from || !to || typeof root.animate !== 'function') return;
+    // Both snapshots scale with the box's width. Moving them by these amounts,
+    // on the same curve as the box, keeps the current line of each one on the
+    // exact same spot for the whole glide.
+    const oldEnd = to.y - from.y * (to.w / from.w);
+    const newStart = from.y - to.y * (from.w / to.w);
+    const timing = { duration: 560, easing: 'cubic-bezier(.32, .72, 0, 1)', fill: 'both' };
+    try {
+      root.animate({ transform: ['translateY(0px)', `translateY(${oldEnd}px)`] },
+        { ...timing, pseudoElement: '::view-transition-old(youtify-vt-words)' });
+      root.animate({ transform: [`translateY(${newStart}px)`, 'translateY(0px)'] },
+        { ...timing, pseudoElement: '::view-transition-new(youtify-vt-words)' });
+    } catch {}
+  }
+
   function selectPairs(opening) {
     return pairs.map(([name, miniSelector, fullSelector]) => {
       const mini = document.querySelector(miniSelector);
@@ -12723,8 +12776,20 @@ const BigLyricsMorph = (() => {
       changeNormally(opening);
       return;
     }
+    // The lyrics glide from the mini lyrics panel to Big Lyrics (and back)
+    // whenever the panel is showing lyrics; otherwise they rise in / sink out.
+    const miniLyrics = document.querySelector('#player #playerEmbedLyricsContent');
+    const fullLyrics = document.querySelector('#fullLyricsPlayer #fullLyricsContent');
+    const glide = {
+      name: 'youtify-vt-words',
+      oldNode: opening ? miniLyrics : fullLyrics,
+      newNode: opening ? fullLyrics : miniLyrics
+    };
+    const glides = visible(glide.oldNode) &&
+      !!(opening ? miniLyrics?.querySelector('am-lyrics, .lyrics-line') : true);
+    const glideFrom = glides ? activeLineOffset(glide.oldNode) : null;
     const stageNodes = () => stage.map(([name, selector]) => [name, document.querySelector(selector)])
-      .filter(([, node]) => visible(node));
+      .filter(([value, node]) => visible(node) && !(glides && value === 'youtify-vt-lyrics'));
 
     const state = { revision: ++revision, cleaned: false, priorStyles: new Map(), transition: null };
     const name = (node, value) => {
@@ -12735,6 +12800,7 @@ const BigLyricsMorph = (() => {
 
     try {
       for (const pair of selected) name(pair.oldNode, pair.name);
+      if (glides) name(glide.oldNode, glide.name);
       // Closing: Big Lyrics' lyrics and controls leave on their own.
       const leaving = opening ? [] : stageNodes();
       for (const [value, node] of leaving) name(node, value + '-out');
@@ -12743,6 +12809,7 @@ const BigLyricsMorph = (() => {
       state.transition = document.startViewTransition(() => {
         if (state.revision !== revision) return;
         for (const pair of selected) name(pair.oldNode, 'none');
+        if (glides) name(glide.oldNode, 'none');
         for (const [, node] of leaving) name(node, 'none');
         // View Transition callbacks run while rendering is suspended:
         // never await requestAnimationFrame here (it cannot run yet).
@@ -12750,9 +12817,16 @@ const BigLyricsMorph = (() => {
         for (const pair of selected) {
           if (visible(pair.newNode)) name(pair.newNode, pair.name);
         }
+        if (glides && visible(glide.newNode)) {
+          try { lyricsManager?.snapAmToCurrentLine?.(); } catch {}
+          name(glide.newNode, glide.name);
+        }
         // Opening: Big Lyrics' lyrics and controls arrive on their own.
         if (opening) for (const [value, node] of stageNodes()) name(node, value + '-in');
       });
+      state.transition.ready?.then(() => {
+        if (glides && state.revision === revision) alignLyricGlide(glideFrom, activeLineOffset(glide.newNode));
+      }, () => {});
       state.transition.finished.then(() => cleanup(state), () => cleanup(state));
     } catch (error) {
       console.warn('Big Lyrics browser transition unavailable:', error);

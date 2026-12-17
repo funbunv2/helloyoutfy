@@ -2302,6 +2302,24 @@ html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-artist) 
   object-fit: none;
   object-position: left center;
 }
+/* Lyrics glide between the mini panel and Big Lyrics. Both snapshots scale
+   evenly with the box's width (never stretched), so the small text grows into
+   the big text while one fades into the other. */
+html.youtify-big-lyrics-view-transition::view-transition-group(youtify-vt-words) {
+  overflow: clip;
+}
+html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-words),
+html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-words) {
+  width: 100%;
+  height: auto;
+  mix-blend-mode: normal;
+}
+html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-words) {
+  animation: youtify-vt-fade-out 300ms cubic-bezier(.4, 0, .2, 1) both;
+}
+html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-words) {
+  animation: youtify-vt-fade-in 380ms cubic-bezier(.4, 0, .2, 1) 120ms both;
+}
 html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-lyrics-in),
 html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-controls-in) {
   mix-blend-mode: normal;

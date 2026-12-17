@@ -19,7 +19,8 @@ if (dev) {
   // Dev: only artwork and song name travel; lyrics and controls rise in / sink out.
   for (const rule of ['::view-transition-new(youtify-vt-lyrics-in)', '::view-transition-new(youtify-vt-controls-in)',
     '::view-transition-old(youtify-vt-lyrics-out)', '::view-transition-old(youtify-vt-controls-out)',
-    '::view-transition-new(youtify-vt-title)', '::view-transition-old(root)'])
+    '::view-transition-new(youtify-vt-title)', '::view-transition-old(root)',
+    '::view-transition-old(youtify-vt-words)', '::view-transition-new(youtify-vt-words)'])
     assert(html.includes(rule), rule + ' is styled');
   assert(!/youtify-vt-(?:progress|transport|mute|volume)/.test(html + controllerCode), 'mismatched controls are not stretched');
   assert(/object-fit:\s*none/.test(html), 'moving text keeps its proportions');
@@ -201,7 +202,7 @@ async function check(name, run) {
     const t = setup();
     t.controller.open();
     assert.equal(t.calls, 1);
-    assert.equal([...t.selectors.values()].filter(n => n.style.viewTransitionName.startsWith('youtify-vt-')).length, dev ? 3 : 8);
+    assert.equal([...t.selectors.values()].filter(n => n.style.viewTransitionName.startsWith('youtify-vt-')).length, dev ? 4 : 8);
     t.flush(); await Promise.resolve(); await Promise.resolve();
     assert(t.open); assert(t.clean());
     t.controller.close();
