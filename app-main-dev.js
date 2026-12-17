@@ -11254,7 +11254,8 @@ function toggleLyrics() {
     restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
     hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false },
     experimentalMotion: { key: 'youtify_dev_experimental_motion_v2', id: 'experimentalMotionBtn', defaultOn: false },
-    advancedMotion: { key: 'youtify_dev_advanced_motion_v1', id: 'advancedMotionBtn', defaultOn: false }
+    advancedMotion: { key: 'youtify_dev_advanced_motion_v1', id: 'advancedMotionBtn', defaultOn: false },
+    livelyMotion: { key: 'youtify_dev_lively_motion_v1', id: 'livelyMotionBtn' }
   };
   const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
     try { const saved = localStorage.getItem(option.key); return [name, saved === null ? option.defaultOn !== false : saved === 'on']; }
@@ -11266,6 +11267,7 @@ function toggleLyrics() {
   try { const saved = localStorage.getItem(sourceKey); if (sources.has(saved)) source = saved; } catch {}
   function sync() {
     window.YoutifyExperimentalMotion?.sync(values.experimentalMotion,values.advancedMotion);
+    window.YoutifyLively?.set(values.livelyMotion);
     const modal=document.getElementById('settingsModal');if(modal)modal.inert=!modal.classList.contains('active');
     const select = document.getElementById('preferredLyricsSource');
     if (select) select.value = source;
@@ -22375,7 +22377,7 @@ function setDevMotionMenuOpen(menu, open, trigger) {
 
   function syncPlaying() {
     const playing = players().some(p => !p.paused && !p.ended);
-    root.classList.toggle('yt-playing', playing);
+    root.classList.toggle('yt-playing', playing && root.classList.contains('yt-live'));
   }
 
   // Pick the most vivid mid-tone of the artwork; grey covers fall back to the theme.
@@ -22471,7 +22473,15 @@ function setDevMotionMenuOpen(menu, open, trigger) {
     mo.observe(list, { childList: true });
   }
 
-  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.body?.classList.contains('performance-mode');
+  const calm = () => !root.classList.contains('yt-live') || matchMedia('(prefers-reduced-motion: reduce)').matches || document.body?.classList.contains('performance-mode');
+  const wanted = () => window.DevSettingsPreferences?.enabled('livelyMotion') !== false;
+
+  // Settings > Appearance > Lively Animations turns the whole layer on or off.
+  function set(on) {
+    root.classList.toggle('yt-live', !!on);
+    if (!on) root.classList.remove('yt-playing');
+    else syncPlaying();
+  }
 
   // A wrong password shakes the field so the error is obvious, not just red text.
   function shake(el) {
@@ -22530,7 +22540,7 @@ function setDevMotionMenuOpen(menu, open, trigger) {
   }
 
   function start() {
-    root.classList.add('yt-live');
+    set(wanted());
     watchIcons();
     watchTheme();
     watchQueueAdds();
@@ -22540,7 +22550,7 @@ function setDevMotionMenuOpen(menu, open, trigger) {
     watchQueue();
   }
 
-  window.YoutifyLively = { sampleArt, syncPlaying, shake, pulse, stop() { clearTimeout(swapTimer); clearTimeout(enterTimer); root.classList.remove('yt-live', 'yt-playing', 'yt-has-art'); } };
+  window.YoutifyLively = { sampleArt, syncPlaying, shake, pulse, set, stop() { clearTimeout(swapTimer); clearTimeout(enterTimer); root.classList.remove('yt-live', 'yt-playing', 'yt-has-art'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 })();
