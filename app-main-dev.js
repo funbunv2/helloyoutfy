@@ -7995,16 +7995,33 @@ class UnifiedLyricsManager {
           .replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/gi, '')
           .trim();
       const newId = `${cleanTitle}-${track.artist}`.replace(/[^\w\s&-]/g, '').trim();
-      const keys = [...new Set([this.getLyricsTrackId(track), oldId, newId])];
+      const currentId = this.getLyricsTrackId(track);
+      // Old keys strip non-latin letters, so "夜に駆ける-YOASOBI" and every other
+      // YOASOBI song collapse to "-YOASOBI". Only trust a legacy hit that is
+      // provably the same song.
+      const keys = [...new Set([currentId, ...(this.legacyLyricsKeySafe(track) ? [oldId, newId] : [])])];
       for (const key of keys) {
           const data = await new Promise((resolve, reject) => {
               const req = this.db.transaction(['lyrics'], 'readonly').objectStore('lyrics').get(key);
               req.onsuccess = () => resolve(req.result || null);
               req.onerror = () => reject(req.error);
           });
-          if (data) return data;
+          if (!data) continue;
+          if (key !== currentId && !this.legacyLyricsRecordMatches(data, track)) continue;
+          return data;
       }
       return null;
+    }
+    legacyLyricsKeySafe(track) {
+        // \w only keeps ASCII, so any other letter or digit would be thrown away by the old key.
+        const lost = value => /[^\x00-\x7F]/.test(String(value || '').replace(/[^\p{L}\p{N}]/gu, ''));
+        return !lost(track.title) && !lost(track.artist);
+    }
+    legacyLyricsRecordMatches(data, track) {
+        if (data.title == null && data.artist == null) return true;
+        const norm = value => String(value || '').normalize('NFKC').toLowerCase()
+            .replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/gi, '').replace(/[^\p{L}\p{N}]+/gu, '');
+        return norm(data.title) === norm(track.title) && norm(data.artist) === norm(track.artist);
     }
 
     async clearLyricsDB() {
@@ -8086,6 +8103,7 @@ class UnifiedLyricsManager {
             player.addEventListener('ended', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('pause', () => { if (player === audio) this.handleTimeUpdate(); });
             player.addEventListener('ratechange', () => { if (player === audio) this.handleTimeUpdate(); });
+            player.addEventListener('timeupdate', () => { if (player === audio && (document.hidden || !this.isOpen)) this.enforceLineLoop(); });
             player.addEventListener('loadedmetadata', () => {
                 if (player === audio) this.songDuration = Number.isFinite(audio.duration) ? audio.duration : 0;
             });
@@ -8182,7 +8200,11 @@ class UnifiedLyricsManager {
         }
     }
     async fetchLyrics(track, force = false) {
-        if (this.isFetching) return;
+        if (this.isFetching) {
+            // A manual refresh wins over whatever lookup is still running.
+            if (!force) return;
+            this.cancelLyricsFetch();
+        }
         // A refresh supersedes pending reads of the saved lyrics for this song.
         this.trackLoadGeneration = (this.trackLoadGeneration || 0) + 1;
         const generation = this.fetchGeneration = (this.fetchGeneration || 0) + 1;
@@ -8950,7 +8972,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     loadAmOffset(track) {
         const offsets = this.getOffsetStore();
         const legacyId = `${track.title}-${track.artist}`.replace(/[^\w\s&-]/g, '').trim();
-        const value = Number(offsets[this.getLyricsTrackId(track)] ?? offsets[legacyId]);
+        const value = Number(offsets[this.getLyricsTrackId(track)] ?? (this.legacyLyricsKeySafe(track) ? offsets[legacyId] : undefined));
         this.amOffsetMs = Number.isFinite(value) ? Math.max(-10000, Math.min(10000, value)) : 0;
         this._lastAmT = null;
     }
@@ -8977,9 +8999,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     amCleanTitle(title, artist) {
         let t = String(title || '');
         // (Official Video), [Lyrics], (Remastered 2011), (feat. x), (Live) etc
-        t = t.replace(/\s*[\(\[\{][^\)\]\}]*(official|video|audio|lyrics?|visuali[sz]er|remaster(?:ed)?|explicit|feat\.?|ft\.?|prod\.?|live|\bhd\b|\bhq\b|4k|m\/v|\bmv\b)[^\)\]\}]*[\)\]\}]/gi, '');
+        t = t.replace(/\s*[\(\[\{][^\)\]\}]*(official|video|audio|lyrics?|visuali[sz]er|remaster(?:ed)?|explicit|feat\.?|ft\.?|prod\.?|live|\bhd\b|\bhq\b|4k|m\/v|\bmv\b|slowed|reverb|sped\s*up|nightcore|8d\b|bass\s*boost(?:ed)?)[^\)\]\}]*[\)\]\}]/gi, '');
         // " - Remastered 2011", " - Live at ...", " - Radio Edit", " - Single Version"
-        t = t.replace(/\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|radio edit|single version|mono|stereo|bonus track|album version).*$/i, '');
+        t = t.replace(/\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|radio edit|single version|mono|stereo|bonus track|album version|slowed|sped\s*up|nightcore).*$/i, '');
         // youtube style "Artist - Title"
         const a = String(artist || '').toLowerCase();
         const m = t.match(/^(.+?)\s+[-–—]\s+(.+)$/);
@@ -9002,6 +9024,10 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const cArtist = this.amCleanArtist(track.artist);
         const cTitle = this.amCleanTitle(title, cArtist);
         if (cTitle !== title || cArtist !== artist) list.push({ title: cTitle, artist: cArtist });
+        // "A & B", "A x B", "A and B", "A with B": try the lead artist alone last,
+        // so duos like "Simon & Garfunkel" still match on the full name first.
+        const lead = cArtist.split(/\s+(?:&|x|×|and|with|vs\.?)\s+/i)[0].trim();
+        if (lead && lead !== cArtist) list.push({ title: cTitle, artist: lead });
         const seen = new Set();
         return list.filter(c => { const k = `${c.title}|${c.artist}`.toLowerCase(); if (!c.title || seen.has(k)) return false; seen.add(k); return true; });
     }
@@ -9649,7 +9675,14 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     exportLrc() {
         const lines = this.parsedLines || [];
         const track = queue?.[currentTrackIndex];
-        if (!lines.length || !track) { toast('No synced lyrics to export'); return; }
+        if (!lines.length || !track) { toast('No lyrics to export'); return; }
+        if (!this.hasSyncedLyrics()) {
+            // No timing to write, so a .lrc would stamp every line [00:00.00].
+            const plain = `${track.title || ''} - ${track.artist || ''}\n\n` + lines.map(l => l.text).join('\n') + '\n';
+            this.downloadBlob(new Blob([plain], { type: 'text/plain;charset=utf-8' }), `${this.safeName(track.artist)} - ${this.safeName(track.title)}.txt`);
+            toast('These lyrics have no timing, saved as .txt');
+            return;
+        }
         const off = this.amOffsetMs || 0;
         const stamp = ms => {
             ms = Math.max(0, Math.round(ms));
@@ -10094,13 +10127,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             }
             this.syncAmWordTiming(t, force);
         }
-        if (this.amLoop && this.currentSource === 'amlyrics' && !audio.paused) {
-            const lms = seconds * 1000 - off;
-            if (lms >= this.amLoop.end) {
-                if (lms - this.amLoop.end < 1500) audio.currentTime = (this.amLoop.start + off) / 1000;
-                else { this.amLoop = null; this.refreshAmBar(); toast('Line loop off'); } // user seeked far away
-            }
-        }
+        this.enforceLineLoop(seconds, off);
         if (!this.isOpen || !this.parsedLines?.length || !this.hasSyncedLyrics()) return;
         const ms = seconds * 1000 - off;
         // Find the latest timestamp, including after backwards seeks and before verse one.
@@ -10111,6 +10138,16 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             else high = mid - 1;
         }
         if (newIndex !== this.currentLineIndex) this.highlightLine(newIndex);
+    }
+
+    // Runs from the frame loop and from audio timeupdate, so the loop keeps
+    // working while the tab is hidden or the lyrics view is closed.
+    enforceLineLoop(seconds = this.getLyricsPlaybackSeconds(), off = this.hasSyncedLyrics() ? (this.amOffsetMs || 0) : 0) {
+        if (!this.amLoop || this.currentSource !== 'amlyrics' || audio.paused) return;
+        const lms = seconds * 1000 - off;
+        if (lms < this.amLoop.end) return;
+        if (lms - this.amLoop.end < 1500) audio.currentTime = (this.amLoop.start + off) / 1000;
+        else { this.amLoop = null; this.refreshAmBar(); toast('Line loop off'); } // user seeked far away
     }
 
     highlightLine(index) {

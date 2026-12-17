@@ -1507,3 +1507,44 @@ test('browsers without view transitions switch directly without hiding song cont
     assert.equal(el.currentTime, 480);
   });
 }
+function legacyDB(rows) {
+  const seen = [];
+  return { seen, transaction: () => ({ objectStore: () => ({ get(key) { seen.push(key); const req = {};
+    queueMicrotask(() => { req.result = rows[key] || null; req.onsuccess(); }); return req; } }) }) };
+}
+if (dev) test('non-latin titles never read lyrics through lossy legacy keys', async () => {
+  const { manager: m } = fixture();
+  m.db = legacyDB({ '-YOASOBI': { title: '群青', artist: 'YOASOBI', lyrics: 'wrong song' } });
+  assert.equal(await m.getLyricsFromDB({ title: '夜に駆ける', artist: 'YOASOBI' }), null);
+  assert.equal(m.db.seen.length, 1, 'only the exact key is read');
+});
+if (dev) test('a legacy record for a different song is ignored', async () => {
+  const { manager: m } = fixture();
+  m.db = legacyDB({ 'Song-Artist': { title: 'Song!', artist: 'Artist', lyrics: 'ok' }, 'Hey-Band': { title: 'Hey?', artist: 'Band', lyrics: 'x' } });
+  assert.equal((await m.getLyricsFromDB({ title: 'Song!', artist: 'Artist' })).lyrics, 'ok');
+  m.db = legacyDB({ 'Hey-Band': { title: 'Hey?!', artist: 'Band 2', lyrics: 'x' } });
+  assert.equal(await m.getLyricsFromDB({ title: 'Hey', artist: 'Band' }), null);
+});
+if (dev) test('unsynced lyrics export as text instead of a zero-stamped lrc', () => {
+  const { ctx, manager: m } = fixture(); let saved;
+  m.currentSource = 'amlyrics'; m.amEl = { cachedIsUnsynced: true };
+  m.parsedLines = [{ text: 'One', startMs: 0 }, { text: 'Two', startMs: 0 }];
+  ctx.Blob = Blob; m.downloadBlob = (blob, name) => { saved = name; };
+  m.exportLrc();
+  assert.match(saved, /\.txt$/);
+});
+if (dev) test('line loop is enforced without the frame loop', () => {
+  const { ctx, manager: m } = fixture();
+  ctx.audio.paused = false; ctx.audio.currentTime = 5.2;
+  m.currentSource = 'amlyrics'; m.amLoop = { start: 2000, end: 5000, index: 0 }; m.amOffsetMs = 0;
+  m.enforceLineLoop(5.2, 0);
+  assert.equal(ctx.audio.currentTime, 2);
+});
+if (dev) test('a manual refresh replaces a lookup that is still running', async () => {
+  const { manager: m, track } = fixture(); let calls = 0;
+  m.isFetching = true; m.cancelLyricsFetch = function () { this.isFetching = false; calls++; };
+  m.tryAm = async () => [{ text: 'Fresh', timestamp: 1000 }];
+  m.captureAmData = () => ({ lines: [] }); m.updateMiniAmCredit = () => {};
+  await m.fetchLyrics(track, true);
+  assert.equal(calls, 1); assert.equal(m.parsedLines[0].text, 'Fresh');
+});
