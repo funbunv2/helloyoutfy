@@ -1559,6 +1559,146 @@ body.performance-mode #ycPanel #ycComposeDock:is([data-mode="edit"], [data-mode=
 #ycPanel #ycComposeDock[data-mode="reply"] #ycInput { padding-top: 8px; }
 #ycPanel #ycComposeDock[data-mode="reply"] #ycComposer { gap: 3px 4px; }
 
+/* A parked picture turns the composer into one card: preview on top, caption + tools below. */
+#ycPanel #ycComposeDock.has-pic {
+  display: block;
+  flex: none;
+  min-width: 0;
+  margin: 3px var(--yc-pane-gutter, 12px) 4px;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: var(--radius-lg, 16px);
+  background: var(--layout-inset-surface, var(--bg-secondary));
+  color: var(--layout-ink, var(--text-primary));
+}
+body.performance-mode #ycPanel #ycComposeDock.has-pic { background: var(--bg-secondary); }
+#ycPanel #ycComposeDock.has-pic:focus-within {
+  border-color: color-mix(in srgb, var(--layout-focus, var(--accent)) 42%, var(--layout-edge, var(--border)));
+}
+#ycPanel #ycComposeDock.has-pic #ycComposer {
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  align-items: center;
+  margin: 0;
+  padding: 0 7px 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+#ycPanel #ycComposeDock.has-pic #ycComposer .yc-composer-inner { display: contents; }
+#ycPanel #ycComposeDock.has-pic #ycInput {
+  order: -1;
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 5px;
+  color: inherit;
+}
+#ycPanel #ycComposeDock.has-pic #ycComposer .yc-attach { width: 30px; height: 30px; border-radius: 999px; }
+#ycPanel #ycComposeDock.has-pic:not([data-mode]) #ycSendBtn {
+  width: 30px;
+  height: 30px;
+  margin: 0 0 0 auto;
+  border-radius: 999px;
+  background: var(--layout-control, var(--accent)) !important;
+  color: var(--layout-control-ink, var(--accent-ink, #0a0a0f));
+  box-shadow: none;
+  transform: none;
+}
+#ycPanel #ycComposeDock.has-pic button:focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent)) !important;
+  outline-offset: -2px;
+}
+#ycPanel #ycComposeDock.has-pic[data-mode="reply"] #ycComposeChip { border-bottom: 0; padding-bottom: 2px; }
+
+#ycPanel .yc-pic-tray {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px 10px 2px;
+  animation: ycPicTrayIn .24s cubic-bezier(.2, .8, .2, 1);
+}
+#ycPanel .yc-pic-tray[hidden] { display: none; }
+@keyframes ycPicTrayIn { from { opacity: 0; transform: translateY(6px); } }
+#ycPanel .yc-pic-tile { position: relative; flex: none; }
+#ycPanel .yc-pic-tile-pick {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 1px solid var(--layout-stroke, var(--border));
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--layout-ink, #fff) 6%, transparent);
+  cursor: pointer;
+}
+#ycPanel .yc-pic-tile-pick img {
+  display: block;
+  height: 112px;
+  width: auto;
+  min-width: 72px;
+  max-width: min(220px, 52vw);
+  object-fit: cover;
+}
+#ycPanel .yc-pic-tray.loading .yc-pic-tile-pick { width: 112px; height: 112px; cursor: progress; }
+#ycPanel .yc-pic-tray.loading .yc-pic-tile-pick img { display: none; }
+#ycPanel .yc-pic-tray-spin { position: absolute; inset: 0; margin: auto; display: none; }
+#ycPanel .yc-pic-tray.loading .yc-pic-tray-spin { display: block; }
+#ycPanel .yc-pic-tile-swap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.38);
+  color: #fff;
+  opacity: 0;
+  transition: opacity .16s ease;
+}
+#ycPanel .yc-pic-tile-swap svg { width: 20px; height: 20px; }
+#ycPanel .yc-pic-tray:not(.loading) .yc-pic-tile-pick:is(:hover, :focus-visible) .yc-pic-tile-swap { opacity: 1; }
+#ycPanel .yc-pic-tile-badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  pointer-events: none;
+}
+#ycPanel .yc-pic-tile-badge:empty { display: none; }
+#ycPanel .yc-pic-tray-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(12, 12, 16, 0.72);
+  color: #fff;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: background .14s ease, transform .14s ease;
+}
+#ycPanel .yc-pic-tray-x svg { width: 12px; height: 12px; }
+#ycPanel .yc-pic-tray-x:hover { background: rgba(12, 12, 16, 0.9); transform: scale(1.06); }
+body.performance-mode #ycPanel .yc-pic-tray-x { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(12, 12, 16, 0.85); }
+#ycPanel .yc-pic-tray-hint {
+  min-width: 0;
+  padding-bottom: 4px;
+  font-size: 11.5px;
+  color: var(--layout-muted, var(--text-secondary));
+}
+@media (prefers-reduced-motion: reduce) { #ycPanel .yc-pic-tray { animation: none; } }
+body.performance-mode #ycPanel .yc-pic-tray { animation: none; }
+
 body.yc-experimental-chat #ycWorkspace #ycPanel .yc-status {
   padding: 4px var(--yc-pane-gutter) 7px;
   border: 0;
@@ -3314,18 +3454,20 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         </div>
 
         <div class="yc-pic-tray" id="ycPicTray" role="group" aria-label="Picture to send" hidden>
-          <span class="yc-pic-tray-frame">
-            <img id="ycPicTrayThumb" alt="" decoding="async">
-            <span class="yc-pic-tray-spin yc-spinner" aria-hidden="true"></span>
-          </span>
-          <span class="yc-pic-tray-body">
-            <span class="yc-pic-tray-title" id="ycPicTrayTitle">Picture</span>
-            <span class="yc-pic-tray-meta" id="ycPicTrayMeta"></span>
-          </span>
-          <button type="button" class="yc-pic-tray-swap" onclick="YoutifyChat.sendPicture()" title="Pick a different picture">Change</button>
-          <button type="button" class="yc-pic-tray-x" onclick="YoutifyChat.clearStagedPicture()" title="Remove picture" aria-label="Remove picture">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-          </button>
+          <div class="yc-pic-tile">
+            <button type="button" class="yc-pic-tile-pick" id="ycPicTrayPick" onclick="YoutifyChat.sendPicture()" title="Change picture" aria-label="Change picture">
+              <img id="ycPicTrayThumb" alt="" decoding="async">
+              <span class="yc-pic-tray-spin yc-spinner" aria-hidden="true"></span>
+              <span class="yc-pic-tile-swap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7M20 4v4.7h-4.7M20 12a8 8 0 0 1-13.7 5.6L4 15.3M4 20v-4.7h4.7"/></svg>
+              </span>
+            </button>
+            <span class="yc-pic-tile-badge" id="ycPicTrayMeta"></span>
+            <button type="button" class="yc-pic-tray-x" onclick="YoutifyChat.clearStagedPicture()" title="Remove picture" aria-label="Remove picture">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+            </button>
+          </div>
+          <span class="yc-pic-tray-hint" id="ycPicTrayTitle" aria-live="polite"></span>
         </div>
 
         <div class="yc-composer" id="ycComposer" style="display:none">

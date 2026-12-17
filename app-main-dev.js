@@ -18090,7 +18090,6 @@ function buildMessageRow(m, ctx) {
     if (newsPic) {
       const isGif = !!m.gif || /^data:image\/gif/i.test(newsPic);
       const hasText = !!String(m.text || "").trim();
-      if (!hasText) bub.classList.add("img", "embed-only");
       const pic = document.createElement("div");
       pic.className = "yc-embed yc-news-pic" + (isGif ? " gif" : "");
       const img = document.createElement("img");
@@ -18101,9 +18100,9 @@ function buildMessageRow(m, ctx) {
       img.onload = () => { if (stick) keepChatPinnedAfterMedia(box, img); };
       img.onclick = (e) => { e.stopPropagation(); openLightbox(newsPic); };
       img.onerror = () => {
-        pic.remove();
-        bub.classList.remove("img", "embed-only");
-        if (!hasText) bub.textContent = "picture didn't load...";
+        if (hasText) { pic.remove(); return; }
+        pic.className = "yc-msg-bubble";
+        pic.textContent = "picture didn't load...";
       };
       img.src = newsPic;
       pic.appendChild(img);
@@ -18113,7 +18112,10 @@ function buildMessageRow(m, ctx) {
         tag.textContent = "GIF";
         pic.appendChild(tag);
       }
-      bub.appendChild(pic);
+      // the picture sits under the bubble, not inside it, so the bubble only
+      // ever sizes to the text (and a picture-only post has no bubble at all)
+      bub.__pic = pic;
+      bub.__picOnly = !hasText;
     }
 
     if (bub.__quote) { col.appendChild(bub.__quote); bub.__quote = null; }
@@ -18161,9 +18163,10 @@ function buildMessageRow(m, ctx) {
       }
       line.append(acts);
       col.appendChild(line);
-    } else {
+    } else if (!bub.__picOnly) {
       col.appendChild(bub);
     }
+    if (bub.__pic) { col.appendChild(bub.__pic); bub.__pic = null; }
     if (!isSystem && m.edited) {
       const ed = document.createElement("span");
       ed.className = "yc-edited";
@@ -19382,20 +19385,20 @@ function paintStagedPic(pending) {
     if (!inp.placeholder.startsWith("add a caption")) inp.dataset.basePlaceholder = inp.placeholder;
     inp.placeholder = on ? "add a caption…" : (inp.dataset.basePlaceholder || inp.placeholder);
   }
-  const thumb = $("ycPicTrayThumb"), title = $("ycPicTrayTitle"), meta = $("ycPicTrayMeta");
-  if (!on) { if (thumb) thumb.removeAttribute("src"); return; }
+  const thumb = $("ycPicTrayThumb"), hint = $("ycPicTrayTitle"), meta = $("ycPicTrayMeta"), pick = $("ycPicTrayPick");
+  if (!on) { if (thumb) thumb.removeAttribute("src"); if (hint) hint.textContent = ""; return; }
   tray.classList.toggle("loading", !stagedPic);
-  tray.classList.toggle("gif", !!stagedPic?.gif);
+  if (pick) pick.disabled = !stagedPic;
   if (stagedPic) {
     thumb.src = stagedPic.image;
     thumb.alt = stagedPic.gif ? "GIF to send" : "Picture to send";
-    title.textContent = stagedPic.gif ? "GIF" : "Picture";
-    meta.textContent = fmtSize(stagedPic.size);
+    meta.textContent = (stagedPic.gif ? "GIF · " : "") + fmtSize(stagedPic.size);
+    if (hint) hint.textContent = "";
   } else {
     thumb.removeAttribute("src");
     thumb.alt = "";
-    title.textContent = "Getting it ready…";
-    meta.textContent = pending?.name || "";
+    meta.textContent = "";
+    if (hint) hint.textContent = "getting it ready…";
   }
 }
 
