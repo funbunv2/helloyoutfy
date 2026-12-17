@@ -3,7 +3,7 @@ const source=fs.readFileSync(path.join(__dirname,'..','app-main-dev.js'),'utf8')
 const html=fs.readFileSync(path.join(__dirname,'..','app-dev.html'),'utf8');
 const css=fs.readFileSync(path.join(__dirname,'..','style1-dev.css'),'utf8');
 const a=source.indexOf('(function installExperimentalMotion() {'), b=source.indexOf('\n})();',a)+6;
-assert(a>=0&&b>a);assert(html.includes('id="experimentalMotionBtn"'));assert(css.includes('html.ym-experimental body:not(.performance-mode)'));
+assert(a>=0&&b>a);assert(!html.includes('id="experimentalMotionBtn"')&&!html.includes('id="advancedMotionBtn"')&&!html.includes('id="livelyMotionBtn"'));assert(css.includes('html.ym-experimental body:not(.performance-mode)'));
 const classes=new Set(),bodyClasses=new Set(),listeners=new Map();
 let onMedia,onBody,animations=[],timerId=0,now=0,scheduled=[];
 const media={matches:false,addEventListener(type,fn){onMedia=fn}};
