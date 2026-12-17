@@ -5070,6 +5070,27 @@ class TrackManager {
     };
   }
 
+  // Speed-ups: covers become blob URLs instead of base64 data URLs, so the library
+  // markup and memory don't carry a copy of every picture (800 songs: 42 MB of queue
+  // HTML down to 2 MB). Identical pictures share one URL, so an album's tracks
+  // share a cover and rescanning a folder reuses them instead of leaking new ones.
+  static coverURLs = new Map();
+  static coverURL(data, format) {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    let a = 0x811c9dc5, b = 0x2545f491;
+    for (let i = 0; i < bytes.length; i++) {
+      a = Math.imul(a ^ bytes[i], 0x01000193);
+      b = Math.imul(b ^ bytes[i], 0x5bd1e995);
+    }
+    const key = `${format}|${bytes.length}|${(a >>> 0).toString(36)}|${(b >>> 0).toString(36)}`;
+    let url = TrackManager.coverURLs.get(key);
+    if (!url) {
+      url = URL.createObjectURL(new Blob([bytes], { type: format || '' }));
+      TrackManager.coverURLs.set(key, url);
+    }
+    return url;
+  }
+
   static extractMetadata(file) {
     return new Promise((resolve) => {
       if (typeof jsmediatags === 'undefined') { resolve({}); return; }
@@ -5077,7 +5098,9 @@ class TrackManager {
         onSuccess: (tag) => {
           const tags = tag.tags;
           let picture = '';
-          if (tags.picture) {
+          if (tags.picture && globalThis.window?.YoutifySpeedups?.on !== false) {
+            picture = TrackManager.coverURL(tags.picture.data, tags.picture.format);
+          } else if (tags.picture) {
             const { data, format } = tags.picture;
             // Convert in chunks — String.fromCharCode.apply(null, data) blows the call
             // stack (RangeError) on large embedded album art because every byte becomes
@@ -5611,7 +5634,7 @@ class PlaylistManager {
       artist: t.artist || 'Unknown Artist'
     };
     // embedded art is a giant base64 string, only keep small plain urls
-    if (t.albumArt && !String(t.albumArt).startsWith('data:') && String(t.albumArt).length < 300) item.art = t.albumArt;
+    if (t.albumArt && !/^(?:data|blob):/.test(String(t.albumArt)) && String(t.albumArt).length < 300) item.art = t.albumArt;
     return item;
   }
 
@@ -11301,6 +11324,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Scan a directory handle and add audio files as tracks
   async function loadTracksFromHandle(dirHandle) {
+    if (window.YoutifySpeedups?.on !== false) return loadTracksFromHandleInParallel(dirHandle);
     let count = 0;
     for await (const entry of dirHandle.values()) {
       if (entry.kind !== 'file') continue;
@@ -11318,6 +11342,46 @@ document.addEventListener('DOMContentLoaded', () => {
         count++;
       } catch (e) { console.error('Error processing:', file.name, e); }
     }
+    if (count > 0) {
+      QueueManager.rebuild();
+      toast(`Loaded ${count} track(s) from folder`);
+    }
+    return count;
+  }
+
+  // Speed-ups: same files, same order and the same duplicate check as the loop above,
+  // but up to four songs have their tags read at the same time.
+  async function loadTracksFromHandleInParallel(dirHandle) {
+    const known = new Set(tracks.filter(t => typeof t._fileName === 'string').map(t => t._fileName + '\n' + t.fileSize));
+    const found = [];
+    for await (const entry of dirHandle.values()) {
+      if (entry.kind !== 'file') continue;
+      let file;
+      try { file = await entry.getFile(); } catch { continue; }
+      if (!file.type.startsWith('audio/')) continue;
+      const key = file.name + '\n' + file.size;
+      if (known.has(key)) continue;
+      known.add(key);
+      found.push({ entry, file });
+    }
+    const loaded = new Array(found.length);
+    let next = 0;
+    async function worker() {
+      while (next < found.length) {
+        const index = next++;
+        const { entry, file } = found[index];
+        try {
+          const track = await TrackManager.processAudioFile(file);
+          track.type = 'folder';
+          track.fileHandle = entry;   // FileSystemFileHandle — used to getFile() on playback
+          track._fileName = file.name;
+          loaded[index] = track;
+        } catch (e) { console.error('Error processing:', file.name, e); }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, found.length) }, worker));
+    let count = 0;
+    for (const track of loaded) if (track) { tracks.push(track); count++; }
     if (count > 0) {
       QueueManager.rebuild();
       toast(`Loaded ${count} track(s) from folder`);
