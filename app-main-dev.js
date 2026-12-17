@@ -11254,7 +11254,8 @@ function toggleLyrics() {
     restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
     hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false },
     experimentalMotion: { key: 'youtify_dev_experimental_motion_v2', id: 'experimentalMotionBtn', defaultOn: false },
-    advancedMotion: { key: 'youtify_dev_advanced_motion_v1', id: 'advancedMotionBtn', defaultOn: false }
+    advancedMotion: { key: 'youtify_dev_advanced_motion_v1', id: 'advancedMotionBtn', defaultOn: false },
+    livelyMotion: { key: 'youtify_dev_lively_motion_v1', id: 'livelyMotionBtn' }
   };
   const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
     try { const saved = localStorage.getItem(option.key); return [name, saved === null ? option.defaultOn !== false : saved === 'on']; }
@@ -11266,6 +11267,7 @@ function toggleLyrics() {
   try { const saved = localStorage.getItem(sourceKey); if (sources.has(saved)) source = saved; } catch {}
   function sync() {
     window.YoutifyExperimentalMotion?.sync(values.experimentalMotion,values.advancedMotion);
+    window.YoutifyLively?.set(values.livelyMotion);
     const modal=document.getElementById('settingsModal');if(modal)modal.inert=!modal.classList.contains('active');
     const select = document.getElementById('preferredLyricsSource');
     if (select) select.value = source;
@@ -21574,6 +21576,7 @@ async function gateSubmit() {
   } catch (err) {
     console.error("[chat] auth failed", err);
     setNote(authErrorMessage(err));
+    window.YoutifyLively?.shake($("ycPassInput"));
   } finally {
     gateBusy = false;
     if (btn) btn.disabled = false;
@@ -22386,7 +22389,7 @@ function setDevMotionMenuOpen(menu, open, trigger) {
 
   function syncPlaying() {
     const playing = players().some(p => !p.paused && !p.ended);
-    root.classList.toggle('yt-playing', playing);
+    root.classList.toggle('yt-playing', playing && root.classList.contains('yt-live'));
   }
 
   // Pick the most vivid mid-tone of the artwork; grey covers fall back to the theme.
@@ -22482,15 +22485,84 @@ function setDevMotionMenuOpen(menu, open, trigger) {
     mo.observe(list, { childList: true });
   }
 
+  const calm = () => !root.classList.contains('yt-live') || matchMedia('(prefers-reduced-motion: reduce)').matches || document.body?.classList.contains('performance-mode');
+  const wanted = () => window.DevSettingsPreferences?.enabled('livelyMotion') !== false;
+
+  // Settings > Appearance > Lively Animations turns the whole layer on or off.
+  function set(on) {
+    root.classList.toggle('yt-live', !!on);
+    if (!on) root.classList.remove('yt-playing');
+    else syncPlaying();
+  }
+
+  // A wrong password shakes the field so the error is obvious, not just red text.
+  function shake(el) {
+    if (!el?.animate || calm()) return;
+    el.animate({ translate: ['0 0', '-10px 0', '10px 0', '-6px 0', '6px 0', '-3px 0', '0 0'] },
+      { duration: 360, easing: 'ease-out' });
+  }
+
+  // One short pulse confirms something happened (a song added to the queue).
+  function pulse(el) {
+    if (!el?.animate || calm()) return;
+    el.animate({ scale: [1, 1.18, 1] }, { duration: 320, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+  }
+
+  // Play/pause and repeat crossfade their icons with a little blur instead of
+  // swapping hard. Experimental motion has its own version, so it wins when on.
+  function watchIcons() {
+    for (const id of ['playPauseBtn', 'repeatBtn', 'shuffleBtn']) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      new MutationObserver(records => {
+        if (root.classList.contains('ym-experimental')) return;
+        for (const r of records) for (const n of r.addedNodes) {
+          if (n.nodeName !== 'svg') continue;
+          n.classList.remove('yt-icon-in'); void n.getBoundingClientRect(); n.classList.add('yt-icon-in');
+        }
+      }).observe(btn, { childList: true });
+    }
+  }
+
+  // Theme switches land at once instead of every surface tweening its colour.
+  function watchTheme() {
+    let frame = 0;
+    new MutationObserver(() => {
+      root.classList.add('yt-theme-switching');
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => root.classList.remove('yt-theme-switching')); });
+    }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+
+  function watchQueueAdds() {
+    const count = document.getElementById('uqCount');
+    if (count) {
+      let last = count.textContent;
+      new MutationObserver(() => {
+        if (count.textContent === last) return;
+        const grew = Number(count.textContent) > Number(last);
+        last = count.textContent;
+        if (grew) pulse(count);
+      }).observe(count, { childList: true, characterData: true, subtree: true });
+    }
+    document.addEventListener('click', e => {
+      const btn = e.target.closest?.('#queueList .queue-action-btn[title="Add to queue"]');
+      if (btn) pulse(btn);
+    }, true);
+  }
+
   function start() {
-    root.classList.add('yt-live');
+    set(wanted());
+    watchIcons();
+    watchTheme();
+    watchQueueAdds();
     for (const p of players()) for (const ev of ['play', 'playing', 'pause', 'ended', 'emptied']) p.addEventListener(ev, syncPlaying);
     syncPlaying();
     watchTrack();
     watchQueue();
   }
 
-  window.YoutifyLively = { sampleArt, syncPlaying, stop() { clearTimeout(swapTimer); clearTimeout(enterTimer); root.classList.remove('yt-live', 'yt-playing', 'yt-has-art'); } };
+  window.YoutifyLively = { sampleArt, syncPlaying, shake, pulse, set, stop() { clearTimeout(swapTimer); clearTimeout(enterTimer); root.classList.remove('yt-live', 'yt-playing', 'yt-has-art'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 })();
