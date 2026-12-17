@@ -22360,3 +22360,125 @@ function setDevMotionMenuOpen(menu, open, trigger) {
   if (menu.classList.contains('open') !== open) menu.classList.toggle('open', open);
   if(open && trigger) globalThis.window?.YoutifyExperimentalMotion?.origin(menu,trigger);
 }
+
+/* ===== Lively layer (dev only) =====
+   Lets playback show up across the app: the artwork's colour lights the cover,
+   the playing row gets live equaliser bars, the cover breathes while music plays
+   and a track change lands with one short entrance. All motion is in style1-dev.css
+   under html.yt-live and stops under reduced motion or performance mode. */
+(function installLivelyLayer() {
+  if (typeof document === 'undefined' || window.YoutifyLively) return;
+  const root = document.documentElement;
+  const players = () => [document.getElementById('audioPlayer'), document.getElementById('audioPlayer2')].filter(Boolean);
+  let swapTimer = 0, enterTimer = 0, lastTitle = null, lastArt = null;
+
+  function syncPlaying() {
+    const playing = players().some(p => !p.paused && !p.ended);
+    root.classList.toggle('yt-playing', playing);
+  }
+
+  // Pick the most vivid mid-tone of the artwork; grey covers fall back to the theme.
+  function sampleArt(img) {
+    try {
+      const size = 32, c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, size, size);
+      const px = ctx.getImageData(0, 0, size, size).data;
+      let best = null, bestScore = -1;
+      const buckets = new Map();
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] < 200) continue;
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        const key = (r >> 5) << 6 | (g >> 5) << 3 | (b >> 5);
+        const e = buckets.get(key) || { r: 0, g: 0, b: 0, n: 0 };
+        e.r += r; e.g += g; e.b += b; e.n++;
+        buckets.set(key, e);
+      }
+      for (const e of buckets.values()) {
+        const r = e.r / e.n, g = e.g / e.n, b = e.b / e.n;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        const sat = max ? (max - min) / max : 0, lum = (max + min) / 510;
+        const score = e.n * (0.25 + sat) * (1 - Math.abs(lum - 0.55));
+        if (score > bestScore) { bestScore = score; best = [r, g, b, sat]; }
+      }
+      if (!best || best[3] < 0.12) return null;
+      // Lift dark picks so the colour reads as light on the dark UI.
+      let [r, g, b] = best;
+      const max = Math.max(r, g, b);
+      if (max < 190) { const k = 190 / Math.max(1, max); r *= k; g *= k; b *= k; }
+      return [r, g, b].map(v => Math.round(Math.min(255, v)));
+    } catch { return null; }   // cross-origin covers taint the canvas
+  }
+
+  function applyArt(img) {
+    const rgb = img && img.complete && img.naturalWidth ? sampleArt(img) : null;
+    if (rgb) {
+      root.style.setProperty('--yt-art', rgb.join(' '));
+      root.classList.add('yt-has-art');
+    } else {
+      root.style.removeProperty('--yt-art');
+      root.classList.remove('yt-has-art');
+    }
+  }
+
+  function swapEntrance() {
+    const info = document.querySelector('#player .player-info');
+    const art = document.getElementById('playerImg');
+    for (const el of [info, art]) if (el) { el.classList.remove('yt-swap'); void el.offsetWidth; el.classList.add('yt-swap'); }
+    clearTimeout(swapTimer);
+    swapTimer = setTimeout(() => { info?.classList.remove('yt-swap'); art?.classList.remove('yt-swap'); }, 700);
+  }
+
+  function watchTrack() {
+    const title = document.getElementById('playerTitle');
+    const img = document.getElementById('playerImg');
+    if (title) {
+      lastTitle = title.textContent;
+      new MutationObserver(() => {
+        if (title.textContent === lastTitle) return;
+        lastTitle = title.textContent;
+        swapEntrance();
+      }).observe(title, { childList: true, characterData: true, subtree: true });
+    }
+    if (img) {
+      lastArt = img.getAttribute('src');
+      img.addEventListener('load', () => applyArt(img));
+      img.addEventListener('error', () => applyArt(null));
+      new MutationObserver(() => {
+        const src = img.getAttribute('src');
+        if (src === lastArt) return;
+        lastArt = src;
+        if (!src) applyArt(null);
+      }).observe(img, { attributes: true, attributeFilter: ['src'] });
+      if (img.complete && img.naturalWidth) applyArt(img);
+    }
+  }
+
+  // The library rises in once, the first time it has songs; later re-renders stay still.
+  function watchQueue() {
+    const list = document.getElementById('queueList');
+    if (!list) return;
+    const check = () => {
+      if (!list.querySelector('.queue-item')) return false;
+      list.setAttribute('data-yt-enter', '');
+      enterTimer = setTimeout(() => list.removeAttribute('data-yt-enter'), 1100);
+      return true;
+    };
+    if (check()) return;
+    const mo = new MutationObserver(() => { if (check()) mo.disconnect(); });
+    mo.observe(list, { childList: true });
+  }
+
+  function start() {
+    root.classList.add('yt-live');
+    for (const p of players()) for (const ev of ['play', 'playing', 'pause', 'ended', 'emptied']) p.addEventListener(ev, syncPlaying);
+    syncPlaying();
+    watchTrack();
+    watchQueue();
+  }
+
+  window.YoutifyLively = { sampleArt, syncPlaying, stop() { clearTimeout(swapTimer); clearTimeout(enterTimer); root.classList.remove('yt-live', 'yt-playing', 'yt-has-art'); } };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();
