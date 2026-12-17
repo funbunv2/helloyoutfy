@@ -3471,6 +3471,12 @@ const ThemeSync = (() => {
     async attach(app) {
       if (started) return;
       started = true;
+      // Speed-ups: Firestore is a big download that nothing on screen waits for (the
+      // active theme comes from localStorage), so load it once startup has settled.
+      if (globalThis.window?.YoutifySpeedups?.on !== false) {
+        await new Promise(resolve => typeof requestIdleCallback === 'function'
+          ? requestIdleCallback(() => resolve(), { timeout: 4000 }) : setTimeout(resolve, 1000));
+      }
       try {
         const [authMod, fsMod] = await Promise.all([import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
         fs = fsMod;
@@ -12308,7 +12314,7 @@ const LyricsBackdrop = (() => {
       background ??= createLyricsBackground(canvas, () => motionEnabled);
       background.setArtwork(url);
     }
-    function cropImage(img, crop) {
+    function cropSurface(img, crop) {
       const surface = document.createElement('canvas');
       // A bounded texture is plenty for the blurred background. Never capture
       // the player's rounded borders, hover filter or surrounding UI.
@@ -12318,7 +12324,21 @@ const LyricsBackdrop = (() => {
       const ctx = surface.getContext('2d');
       if (!ctx) throw new Error('Artwork crop unavailable');
       ctx.drawImage(img, crop.x, crop.y, crop.width, crop.height, 0, 0, surface.width, surface.height);
-      return surface.toDataURL('image/png');
+      return surface;
+    }
+    // Throws when a cross-origin image tainted the canvas (both paths).
+    function publishCrop(img, crop, fresh, fallback) {
+      const surface = cropSurface(img, crop);
+      if (globalThis.window?.YoutifySpeedups?.on === false) { publish(surface.toDataURL('image/png')); return; }
+      // Speed-ups: the same PNG data URL, but encoded without blocking the song change.
+      surface.toBlob(blob => {
+        if (!fresh()) return;
+        if (!blob) { publish(fallback); return; }
+        const reader = new FileReader();
+        reader.onload = () => { if (fresh()) publish(reader.result); };
+        reader.onerror = () => { if (fresh()) publish(fallback); };
+        reader.readAsDataURL(blob);
+      }, 'image/png');
     }
     function syncArtwork() {
       const url = cover.getAttribute('src') || '';
@@ -12345,7 +12365,7 @@ const LyricsBackdrop = (() => {
         publish(url);
         return;
       }
-      try { publish(cropImage(cover, crop)); }
+      try { publishCrop(cover, crop, fresh, url); }
       catch {
         // A displayed cross-origin image may taint the canvas. Retry with CORS;
         // if the server forbids it, retain the original artwork fallback.
@@ -12353,7 +12373,7 @@ const LyricsBackdrop = (() => {
         source.crossOrigin = 'anonymous';
         source.onload = () => {
           if (!fresh()) return;
-          try { publish(cropImage(source, crop)); } catch { publish(url); }
+          try { publishCrop(source, crop, fresh, url); } catch { publish(url); }
         };
         source.onerror = () => { if (fresh()) publish(url); };
         source.src = cover.currentSrc || url;
