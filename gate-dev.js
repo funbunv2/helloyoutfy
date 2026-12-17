@@ -230,10 +230,10 @@ function launch() {
                                               startup listeners would otherwise never fire
    4. remove the login screen                                                       */
 
-function loadScript(src) {
+function loadScript(src, bust = !SPEEDUPS) {
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    if (SPEEDUPS) s.src = src;            // cached normally, see startAppDownloads()
+    if (!bust) s.src = src;               // version-pinned library, see startAppDownloads()
     else {
       const url = new URL(src);
       url.searchParams.set("_cb", Date.now().toString());
@@ -250,23 +250,40 @@ function loadScript(src) {
    The scripts still run one at a time, in the same order, from loadApp().
    - html2canvas isn't used by the app, so it isn't downloaded.
    - jsmediatags is a version-pinned CDN file, so the cached copy is always right.
-   - app-dev.html and app-main-dev.js drop the ?_cb cache-buster. Vercel serves them
-     with "max-age=0, must-revalidate", so the browser still asks for a newer version
-     every launch and only downloads them again when they changed. */
+   - app-dev.html and app-main-dev.js are fetched with cache: "no-cache": the browser
+     must ask the server every launch, whatever cache headers the files have, and gets
+     a quick "not modified" when nothing changed instead of the ?_cb full download.
+     The app code then runs from exactly the text that came back (runApp), so a stale
+     cached copy can never run. */
 let appAssets = null;
 function startAppDownloads() {
+  // Files fetched early for someone who then sat on the login form are re-checked.
+  if (appAssets && Date.now() - appAssets.started > 60000) appAssets = null;
   if (appAssets) return appAssets;
   const libs = (G.libs || []).filter((src) => !/\/html2canvas\//.test(src));
-  const app = G.appJs;
-  for (const href of [...libs, app]) {
+  for (const href of libs) {
     const link = document.createElement("link");
     link.rel = "preload"; link.as = "script"; link.href = href;
     document.head.appendChild(link);
   }
-  const page = fetch(G.appHtml, { cache: "no-cache", signal: AbortSignal.timeout(20000) })
-    .then((res) => { if (!res.ok) throw new Error("app-dev.html " + res.status); return res.text(); });
-  page.catch(() => {});                   // loadApp() reports it
-  return (appAssets = { page, libs, app });
+  const latest = (url) => fetch(url, { cache: "no-cache", signal: AbortSignal.timeout(20000) })
+    .then((res) => { if (!res.ok) throw new Error(url.split("/").pop() + " " + res.status); return res.text(); });
+  const page = latest(G.appHtml), app = latest(G.appJs);
+  page.catch(() => {}); app.catch(() => {});   // loadApp() reports them
+  return (appAssets = { page, app, libs, started: Date.now() });
+}
+
+/* Run the app code that startAppDownloads() just checked with the server. Same as a
+   <script src> (document.currentScript.src is empty, so the app falls back to
+   YOUTIFY_GATE.appJs for its own asset URLs). If the page doesn't allow inline
+   scripts, fall back to the original cache-busted <script src>. */
+async function runApp(code) {
+  window.__youtifyAppStarted = false;
+  const s = document.createElement("script");
+  s.textContent = "window.__youtifyAppStarted=true;" + code + "\n//# sourceURL=" + G.appJs;
+  document.head.appendChild(s);
+  if (!window.__youtifyAppStarted) { s.remove(); await loadScript(G.appJs, true); }
+  delete window.__youtifyAppStarted;
 }
 
 /* Time from opening the page to the app showing, for the speed-ups row in settings.
@@ -739,11 +756,11 @@ async function loadApp() {
   showLoading("loading…");
   let insertedNodes = [];
   try {
-    let html, libs = G.libs || [], appJs = G.appJs;
+    let html, libs = G.libs || [], assets = null;
     if (SPEEDUPS) {
-      const assets = startAppDownloads();
+      assets = startAppDownloads();
       html = await assets.page;
-      libs = assets.libs; appJs = assets.app;
+      libs = assets.libs;
     } else {
       const url = new URL(G.appHtml);
       url.searchParams.set("_cb", Date.now().toString());
@@ -757,7 +774,8 @@ async function loadApp() {
     document.body.appendChild(t.content);
 
     for (const lib of libs) { try { await loadScript(lib); } catch (e) { console.warn("[gate]", e.message); } }
-    await loadScript(appJs);
+    if (assets) await runApp(await assets.app);
+    else await loadScript(G.appJs);
 
     document.dispatchEvent(new Event("DOMContentLoaded"));
     window.dispatchEvent(new Event("load"));

@@ -23468,6 +23468,8 @@ class WinterSnakeGame {
   const appScript = new URL(document.currentScript?.src || window.YOUTIFY_GATE?.appJs || location.href);
   const asset = new URL('sidecar.js', appScript);
   asset.search = appScript.search;
+  // Speed-ups run the app without a ?_cb on its URL; keep Sidecar from loading stale.
+  if (!asset.search) asset.searchParams.set('_cb', Date.now().toString());
   let loading;
 
   function loadSidecar() {
