@@ -71,7 +71,7 @@ function fixture() {
     ['function persistentDmRail()', 'function renderThreads()'],
     ['function panelIsOpen() {', '/* ============================ LISTENING JAMS'],
     ['const EMOJI_ONLY_RE =', 'function personRow(p'],
-    ['function paintThreadTop() {', 'async function loadOlderThread()'],
+    ['function paintThreadTop() {', 'async function loadOlderThread('],
     ['function markVisibleRead() {', 'function recountUnread()']
   ]) vm.runInContext(section(start, end), context);
   const messages = n => Array.from({ length: n }, (_, i) => ({ key: String(i), uid: 'peer', ts: i * 1000, text: 'Message ' + i }));

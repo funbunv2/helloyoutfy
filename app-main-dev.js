@@ -15025,6 +15025,8 @@ function endSessionLocal() {
   state.openThread = null;
   state.threadReads = {};
   threadPage = null;
+  closeFind();
+  stopPins();
   try { if (meRef) dbfns.remove(meRef); } catch (e) {}
   clearTimeout(reconnectTimer);
   while (sessionTeardown.length) {
@@ -16576,7 +16578,9 @@ function watchOlderRange(tp, range) {
   });
   tp.offs.push(off);
 }
-async function loadOlderThread() {
+// Scrolling up fetches one normal page. Jumping to a pin or searching further
+// back asks for bigger pages, so it takes fewer round trips.
+async function loadOlderThread(limit = THREAD_PAGE) {
   const tp = threadPage;
   if (!tp || !tp.initialized || tp.loading || !tp.hasMore || !tp.cursor) return;
   const { ref, query, orderByKey, endBefore, limitToLast, startAt, get } = dbfns;
@@ -16588,7 +16592,7 @@ async function loadOlderThread() {
   const box = $("ycThreadScroll");
   const before = tp.cursor;
   try {
-    const snap = await get(query(ref(db, msgsPath(tp.tid)), orderByKey(), endBefore(before), limitToLast(THREAD_PAGE)));
+    const snap = await get(query(ref(db, msgsPath(tp.tid)), orderByKey(), endBefore(before), limitToLast(limit)));
     if (threadPage !== tp) return;
     const page = threadSnapshotMessages(snap);
     const beforeH = box ? box.scrollHeight : 0;
@@ -16601,7 +16605,7 @@ async function loadOlderThread() {
       tp.cursor = first;
       watchOlderRange(tp, range);
     }
-    tp.hasMore = page.length === THREAD_PAGE;
+    tp.hasMore = page.length === limit;
     refreshLoadedThread(tp);
     if (box) box.scrollTop = beforeTop + (box.scrollHeight - beforeH);
   } catch (err) {
@@ -16629,6 +16633,7 @@ function openThread(uid, name) {
      deliver the new one, and without this you sit looking at the last person's
      messages until it lands. */
   lastThreadMsgs = null;
+  if (findUi.view === "thread") closeFind();
   const box = $("ycThreadScroll");
   if (box) {
     box.innerHTML = "";
@@ -16652,6 +16657,7 @@ function openThread(uid, name) {
      are fetched once, on demand, when you scroll up. */
   threadPage = { tid, uid, older: [], live: [], deleted: new Map(), ranges: [], offs: [],
     initialized: false, loading: false, hasMore: true, cursor: null, error: false };
+  watchPins(tid);
   openThreadSynced(tid, uid);
   showView("thread");
   if(switchingThread)globalThis.window?.YoutifyExperimentalMotion?.page($("ycViewThread"),1);
@@ -17793,6 +17799,8 @@ function buildMessageRow(m, ctx) {
       (grouped ? " grouped" : "") +
       (continues ? " continues" : "") +
       (pinged ? " pinged" : "") +
+      (ctx.pinned ? " pinned" : "") +
+      (ctx.current ? " find-current" : "") +
       (ctx.quiet ? " noanim" : "");
     if (m.key) wrap.dataset.key = m.key;
 
@@ -17883,14 +17891,17 @@ function buildMessageRow(m, ctx) {
         cap.style.cssText = "padding:6px 8px 3px;font-size:13.5px;line-height:1.4";
         cap.textContent = m.caption;
         bub.appendChild(cap);
+        if (ctx.hit) markFindHits(cap, ctx.hit);
       }
     } else if (card) {
       renderCard(bub, card);
+      if (ctx.hit) bub.querySelectorAll(".yc-card-title, .yc-card-sub").forEach(el => markFindHits(el, ctx.hit));
     } else {
       const link = isSystem ? null : embeddableUrl(m.text);
       const bare = link && String(m.text || "").trim() === link.raw;
 
       if (!bare) richText(bub, m.text || "", m.key);
+      if (ctx.hit && !bare) markFindHits(bub, ctx.hit);
 
       if (link) {
         // Optimistic: try to show it, quietly fall back to a plain link if the
@@ -17940,6 +17951,13 @@ function buildMessageRow(m, ctx) {
         () => startReply(m));
       acts.append(react, reply);
 
+      if (ctx.canPin && m.kind !== "deleted") {
+        const pin = messageAction(ctx.pinned ? "Unpin message" : "Pin message", ctx.pinned ? PIN_OFF_GLYPH : PIN_GLYPH,
+          button => { void togglePin(m, button); });
+        pin.className = "yc-msg-pin-action";
+        pin.setAttribute("aria-pressed", String(!!ctx.pinned));
+        acts.append(pin);
+      }
       if (mine && !src && !card) {
         acts.append(messageAction("Edit", '<path d="m14 6 4 4M4 20l4.25-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z"/>',
           () => startEdit(m)));
@@ -17951,7 +17969,17 @@ function buildMessageRow(m, ctx) {
         remove.className = "yc-msg-delete";
         acts.append(remove);
       }
-      line.append(bub, acts);
+      line.append(bub);
+      if (ctx.pinned) {
+        const mark = document.createElement("span");
+        mark.className = "yc-msg-pinmark";
+        mark.title = "Pinned";
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", "Pinned");
+        mark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + PIN_GLYPH + '</svg>';
+        line.append(mark);
+      }
+      line.append(acts);
       col.appendChild(line);
     } else {
       col.appendChild(bub);
@@ -18099,6 +18127,9 @@ function renderMessages(box, msgs, emptyText, force) {
   let prev = null;
   let prevDay;
   const deletedKeys = new Set(msgs.filter(message => message.kind === "deleted").map(message => message.key));
+  // Pins belong to the open DM or group. An open in-chat search marks its matches.
+  const pins = isThreadBox ? state.threadPins : null;
+  const find = state.find?.boxId === box.id && state.find.q ? state.find : null;
 
   msgs.forEach((m, idx) => {
     const day = dayLabel(m.ts, today, yesterday, tomorrow);
@@ -18133,7 +18164,11 @@ function renderMessages(box, msgs, emptyText, force) {
     const key = "msg\u0001" + (m.key || ("idx" + idx));
     const deleteAvailable = state.ownMessageDeletion === true && !state.kicked;
     const replyDeleted = deletedKeys.has(m.replyTo?.key);
-    const sig = msgSignature(m, grouped, pinged, receiptLabel, continues) + Number(deleteAvailable) + Number(replyDeleted);
+    const pinned = !isSystem && !!m.key && !!pins?.[m.key];
+    const hit = find && !isSystem ? find.hit(m) : "";
+    const current = !!hit && find.current === m.key;
+    const sig = msgSignature(m, grouped, pinged, receiptLabel, continues) + Number(deleteAvailable) + Number(replyDeleted) +
+      "\u0001" + Number(!!pins) + Number(pinned) + (hit ? "\u0001" + hit + Number(current) : "");
     const avatar = !isSystem && !continues ? pfpFor(m.uid) : null;
     const name = !isSystem && (!grouped || !continues) ? (mine ? state.name : m.name || nameFor(m.uid)) : null;
 
@@ -18143,7 +18178,7 @@ function renderMessages(box, msgs, emptyText, force) {
       const reactionSig=motionOn?JSON.stringify(m.reactions||{}):null;
       const oldReactions=motionOn&&entry&&entry.reactionSig!==reactionSig&&effects.length<6?motion.reactionRects(entry.el):null;
       const fresh=motionOn&&!entry&&!isSystem&&tailIndex>=0&&idx>tailIndex&&idx>=msgs.length-3;
-      const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, replyDeleted, quiet: first || !!entry });
+      const el = buildMessageRow(m, { mine, isSystem, grouped, continues, pinged, showReceipt, receiptLabel, stick, box, replyDeleted, quiet: first || !!entry, canPin: !!pins, pinned, hit, current });
       const sendFrom=mine&&!isSystem&&!first&&stick&&!force&&!entry?motion?.takeSend(m,isThreadBox&&state.openThread?threadId(state.uid,state.openThread.uid):'room'):null;
       entry = { el, sig, avatar, name, media, reactionSig:reactionSig??JSON.stringify(m.reactions||{}) };
       if(oldReactions||fresh||sendFrom)effects.push({el,oldReactions,fresh,mine,sendFrom});
@@ -18165,6 +18200,8 @@ function renderMessages(box, msgs, emptyText, force) {
     if(oldReactions)motion.reactionChange(el,oldReactions);
     if(!motion.sentMessage(el,sendFrom)&&fresh)motion.message(el,mine,Math.min(i*30,60));
   });
+  // The pin bar and search results follow whatever was just painted.
+  state.afterPaint?.(box, msgs);
 }
 
 // Drop obsolete nodes first so replacing one row leaves its neighbors in place.
@@ -18869,8 +18906,9 @@ function showView(v) {
     state.threadReads = {};
     state.openThread = null;
     threadPage = null;
+    stopPins();
   }
-  if (v !== state.view) { cancelCompose(); closeMentionPop(); closeEmoji(); closeShare(); }
+  if (v !== state.view) { cancelCompose(); closeMentionPop(); closeEmoji(); closeShare(); closeFind(); closePinList(); }
   closeReactPicker();
   if (v !== "me" && v !== "profile") state.lastView = v;
   state.view = v;
@@ -19244,6 +19282,7 @@ async function deleteOwnMessage(message, boxId, peer, button) {
     const deleted = { uid: owner, ts: current.ts, system: true, kind: "deleted", text: DELETED_MESSAGE_TEXT };
     await set(location, deleted);
     if (state.authUid !== authUid || state.uid !== owner) return;
+    if (tid) dropPinOf(tid, message.key);
     if (tid) {
       if (threadPage?.tid === tid) {
         threadPage.deleted.set(message.key, { ...deleted, key: message.key });
@@ -19368,6 +19407,7 @@ async function saveEdit(text) {
       mentions: mentions.length ? mentions : null
     });
     bumpOpenThreadMeta();
+    if (state.view === "thread") refreshPinCopy(m.key, text);
     // keep the DM list preview honest if this was the newest message
     if (state.view === "thread" && state.openThread) {
       const other = state.openThread.uid;
@@ -19389,16 +19429,968 @@ async function saveEdit(text) {
   cancelCompose();
 }
 
-function jumpToMessage(key) {
-  const box = state.view === "thread" ? $("ycThreadScroll") : $("ycRoomScroll");
-  if (!box) return;
-  const el = box.querySelector(`[data-key="${CSS.escape(key)}"]`);
-  if (!el) { say("That message isn't loaded any more."); return; }
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
-  el.classList.remove("flash");
-  void el.offsetWidth;
-  el.classList.add("flash");
+/* ---------- jumping to a message ----------
+   Used by reply quotes, pins and search. In a DM or group, a message older
+   than what has loaded gets its pages fetched first, the same pages that
+   scrolling up would load, just bigger ones. */
+const JUMP_PAGE = 50;
+const JUMP_MAX = 1500;            // messages to page back through before giving up
+let jumpToken = 0;
+
+function chatBoxFor(view) {
+  return view === "thread" ? $("ycThreadScroll") : view === "room" ? $("ycRoomScroll") : null;
 }
+function messageRowIn(box, key) {
+  return box && key ? box.querySelector(`.yc-msg[data-key="${CSS.escape(String(key))}"]`) : null;
+}
+function chatMotionReduced() {
+  return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+    !!document.body?.classList.contains("performance-mode");
+}
+/* Scrolls only the chat, never the page around it, and centres the message.
+   A far jump skips most of the distance instantly and glides the last screen,
+   then checks where it landed, since pictures and pages loading above can
+   shift things mid-scroll. Touching the chat cancels the check. */
+let jumpHoldUntil = 0;           // the scroll-up pager waits while a jump settles
+let focusToken = 0;
+function centreTop(box, row) {
+  const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+  return Math.max(0, box.scrollTop + (r.top - b.top) - Math.max(0, (b.height - r.height) / 2));
+}
+function focusMessageRow(box, row, flash = true) {
+  const token = ++focusToken;
+  const smooth = !chatMotionReduced();
+  let target = centreTop(box, row);
+  const far = box.clientHeight * 2.5;
+  if (smooth && Math.abs(target - box.scrollTop) > far) {
+    box.scrollTop = target + (target < box.scrollTop ? box.clientHeight : -box.clientHeight);
+    target = centreTop(box, row);
+  }
+  const settleAfter = smooth ? 700 : 50;
+  jumpHoldUntil = Date.now() + settleAfter + 400;
+  box.scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
+
+  let moved = false;
+  const cancel = () => { moved = true; };
+  box.addEventListener("wheel", cancel, { passive: true });
+  box.addEventListener("touchstart", cancel, { passive: true });
+  setTimeout(() => {
+    box.removeEventListener("wheel", cancel);
+    box.removeEventListener("touchstart", cancel);
+    if (token !== focusToken || moved || !row.isConnected) return;
+    const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) box.scrollTop = centreTop(box, row);
+  }, settleAfter);
+
+  if (!flash) return;
+  row.classList.remove("flash");
+  void row.offsetWidth;
+  row.classList.add("flash");
+}
+function setJumpStatus(text) {
+  const el = $("ycJumpStatus")?.firstElementChild;
+  if (el && el.textContent !== text) el.textContent = text;
+}
+const chatWait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/* Loads older pages of the open DM or group until the message is on screen.
+   Push keys sort by time, so once the oldest loaded key is older than the
+   one we want, the message is either here or gone. */
+async function loadThreadUntil(key, token) {
+  const tp = threadPage, box = $("ycThreadScroll");
+  const current = () => token === jumpToken && threadPage === tp && canSee("thread");
+  for (let i = 0; i < 60 && current() && !tp.initialized; i++) await chatWait(100);
+  let row = messageRowIn(box, key);
+  if (row || !current() || !tp.initialized) return row;
+  let fetched = 0;
+  setJumpStatus("Finding that message…");
+  try {
+    while (!row && current() && tp.hasMore && tp.cursor && key < tp.cursor && fetched < JUMP_MAX) {
+      if (tp.loading) { await chatWait(100); continue; }
+      const had = lastThreadMsgs?.length || 0;
+      await loadOlderThread(JUMP_PAGE);
+      if (tp.error || (lastThreadMsgs?.length || 0) === had) break;
+      fetched += (lastThreadMsgs?.length || 0) - had;
+      row = messageRowIn(box, key);
+    }
+  } finally {
+    if (token === jumpToken) setJumpStatus("");
+  }
+  return row || messageRowIn(box, key);
+}
+
+async function jumpToMessage(key, options = {}) {
+  const view = state.view;
+  const box = chatBoxFor(view);
+  if (!box || !key) return false;
+  const token = ++jumpToken;
+  let row = messageRowIn(box, key);
+  if (!row && view === "thread" && threadPage) row = await loadThreadUntil(key, token);
+  // Right at the top of what's loaded? Fetch the page before it too, so there's
+  // context above and scrolling there doesn't immediately page in more.
+  const tp = threadPage;
+  if (row && view === "thread" && tp?.hasMore && !tp.loading && tp.cursor &&
+      [...box.querySelectorAll(".yc-msg[data-key]")].slice(0, 12).includes(row)) {
+    await loadOlderThread(JUMP_PAGE);
+    row = messageRowIn(box, key);
+  }
+  if (token !== jumpToken || state.view !== view) return false;
+  if (!row) {
+    if (options.quiet !== true) say(view === "thread" ? "Couldn't find that message — it may have been deleted." : "That message isn't loaded any more.");
+    return false;
+  }
+  focusMessageRow(box, row, options.flash !== false);
+  return true;
+}
+
+/* ---------- pinned messages ----------
+   Pins live next to the cache revision in each conversation's meta node:
+   dmMeta/<tid>/pins/<msgKey> for DMs, groups/<gid>/meta/pins/<msgKey> for
+   groups. Both people in a DM, and every member of a group, can already write
+   there, so the database rules cover pins as they are. Each pin keeps a short
+   copy of its message so the bar can show it before that page has loaded. */
+const PIN_LIMIT = 50;
+const PIN_TEXT_MAX = 200;
+const PIN_GLYPH = '<path d="M8.5 3.5h7M10 3.5V9l-3 3v1.5h10V12l-3-3V3.5M12 13.5v7"/>';
+const PIN_OFF_GLYPH = PIN_GLYPH + '<path d="m4 4 16 16"/>';
+const pinUi = { tid: null, at: 0, focusKey: null, listOpen: false, trigger: null, rows: new Map() };
+
+function pinsPath(tid) { return metaPath(tid) + "/pins"; }
+
+function stopPins() {
+  if (state.unsubPins) { try { state.unsubPins(); } catch (e) {} }
+  state.unsubPins = null;
+  state.threadPins = null;
+  pinUi.tid = null;
+  pinUi.at = 0;
+  pinUi.focusKey = null;
+  closePinList();
+  pinUi.rows = new Map();
+  paintPinBar();
+}
+
+function watchPins(tid) {
+  if (tid && pinUi.tid === tid && state.unsubPins) return;     // already listening
+  stopPins();
+  if (!db || !dbfns || !tid) return;
+  pinUi.tid = tid;
+  state.threadPins = {};
+  const { ref, onValue } = dbfns;
+  state.unsubPins = onValue(ref(db, pinsPath(tid)), (snap) => {
+    if (pinUi.tid !== tid) return;
+    const next = {};
+    snap.forEach((child) => {
+      const pin = child.val();
+      if (pin && typeof pin === "object" && isFirebaseMessageKey(child.key)) next[child.key] = pin;
+    });
+    state.threadPins = next;
+    pinsChanged();
+  }, (err) => {
+    if (pinUi.tid !== tid) return;
+    console.debug("[chat] pins unavailable", err?.code);
+    state.threadPins = {};
+    pinsChanged();
+  });
+}
+
+/* Newest message first, which is also the order the bar steps through them.
+   A loaded copy of the message beats the saved one, and deleted ones drop out. */
+function pinnedMessages() {
+  const pins = state.threadPins;
+  if (!pins) return [];
+  const loaded = new Map();
+  for (const m of lastThreadMsgs || []) if (m?.key) loaded.set(m.key, m);
+  const out = [];
+  for (const [key, pin] of Object.entries(pins)) {
+    const live = loaded.get(key) || null;
+    if (live && (live.system || live.kind === "deleted")) continue;
+    out.push({ key, pin, live, ts: Number(live?.ts ?? pin.ts) || 0 });
+  }
+  return out.sort((a, b) => b.ts - a.ts || (a.key < b.key ? 1 : -1));
+}
+
+function pinPreviewOf(m) {
+  if (!m) return "";
+  const src = imageSrcOf(m);
+  if (src) {
+    const gif = !!m.gif || /^data:image\/gif/i.test(src);
+    return (gif ? "GIF" : "Picture") + (m.caption ? ": " + m.caption : "");
+  }
+  return fmtFlatten(previewText(String(m.text || ""))).slice(0, PIN_TEXT_MAX);
+}
+
+function pinRecord(m) {
+  return {
+    uid: m.uid || null,
+    name: m.uid === state.uid ? (state.name || null) : (m.name || nameFor(m.uid, "someone")),
+    text: pinPreviewOf(m),
+    ts: Number(m.ts) || Date.now(),
+    by: state.uid,
+    byName: state.name || null,
+    at: Date.now()
+  };
+}
+
+function canChangePins() {
+  if (!sessionStarted || !state.name || !db) return false;
+  if (state.kicked) { say("You've been removed from the chat."); return false; }
+  if (state.muted) { say("You're muted in chat."); return false; }
+  return state.view === "thread" && !!state.openThread && !!pinUi.tid &&
+    pinUi.tid === threadId(state.uid, state.openThread.uid);
+}
+
+async function togglePin(m, button) {
+  if (!m?.key || !isFirebaseMessageKey(m.key) || m.system || m.kind === "deleted") return;
+  if (state.threadPins?.[m.key]) return unpinMessage(m.key, button);
+  if (!canChangePins()) return;
+  if (Object.keys(state.threadPins || {}).length >= PIN_LIMIT) {
+    say("A chat can have " + PIN_LIMIT + " pins — unpin one first.");
+    return;
+  }
+  const tid = pinUi.tid;
+  if (button) button.disabled = true;
+  try {
+    pinUi.focusKey = m.key;      // show the new pin in the bar
+    await dbfns.set(dbfns.ref(db, pinsPath(tid) + "/" + m.key), pinRecord(m));
+  } catch (err) {
+    pinUi.focusKey = null;
+    console.error("[chat] pin failed", err);
+    say("Couldn't pin that message.");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function unpinMessage(key, button) {
+  if (!isFirebaseMessageKey(key) || !canChangePins()) return;
+  if (button) button.disabled = true;
+  try {
+    await dbfns.remove(dbfns.ref(db, pinsPath(pinUi.tid) + "/" + key));
+  } catch (err) {
+    console.error("[chat] unpin failed", err);
+    say("Couldn't unpin that message.");
+  } finally {
+    if (button?.isConnected) button.disabled = false;
+  }
+}
+
+// Called after your own edit and delete, so the saved copy stays honest.
+function refreshPinCopy(key, text) {
+  if (!pinUi.tid || !state.threadPins?.[key]) return;
+  dbfns.update(dbfns.ref(db, pinsPath(pinUi.tid) + "/" + key), { text: pinPreviewOf({ text }) }).catch(() => {});
+}
+function dropPinOf(tid, key) {
+  if (!tid || tid !== pinUi.tid || !state.threadPins?.[key]) return;
+  dbfns.remove(dbfns.ref(db, pinsPath(tid) + "/" + key)).catch(() => {});
+}
+
+function pinsChanged() {
+  const list = pinnedMessages();
+  if (pinUi.focusKey) {
+    const at = list.findIndex(p => p.key === pinUi.focusKey);
+    if (at >= 0) { pinUi.at = at; pinUi.focusKey = null; }
+  }
+  if (pinUi.at >= list.length) pinUi.at = 0;
+  if (state.view === "thread" && lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  paintPinBar(list);
+  if (pinUi.listOpen) renderPinList(list);
+}
+
+function pinAuthor(p) {
+  const uid = p.live?.uid ?? p.pin.uid;
+  if (uid === state.uid) return "you";
+  return p.live?.name || p.pin.name || nameFor(uid, "someone");
+}
+function pinText(p) {
+  return p.live ? pinPreviewOf(p.live) : String(p.pin.text || "");
+}
+
+function paintPinBar(list = pinnedMessages()) {
+  const bar = $("ycPinBar");
+  if (!bar) return;
+  const show = state.view === "thread" && list.length > 0;
+  if (!show) {
+    if (!bar.hidden) bar.hidden = true;
+    if (pinUi.listOpen) closePinList();
+    return;
+  }
+  const wasHidden = bar.hidden;
+  bar.hidden = false;
+  if (pinUi.at >= list.length) pinUi.at = 0;
+  const p = list[pinUi.at];
+  const n = list.length;
+  const author = pinAuthor(p);
+  const text = pinText(p);
+
+  const label = $("ycPinBarLabel");
+  const labelText = n > 1 ? "Pinned message " + (pinUi.at + 1) + " of " + n : "Pinned message";
+  if (label.textContent !== labelText) label.textContent = labelText;
+  const body = $("ycPinBarText");
+  const bodyKey = author + "\u0001" + text;
+  if (body.dataset.key !== bodyKey) {
+    body.dataset.key = bodyKey;
+    richPreview(body, text || "Message");
+    const who = document.createElement("b");
+    who.textContent = author + ": ";
+    body.insertBefore(who, body.firstChild);
+  }
+
+  // One segment per pin (a sliding window of four), the current one lit.
+  const track = $("ycPinBarTrack");
+  const shown = Math.min(n, 4);
+  const first = Math.max(0, Math.min(pinUi.at - 1, n - shown));
+  if (track.children.length !== shown) track.replaceChildren(...Array.from({ length: shown }, () => document.createElement("i")));
+  [...track.children].forEach((seg, i) => seg.classList.toggle("on", first + i === pinUi.at));
+
+  const thumb = $("ycPinBarThumb");
+  const src = p.live ? imageSrcOf(p.live) : null;
+  thumb.hidden = !src;
+  if (src) {
+    let img = thumb.firstElementChild;
+    if (!img) { img = document.createElement("img"); img.alt = ""; img.decoding = "async"; thumb.append(img); }
+    if (img.getAttribute("src") !== src) img.src = src;
+  } else if (thumb.firstElementChild) thumb.replaceChildren();
+
+  const main = $("ycPinBarMain");
+  main.setAttribute("aria-label", labelText + " from " + author + ". Jump to it" + (n > 1 ? ", then the next one back." : "."));
+  main.title = n > 1 ? "Jump to this pin, then the next one back" : "Jump to the pinned message";
+  const listBtn = $("ycPinListBtn");
+  listBtn.title = n > 1 ? "All " + n + " pinned messages" : "Pinned messages";
+  listBtn.setAttribute("aria-label", listBtn.title);
+  if (wasHidden) globalThis.window?.YoutifyExperimentalMotion?.reply(bar);
+}
+
+/* Tapping the bar goes to the pin it shows, then moves the bar one pin back,
+   wrapping round to the newest. */
+function openCurrentPin() {
+  const list = pinnedMessages();
+  if (!list.length) return;
+  const p = list[Math.min(pinUi.at, list.length - 1)];
+  pinUi.at = (pinUi.at + 1) % list.length;
+  paintPinBar(list);
+  void jumpToMessage(p.key);
+}
+
+function openPinList(trigger) {
+  const sheet = $("ycPinList");
+  if (!sheet || !pinnedMessages().length) return;
+  if (state.find) closeFind();
+  pinUi.listOpen = true;
+  pinUi.trigger = trigger || $("ycPinListBtn");
+  sheet.hidden = false;
+  $("ycPinListBtn")?.setAttribute("aria-expanded", "true");
+  renderPinList();
+  globalThis.window?.YoutifyExperimentalMotion?.searchPanel(sheet, true);
+  sheet.querySelector(".yc-sheet-item")?.focus({ preventScroll: true });
+}
+function closePinList(restoreFocus = false) {
+  const sheet = $("ycPinList");
+  const wasOpen = pinUi.listOpen;
+  pinUi.listOpen = false;
+  if (sheet && !sheet.hidden) {
+    globalThis.window?.YoutifyExperimentalMotion?.searchPanel(sheet, false);
+    sheet.hidden = true;
+  }
+  $("ycPinListBtn")?.setAttribute("aria-expanded", "false");
+  if (wasOpen && restoreFocus) pinUi.trigger?.focus?.({ preventScroll: true });
+  pinUi.trigger = null;
+}
+
+// After an unpin from the list, keep the keyboard where it was.
+function focusPinRow(at) {
+  if (!pinUi.listOpen) { if (!$("ycPinBar")?.hidden) $("ycPinListBtn")?.focus({ preventScroll: true }); return; }
+  const rows = $("ycPinList")?.querySelectorAll(".yc-sheet-item") || [];
+  rows[Math.max(0, Math.min(at, rows.length - 1))]?.focus({ preventScroll: true });
+}
+
+function chatWhen(ts) {
+  if (!ts) return "";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
+  const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
+  const day = dayLabel(ts, today, yesterday, tomorrow);
+  return day === "Today" ? shortTime(ts) : day;
+}
+
+function renderPinList(list = pinnedMessages()) {
+  const sheet = $("ycPinList");
+  if (!sheet) return;
+  if (!list.length) { closePinList(true); return; }
+  let head = sheet.querySelector(".yc-sheet-head");
+  if (!head) {
+    head = document.createElement("div");
+    head.className = "yc-sheet-head";
+    const title = document.createElement("h3");
+    title.id = "ycPinListTitle";
+    const count = document.createElement("span");
+    count.className = "yc-sheet-count";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "yc-head-tool";
+    close.title = "Close";
+    close.setAttribute("aria-label", "Close pinned messages");
+    close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+    close.onclick = (e) => { e.stopPropagation(); closePinList(true); };
+    title.append("Pinned messages ", count);
+    head.append(title, close);
+    const items = document.createElement("div");
+    items.className = "yc-sheet-items";
+    items.setAttribute("role", "list");
+    sheet.append(head, items);
+  }
+  head.querySelector(".yc-sheet-count").textContent = String(list.length);
+  const items = sheet.querySelector(".yc-sheet-items");
+  const rows = new Map();
+  const want = list.map((p) => {
+    const author = pinAuthor(p), text = pinText(p), when = chatWhen(p.ts);
+    const by = p.pin.by === state.uid ? "you" : (p.pin.byName || nameFor(p.pin.by, "someone"));
+    const uid = p.live?.uid ?? p.pin.uid;
+    return reuseChatRow(pinUi.rows, rows, p.key, [author, text, when, by, pfpFor(uid)], () => {
+      const row = document.createElement("div");
+      row.className = "yc-sheet-row";
+      row.setAttribute("role", "listitem");
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "yc-sheet-item";
+      open.setAttribute("aria-label", "Pinned message from " + author + ", " + when + ". Jump to it.");
+      open.onclick = (e) => { e.stopPropagation(); closePinList(); void jumpToMessage(p.key); };
+      const main = document.createElement("span");
+      main.className = "yc-sheet-main";
+      const top = document.createElement("span");
+      top.className = "yc-sheet-top";
+      const who = document.createElement("span");
+      who.className = "who";
+      who.textContent = author;
+      const time = document.createElement("span");
+      time.className = "when";
+      time.textContent = when;
+      top.append(who, time);
+      const body = document.createElement("span");
+      body.className = "yc-sheet-text";
+      richPreview(body, text || "Message");
+      const note = document.createElement("span");
+      note.className = "yc-sheet-note";
+      note.textContent = "Pinned by " + by;
+      main.append(top, body, note);
+      open.append(avatarEl(uid, author, "sm"), main);
+      const unpin = messageAction("Unpin message", PIN_OFF_GLYPH, (button) => {
+        const at = [...items.children].indexOf(row);
+        void unpinMessage(p.key, button).then(() => focusPinRow(at));
+      });
+      unpin.className = "yc-sheet-act";
+      row.append(open, unpin);
+      return row;
+    });
+  });
+  pinUi.rows = rows;
+  syncChatRows(items, want);
+}
+
+/* ---------- search inside a chat ----------
+   Looks through the conversation that's open: the room's latest messages, or
+   whatever has loaded of a DM or group, with older pages a click away. It
+   ignores case and accents and reads messages the way they look, so
+   **formatting** marks never get in the way of a match. */
+const FIND_DELAY = 110;
+const FIND_PAGE = 50;            // older messages per fetch when searching back
+const FIND_SCAN = 300;           // ...and at most this many per click
+const findUi = {
+  view: null, q: "", results: [], index: -1, active: -1, listOpen: false,
+  timer: 0, loading: false, header: null, trigger: null, rows: new Map(), text: new Map()
+};
+
+/* Case and accent folding, one character at a time so every folded position
+   maps back to the original text (that's what lets highlights land exactly). */
+function findFoldMap(str) {
+  const s = String(str || "");
+  if (!/[^\x00-\x7f]/.test(s)) return { text: s.toLowerCase(), map: null };
+  let text = "";
+  const map = [];
+  for (let i = 0; i < s.length;) {
+    const ch = String.fromCodePoint(s.codePointAt(i));
+    const folded = ch.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+    for (let k = 0; k < folded.length; k++) map.push(i);
+    text += folded;
+    i += ch.length;
+  }
+  map.push(s.length);
+  return { text, map };
+}
+function findFold(str) {
+  return findFoldMap(String(str || "").replace(/\s+/g, " ").trim()).text;
+}
+function findRanges(str, q) {
+  const { text, map } = findFoldMap(str);
+  const out = [];
+  if (!q) return out;
+  for (let at = text.indexOf(q); at !== -1; at = text.indexOf(q, at + q.length)) {
+    const a = map ? map[at] : at, b = map ? map[at + q.length] : at + q.length;
+    if (b > a && (!out.length || a >= out[out.length - 1][1])) out.push([a, b]);
+  }
+  return out;
+}
+
+// What a message reads as: captions for pictures, title and artist for cards.
+function findTextOf(m) {
+  if (!m || m.system || m.kind === "deleted") return "";
+  if (imageSrcOf(m)) return String(m.caption || "");
+  const card = cardOf(m);
+  if (card) return card.kind === "song" ? card.title + " " + (card.artist || "") : card.theme.name;
+  const walk = (nodes) => nodes.map((n) => n.t === "text" || n.t === "code" ? n.v : walk(n.c || [])).join("");
+  return walk(fmtParse(fmtFlatten(String(m.text || "")), true));
+}
+function findHaystack(m) {
+  const sig = (m.text || "") + "\u0001" + (m.caption || "") + "\u0001" + (m.kind || "") + "\u0001" + (m.edited || 0) + "\u0001" + (m.system ? 1 : 0);
+  const cached = findUi.text.get(m.key);
+  if (cached && cached.sig === sig) return cached;
+  const plain = findTextOf(m);
+  const entry = { sig, plain, folded: findFold(plain) };
+  if (m.key) findUi.text.set(m.key, entry);
+  return entry;
+}
+
+/* Wraps every match inside root in <mark>, even across bold, links and
+   mentions. Unrevealed spoilers stay hidden. */
+function markFindHits(root, q) {
+  if (!root || !q) return;
+  const skip = ".yc-embed, .yc-gif-tag, .yc-spoiler:not(.on), button";
+  const spans = [];
+  let all = "";
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const blocked = n.parentElement?.closest(skip);
+    if (blocked && root.contains(blocked)) continue;
+    spans.push({ n, start: all.length, len: n.data.length });
+    all += n.data;
+  }
+  const ranges = findRanges(all, q);
+  for (let r = ranges.length - 1; r >= 0; r--) {
+    const [a, b] = ranges[r];
+    for (let s = spans.length - 1; s >= 0; s--) {
+      const { n, start, len } = spans[s];
+      if (start >= b || start + len <= a) continue;
+      const from = Math.max(a, start) - start, to = Math.min(b, start + len) - start;
+      let piece = from > 0 ? n.splitText(from) : n;
+      if (to - from < piece.data.length) piece.splitText(to - from);
+      const mark = document.createElement("mark");
+      mark.className = "yc-hit";
+      piece.parentNode.replaceChild(mark, piece);
+      mark.appendChild(piece);
+    }
+  }
+}
+
+function findMessages() {
+  return findUi.view === "thread" ? (lastThreadMsgs || []) : findUi.view === "room" ? (lastRoomMsgs || []) : [];
+}
+function computeFindResults() {
+  const q = findUi.q, msgs = findMessages(), out = [];
+  if (!q) return out;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m?.key && !m.system && m.kind !== "deleted" && findHaystack(m).folded.includes(q)) out.push(m);
+  }
+  return out;
+}
+
+function findHeader(view) {
+  return $(view === "thread" ? "ycViewThread" : "ycViewRoom")?.querySelector(".yc-thread-head") || null;
+}
+function findBoxId(view) { return view === "thread" ? "ycThreadScroll" : "ycRoomScroll"; }
+function canFindOlder() {
+  return findUi.view === "thread" && !!threadPage?.initialized && threadPage.hasMore && !!threadPage.cursor;
+}
+
+function buildFindUi() {
+  if ($("ycFind")) return $("ycFind");
+  const icon = (paths) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  const bar = document.createElement("div");
+  bar.className = "yc-find";
+  bar.id = "ycFind";
+  bar.setAttribute("role", "search");
+  bar.innerHTML =
+    '<label class="yc-find-field">' + icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>') +
+      '<input type="text" id="ycFindInput" placeholder="Search this chat" aria-label="Search this chat" autocomplete="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ycFindResults">' +
+      '<span class="yc-find-count" id="ycFindCount" aria-live="polite"></span>' +
+    '</label>' +
+    '<button type="button" class="yc-head-tool" id="ycFindOlder" title="Older match (Enter)" aria-label="Older match">' + icon('<path d="m6 15 6-6 6 6"/>') + '</button>' +
+    '<button type="button" class="yc-head-tool" id="ycFindNewer" title="Newer match (Shift+Enter)" aria-label="Newer match">' + icon('<path d="m6 9 6 6 6-6"/>') + '</button>' +
+    '<button type="button" class="yc-head-tool" id="ycFindClose" title="Close search (Esc)" aria-label="Close search">' + icon('<path d="m6 6 12 12M18 6 6 18"/>') + '</button>' +
+    '<div class="yc-chat-sheet yc-find-results" id="ycFindResults" role="listbox" aria-label="Messages that match" hidden></div>';
+
+  const input = bar.querySelector("#ycFindInput");
+  input.addEventListener("input", () => {
+    clearTimeout(findUi.timer);
+    findUi.timer = setTimeout(runFind, FIND_DELAY);
+  });
+  input.addEventListener("click", () => { if (findUi.q) setFindList(true); });
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();          // keep the player's shortcuts out of the search box
+    if (e.isComposing) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (findUi.listOpen && findUi.q) setFindList(false);
+      else closeFind(true);
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      flushFind();
+      if (!findUi.listOpen) { if (e.key === "ArrowDown" && findUi.q) setFindList(true); return; }
+      moveFindActive(e.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      flushFind();
+      if (findUi.listOpen && findUi.active >= 0) pickFind(findUi.active);
+      else stepFind(e.shiftKey ? -1 : 1);
+    }
+  });
+  bar.querySelector("#ycFindOlder").onclick = (e) => { e.stopPropagation(); flushFind(); stepFind(1); };
+  bar.querySelector("#ycFindNewer").onclick = (e) => { e.stopPropagation(); flushFind(); stepFind(-1); };
+  bar.querySelector("#ycFindClose").onclick = (e) => { e.stopPropagation(); closeFind(true); };
+  const results = bar.querySelector("#ycFindResults");
+  // Keep focus in the box: picking a result shouldn't blur it first.
+  results.addEventListener("mousedown", (e) => { if (!e.target.closest("button")) e.preventDefault(); });
+  return bar;
+}
+
+function openFind(trigger) {
+  const view = state.view;
+  if (view !== "thread" && view !== "room") return;
+  const header = findHeader(view);
+  if (!header) return;
+  closePinList();
+  const bar = buildFindUi();
+  const opening = findUi.view !== view || !header.classList.contains("yc-finding");
+  if (findUi.view && findUi.view !== view) closeFind();
+  findUi.view = view;
+  findUi.header = header;
+  findUi.trigger = trigger || header.querySelector(".yc-find-open");
+  if (bar.parentElement !== header) header.append(bar);
+  header.classList.add("yc-finding");
+  header.querySelector(".yc-find-open")?.setAttribute("aria-expanded", "true");
+  if (!state.find || state.find.boxId !== findBoxId(view)) {
+    state.find = {
+      boxId: findBoxId(view), q: "", current: null,
+      hit(m) { return this.q && m?.key && findHaystack(m).folded.includes(this.q) ? this.q : ""; }
+    };
+  }
+  const input = $("ycFindInput");
+  paintFind();
+  if (opening) globalThis.window?.YoutifyExperimentalMotion?.searchPanel(bar, true);
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
+function closeFind(restoreFocus = false) {
+  clearTimeout(findUi.timer);
+  findUi.timer = 0;
+  const view = findUi.view, header = findUi.header, trigger = findUi.trigger;
+  const hadQuery = !!state.find?.q;
+  state.find = null;
+  findUi.view = null;
+  findUi.header = null;
+  findUi.trigger = null;
+  findUi.q = "";
+  findUi.results = [];
+  findUi.index = -1;
+  findUi.active = -1;
+  findUi.loading = false;
+  findUi.text.clear();
+  setFindList(false);
+  findUi.rows = new Map();
+  const bar = $("ycFind");
+  if (bar) {
+    globalThis.window?.YoutifyExperimentalMotion?.stop(bar);
+    const input = $("ycFindInput");
+    if (input) input.value = "";
+    bar.remove();
+  }
+  if (header) {
+    header.classList.remove("yc-finding");
+    header.querySelector(".yc-find-open")?.setAttribute("aria-expanded", "false");
+  }
+  if (hadQuery && view) repaintChat(view);
+  if (restoreFocus) {
+    const composer = $("ycInput");
+    if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
+    else if (composer && $("ycComposer")?.style.display !== "none") composer.focus({ preventScroll: true });
+  }
+}
+
+function repaintChat(view) {
+  if (view === "thread" && lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
+  else if (view === "room" && lastRoomMsgs) renderMessages($("ycRoomScroll"), lastRoomMsgs, "No messages yet. Say something 👀");
+}
+
+function flushFind() {
+  if (!findUi.timer) return;
+  clearTimeout(findUi.timer);
+  findUi.timer = 0;
+  runFind();
+}
+
+function runFind() {
+  findUi.timer = 0;
+  if (!state.find || !findUi.view) return;
+  const input = $("ycFindInput");
+  const q = findFold(input?.value || "");
+  const changed = q !== findUi.q;
+  findUi.q = q;
+  state.find.q = q;
+  findUi.results = computeFindResults();
+  if (changed) {
+    findUi.index = -1;
+    findUi.active = findUi.results.length ? 0 : -1;
+    state.find.current = null;
+  }
+  paintFind();
+  if (changed) {
+    setFindList(!!q);
+    repaintChat(findUi.view);
+  }
+}
+
+// New messages, older pages and edits keep the results current.
+function refreshFindResults() {
+  const results = computeFindResults();
+  const current = state.find?.current;
+  const same = results.length === findUi.results.length && results.every((m, i) => {
+    const old = findUi.results[i];
+    return old.key === m.key && old.text === m.text && old.caption === m.caption && old.edited === m.edited;
+  });
+  if (same) return;
+  const activeKey = findUi.results[findUi.active]?.key;
+  findUi.results = results;
+  findUi.index = current ? results.findIndex((m) => m.key === current) : -1;
+  if (current && findUi.index < 0) state.find.current = null;
+  const active = activeKey ? results.findIndex((m) => m.key === activeKey) : -1;
+  findUi.active = active >= 0 ? active : (results.length ? Math.max(0, Math.min(findUi.active, results.length - 1)) : -1);
+  paintFind();
+}
+
+function setFindList(open) {
+  const list = $("ycFindResults");
+  open = !!open && !!findUi.view && !!findUi.q;
+  findUi.listOpen = open;
+  $("ycFindInput")?.setAttribute("aria-expanded", String(open));
+  if (!list) return;
+  if (open) {
+    const wasHidden = list.hidden;
+    list.hidden = false;
+    renderFindResults();
+    if (wasHidden) globalThis.window?.YoutifyExperimentalMotion?.searchPanel(list, true);
+  } else if (!list.hidden) {
+    globalThis.window?.YoutifyExperimentalMotion?.searchPanel(list, false);
+    list.hidden = true;
+    $("ycFindInput")?.removeAttribute("aria-activedescendant");
+  }
+}
+
+function moveFindActive(delta) {
+  const n = findUi.results.length;
+  if (!n) return;
+  findUi.active = findUi.active < 0 ? (delta > 0 ? 0 : n - 1) : Math.max(0, Math.min(n - 1, findUi.active + delta));
+  renderFindResults();
+}
+
+function paintFind() {
+  if (!findUi.view) return;
+  const count = $("ycFindCount");
+  const n = findUi.results.length;
+  let label = "";
+  if (findUi.loading) label = "Searching…";
+  else if (findUi.q) label = !n ? "No matches" : findUi.index >= 0 ? (findUi.index + 1) + " of " + n : n === 1 ? "1 match" : n + " matches";
+  if (count && count.textContent !== label) count.textContent = label;
+  const older = $("ycFindOlder"), newer = $("ycFindNewer");
+  if (older) older.disabled = !findUi.q || findUi.loading || (findUi.index >= n - 1 && !canFindOlder());
+  if (newer) newer.disabled = !findUi.q || findUi.loading || findUi.index <= 0;
+  if (findUi.listOpen) renderFindResults();
+}
+
+function findCoverage() {
+  if (findUi.view === "room") {
+    const n = (lastRoomMsgs || []).length;
+    return "Searched the latest " + n + " room message" + (n === 1 ? "" : "s");
+  }
+  if (!threadPage?.initialized) return "Loading this chat…";
+  if (!threadPage.hasMore) return "Searched the whole chat";
+  const oldest = (lastThreadMsgs || []).find((m) => m.ts);
+  return oldest ? "Searched back to " + chatDayFormat.format(new Date(oldest.ts)) : "Searched what's loaded";
+}
+
+function renderFindResults() {
+  const list = $("ycFindResults");
+  if (!list || list.hidden) return;
+  const input = $("ycFindInput");
+  const q = findUi.q;
+  const rows = new Map();
+  const want = findUi.results.map((m, i) => {
+    const mine = m.uid === state.uid;
+    const author = mine ? "you" : (m.name || nameFor(m.uid, "someone"));
+    const { plain } = findHaystack(m);
+    const when = chatWhen(m.ts);
+    const node = reuseChatRow(findUi.rows, rows, m.key, [q, plain, author, when, pfpFor(m.uid)], () => {
+      const row = document.createElement("div");
+      row.className = "yc-find-hit";
+      row.id = "ycFindHit-" + m.key;
+      row.setAttribute("role", "option");
+      row.onclick = (e) => {
+        e.stopPropagation();
+        const at = findUi.results.findIndex((r) => r.key === m.key);
+        if (at >= 0) pickFind(at);
+      };
+      const main = document.createElement("span");
+      main.className = "yc-sheet-main";
+      const top = document.createElement("span");
+      top.className = "yc-sheet-top";
+      const who = document.createElement("span");
+      who.className = "who";
+      who.textContent = author;
+      const time = document.createElement("span");
+      time.className = "when";
+      time.textContent = when;
+      top.append(who, time);
+      const text = document.createElement("span");
+      text.className = "yc-sheet-text";
+      appendFindSnippet(text, plain, q);
+      main.append(top, text);
+      row.append(avatarEl(m.uid, author, "sm"), main);
+      return row;
+    });
+    const on = i === findUi.active;
+    node.setAttribute("aria-selected", String(on));
+    node.classList.toggle("active", on);
+    node.classList.toggle("current", i === findUi.index);
+    return node;
+  });
+  findUi.rows = rows;
+
+  let foot = list.querySelector(".yc-find-foot");
+  if (!foot) {
+    foot = document.createElement("div");
+    foot.className = "yc-find-foot";
+    foot.setAttribute("role", "presentation");
+    const note = document.createElement("span");
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "yc-chat-action";
+    more.textContent = "Search older messages";
+    more.onmousedown = (e) => e.preventDefault();          // keep typing in the box
+    more.onclick = (e) => {
+      e.stopPropagation();
+      void findOlder().then(() => { if (findUi.view) $("ycFindInput")?.focus({ preventScroll: true }); });
+    };
+    foot.append(note, more);
+  }
+  const note = foot.firstElementChild, more = foot.lastElementChild;
+  const empty = !findUi.results.length;
+  const noteText = (empty ? "No messages match. " : "") + (findUi.loading ? "Searching older messages…" : findCoverage() + ".");
+  if (note.textContent !== noteText) note.textContent = noteText;
+  more.hidden = !canFindOlder();
+  more.disabled = findUi.loading;
+  want.push(foot);
+  syncChatRows(list, want);
+
+  const active = findUi.results[findUi.active];
+  if (active) {
+    input?.setAttribute("aria-activedescendant", "ycFindHit-" + active.key);
+    const row = $("ycFindHit-" + active.key);
+    if (row) {
+      const top = row.offsetTop, bottom = top + row.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = top - 4;
+      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 4;
+    }
+  } else input?.removeAttribute("aria-activedescendant");
+  const view = $(findUi.view === "thread" ? "ycViewThread" : "ycViewRoom");
+  const head = findUi.header;
+  if (view && head) list.style.maxHeight = Math.max(150, Math.min(440, view.clientHeight - head.offsetHeight - 18)) + "px";
+}
+
+// A line or two around the first match, with every match marked.
+function appendFindSnippet(host, plain, q) {
+  let text = plain;
+  const first = findRanges(plain, q)[0];
+  if (first && first[0] > 36) {
+    let start = first[0] - 26;
+    const space = plain.indexOf(" ", start);
+    if (space !== -1 && space < first[0]) start = space + 1;
+    const code = plain.charCodeAt(start);
+    if (code >= 0xdc00 && code <= 0xdfff) start++;
+    text = "…" + plain.slice(start);
+  }
+  let last = 0;
+  for (const [a, b] of findRanges(text, q)) {
+    if (a > last) appendWithEmoji(host, text.slice(last, a));
+    const mark = document.createElement("mark");
+    mark.className = "yc-hit";
+    mark.textContent = text.slice(a, b);
+    host.append(mark);
+    last = b;
+  }
+  if (last < text.length) appendWithEmoji(host, text.slice(last));
+}
+
+function pickFind(i) {
+  const m = findUi.results[i];
+  if (!m || !state.find) return;
+  findUi.index = i;
+  findUi.active = i;
+  state.find.current = m.key;
+  setFindList(false);
+  paintFind();
+  repaintChat(findUi.view);
+  void jumpToMessage(m.key);
+}
+
+// +1 steps to an older match (up the chat), -1 to a newer one.
+function stepFind(dir) {
+  if (!findUi.q) return;
+  const n = findUi.results.length;
+  const next = findUi.index < 0 ? (dir > 0 ? 0 : -1) : findUi.index + dir;
+  if (next >= n) { if (canFindOlder()) void findOlder(true); return; }
+  if (next < 0) return;
+  pickFind(next);
+}
+
+/* Fetches older pages of a DM or group, a few at a time, until something new
+   matches or this click's budget is spent. Afterwards older matches are one
+   more step up. */
+async function findOlder(thenStep = false) {
+  if (findUi.loading || !canFindOlder()) return;
+  const tp = threadPage, view = findUi.view, q = findUi.q;
+  const before = findUi.results.length;
+  const current = () => threadPage === tp && findUi.view === view && findUi.q === q && canSee("thread");
+  findUi.loading = true;
+  paintFind();
+  let scanned = 0;
+  try {
+    while (current() && tp.hasMore && scanned < FIND_SCAN) {
+      if (tp.loading) { await chatWait(100); continue; }
+      const had = lastThreadMsgs?.length || 0;
+      await loadOlderThread(FIND_PAGE);
+      const got = (lastThreadMsgs?.length || 0) - had;
+      if (tp.error || got <= 0) break;
+      scanned += got;
+      if (computeFindResults().length > before) break;
+    }
+  } finally {
+    if (findUi.view === view) {
+      findUi.loading = false;
+      refreshFindResults();
+      paintFind();
+      if (thenStep && current() && findUi.results.length > before) pickFind(before);
+    }
+  }
+}
+
+function afterChatPaint(box) {
+  if (box.id === "ycThreadScroll") paintPinBar();
+  if (state.find?.boxId === box.id && findUi.q) refreshFindResults();
+}
+state.afterPaint = afterChatPaint;
 
 /* Genre tags, so :sad finds every sad face rather than only the ones whose
    official name happens to contain "sad". Search looks at the name, these
@@ -19847,11 +20839,15 @@ function closeMentionPop() {
    right now — mirrors what the yc-jam bar itself would offer. Typing /jam
    inside a DM offers a private jam with just that person, invite-only. */
 function slashCommands() {
+  // Chat tools work in any conversation, jam or not.
+  const tools = [];
+  if (state.view === "room" || state.view === "thread") tools.push({ name: "/search", note: "Search this chat", run: () => openFind() });
+  if (state.view === "thread" && pinnedMessages().length) tools.push({ name: "/pins", note: "Show pinned messages", run: () => openPinList() });
   if (jam.id && jam.host) {
-    return [{ name: "/endjam", note: "End your jam", run: endJam }];
+    return [{ name: "/endjam", note: "End your jam", run: endJam }, ...tools];
   }
   if (jam.id && !jam.host) {
-    return [{ name: "/leavejam", note: "Leave the jam", run: leaveJam }];
+    return [{ name: "/leavejam", note: "Leave the jam", run: leaveJam }, ...tools];
   }
 
   const cmds = [];
@@ -19880,7 +20876,7 @@ function slashCommands() {
   // no bare "/jam to start a public jam" fallback anymore — starting one
   // is only ever offered as an explicit invite from inside a DM
 
-  return cmds;
+  return cmds.concat(tools);
 }
 
 function updateMentionPop() {
@@ -21695,7 +22691,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const tScroll = $("ycThreadScroll");
   if (tScroll) tScroll.addEventListener("scroll", () => {
-    if (tScroll.scrollTop < 120) loadOlderThread();
+    if (tScroll.scrollTop < 120 && Date.now() > jumpHoldUntil) loadOlderThread();
   }, { passive: true });
 
   const eScroll = $("ycEmojiScroll");
@@ -21802,6 +22798,21 @@ document.addEventListener("DOMContentLoaded", () => {
     if (player) new ResizeObserver(sizeMobileChat).observe(player);
   }
 
+  // Search lives in the room and DM headers; pins sit under the DM header.
+  for (const id of ["ycRoomFindBtn", "ycThreadFindBtn"]) {
+    $(id)?.addEventListener("click", (e) => { e.stopPropagation(); openFind(e.currentTarget); });
+  }
+  $("ycPinBarMain")?.addEventListener("click", (e) => { e.stopPropagation(); openCurrentPin(); });
+  $("ycPinListBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (pinUi.listOpen) closePinList(true);
+    else openPinList(e.currentTarget);
+  });
+  $("ycPinList")?.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); closePinList(true); }
+  });
+
   // Drag & drop a picture onto the panel.
   const panel = $("ycPanel");
   if (panel) {
@@ -21811,6 +22822,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!e.target.closest || !e.target.closest(".yc-react-picker, .yc-msg-actions")) closeReactPicker();
       if (!e.target.closest || !e.target.closest(".yc-emoji-pop, #ycEmojiBtn")) closeEmoji();
       if (!e.target.closest || !e.target.closest(".yc-share-pop, #ycShareBtn")) closeShare();
+      if (pinUi.listOpen && !e.target.closest?.("#ycPinList, #ycPinListBtn")) closePinList();
+      if (findUi.listOpen && !e.target.closest?.("#ycFind")) setFindList(false);
     });
     panel.addEventListener("dragover", (e) => { e.preventDefault(); });
     panel.addEventListener("drop", (e) => {
@@ -21825,7 +22838,17 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     // Ctrl/Cmd + Shift + C toggles the chat
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyC") { e.preventDefault(); toggle(); }
+    // Ctrl/Cmd + F searches the open conversation instead of the page
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "KeyF" &&
+        (state.view === "thread" || state.view === "room") && panelIsOpen() &&
+        $("ycWorkspace")?.contains(document.activeElement)) {
+      e.preventDefault();
+      e.stopPropagation();
+      openFind();
+      return;
+    }
     if (e.key === "Escape") { closeReactPicker(); closeEmoji(); closeShare(); }
+    if (e.key === "Escape" && pinUi.listOpen) { e.preventDefault(); closePinList($("ycPinList")?.contains(document.activeElement)); }
     if (e.key === "Escape" && $("ycLightbox") && $("ycLightbox").classList.contains("show")) {
       e.preventDefault();
       e.stopPropagation();

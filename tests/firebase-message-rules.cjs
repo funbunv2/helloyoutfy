@@ -119,3 +119,26 @@ test('readers can react only as themselves on existing announcements', async () 
   await check('DELETE', post, accounts.admin, undefined, true);
   await check('PUT', heart + '/peer', accounts.peer, true, false);
 });
+
+test('pins live in the conversation meta node, open to its people only', async () => {
+  await check('PUT', '.settings/rules', 'owner', rules, true);
+  await check('PUT', 'youtify', 'owner', {
+    accountLinks: accounts,
+    authMap: Object.fromEntries(Object.entries(accounts).map(([id, uid]) => [uid, id])),
+    dm: { [thread]: { m: message } },
+    groups: { [group]: { info: { name: 'Group', owner: 'peer', ownerAuth: accounts.peer, members: {author:'Author',peer:'Peer'} }, msgs: { m: message } } }
+  }, true);
+  const pin = { uid: 'author', name: 'Author', text: 'original', ts: 42, by: 'peer', byName: 'Peer', at: 43 };
+  for (const meta of ['youtify/dmMeta/' + thread, 'youtify/groups/' + group + '/meta']) {
+    await check('PUT', meta + '/pins/m', accounts.peer, pin, true);
+    assert.deepEqual(await check('GET', meta + '/pins', accounts.author, undefined, true), { m: pin });
+    await check('PATCH', meta + '/pins/m', accounts.author, { text: 'edited' }, true);
+    await check('PUT', meta + '/pins/m', accounts.outside, pin, false);
+    await check('GET', meta + '/pins', accounts.outside, undefined, false);
+    await check('DELETE', meta + '/pins/m', accounts.outside, undefined, false);
+    // The cache revision written next to them uses update, which leaves pins alone.
+    await check('PATCH', meta, accounts.author, { k: 'm', r: 44 }, true);
+    assert.equal((await check('GET', meta + '/pins/m', accounts.peer, undefined, true)).text, 'edited');
+    await check('DELETE', meta + '/pins/m', accounts.author, undefined, true);
+  }
+});

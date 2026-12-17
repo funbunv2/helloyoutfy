@@ -9487,3 +9487,403 @@ html.yt-theme-switching *, html.yt-theme-switching *::before, html.yt-theme-swit
     scale: .97;
   }
 }
+
+/* ---------- pinned messages and search inside a chat ----------
+   Search swaps the conversation header for a search field, with results in a
+   sheet under it. Pins sit in a bar under the DM or group header. */
+#ycPanel {
+  /* Themes with see-through surfaces still get an opaque sheet: tint over the base colour. */
+  --yc-sheet-surface: linear-gradient(var(--layout-solid, var(--bg-secondary)), var(--layout-solid, var(--bg-secondary))), var(--bg-primary, #10141d);
+  --yc-hit: color-mix(in srgb, var(--layout-focus, var(--accent)) 32%, transparent);
+  --yc-hit-strong: color-mix(in srgb, var(--layout-focus, var(--accent)) 58%, transparent);
+}
+#ycPanel :is(.yc-pinbar, .yc-chat-sheet, .yc-pinbar-thumb, .yc-find-foot > button)[hidden] { display: none !important; }
+
+/* Square header buttons, sized like "Jump to latest". */
+#ycPanel .yc-head-tool {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 10px;
+  background: var(--layout-inset-surface, var(--bg-secondary));
+  color: var(--layout-ink, var(--text-primary));
+  font: inherit;
+  cursor: pointer;
+}
+#ycPanel .yc-head-tool svg { width: 15px; height: 15px; pointer-events: none; }
+#ycPanel .yc-head-tool:hover:not(:disabled) { background: var(--layout-hover, var(--bg-hover)); }
+#ycPanel .yc-head-tool[aria-expanded="true"] { background: var(--layout-active, var(--bg-hover)); }
+#ycPanel .yc-head-tool:disabled { opacity: .4; cursor: default; }
+#ycPanel :is(.yc-head-tool, .yc-pinbar-main, .yc-sheet-item, .yc-sheet-act, .yc-find-hit):focus-visible {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: -2px;
+}
+
+/* Search mode: the header holds only the search bar. */
+#ycWorkspace #ycPanel .yc-thread-head.yc-finding { position: relative; z-index: 6; }
+#ycWorkspace #ycPanel .yc-thread-head.yc-finding > :not(.yc-find) { display: none !important; }
+#ycPanel .yc-find {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+#ycPanel .yc-find-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 10px;
+  background: var(--layout-inset-surface, var(--bg-secondary));
+  color: var(--layout-muted, var(--text-secondary));
+  cursor: text;
+}
+#ycPanel .yc-find-field:focus-within { border-color: var(--layout-focus, var(--accent)); }
+#ycPanel .yc-find-field > svg { width: 15px; height: 15px; flex: none; }
+#ycPanel .yc-find-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--layout-ink, var(--text-primary));
+  font: inherit;
+  font-size: 14px;
+}
+#ycPanel #ycFindInput:focus-visible { outline: none; }   /* the field's border shows focus */
+#ycPanel .yc-find-field input::placeholder { color: var(--layout-muted, var(--text-secondary)); opacity: .8; }
+#ycPanel .yc-find-count {
+  flex: none;
+  color: var(--layout-muted, var(--text-secondary));
+  font-size: .74rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Results and pinned list share one sheet style. */
+#ycPanel .yc-chat-sheet {
+  --yc-detail-ink: var(--layout-ink, var(--text-primary));
+  --yc-detail-muted: var(--layout-muted, var(--text-secondary));
+  --yc-detail-fill: var(--layout-inset-surface, var(--bg-secondary));
+  --yc-detail-hover: var(--layout-hover, var(--bg-hover));
+  position: absolute;
+  z-index: 30;
+  box-sizing: border-box;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 14px;
+  background: var(--yc-sheet-surface);
+  color: var(--layout-ink, var(--text-primary));
+  box-shadow: 0 16px 40px #0000004d, 0 2px 8px #00000026;
+}
+body.performance-mode #ycPanel .yc-chat-sheet { box-shadow: 0 8px 20px #0000004d; }
+#ycPanel .yc-find-results {
+  top: calc(100% + 4px);
+  left: var(--yc-pane-gutter, 12px);
+  right: var(--yc-pane-gutter, 12px);
+  max-height: 420px;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#ycPanel :is(.yc-find-hit, .yc-sheet-item) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 10px;
+  color: inherit;
+  cursor: pointer;
+}
+#ycPanel .yc-find-hit:hover { background: var(--layout-hover, var(--bg-hover)); }
+#ycPanel .yc-find-hit.active { background: var(--layout-active, var(--bg-hover)); }
+#ycPanel :is(.yc-find-hit, .yc-sheet-item) > .yc-av { flex: none; margin-top: 1px; }
+#ycPanel .yc-sheet-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#ycPanel .yc-sheet-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+#ycPanel .yc-sheet-top .who {
+  overflow: hidden;
+  font-size: .8rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ycPanel .yc-sheet-top .when {
+  flex: none;
+  color: var(--layout-muted, var(--text-secondary));
+  font-size: .7rem;
+  font-variant-numeric: tabular-nums;
+}
+#ycPanel .yc-sheet-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--layout-ink, var(--text-primary));
+  font-size: .84rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  opacity: .88;
+}
+#ycPanel .yc-sheet-text :is(img.emoji, .yc-emoji) { width: 1.1em; height: 1.1em; vertical-align: -.2em; }
+#ycPanel .yc-sheet-note { color: var(--layout-muted, var(--text-secondary)); font-size: .7rem; }
+#ycPanel .yc-find-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-top: 4px;
+  padding: 8px 6px 4px 8px;
+  border-top: 1px solid var(--layout-stroke, var(--border));
+  color: var(--layout-muted, var(--text-secondary));
+  font-size: .74rem;
+}
+#ycPanel .yc-find-foot:first-child { margin-top: 0; border-top: 0; }
+#ycPanel .yc-find-foot .yc-chat-action { min-height: 30px; padding: 4px 10px; font-size: .76rem; }
+
+/* Matches, in results and in the messages themselves. */
+#ycPanel mark.yc-hit {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--yc-hit);
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+#ycPanel .yc-msg.find-current .yc-msg-bubble mark.yc-hit { background: var(--yc-hit-strong); }
+#ycPanel .yc-msg.find-current .yc-msg-bubble {
+  outline: 2px solid var(--layout-focus, var(--accent));
+  outline-offset: 2px;
+}
+
+/* Pin bar under the DM header. */
+#ycPanel .yc-pinbar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px var(--yc-pane-gutter, 12px) 5px calc(var(--yc-pane-gutter, 12px) - 6px);
+  border-bottom: 1px solid var(--layout-stroke, var(--border));
+}
+#ycPanel .yc-pinbar-main {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 9px;
+  min-width: 0;
+  padding: 4px 8px 4px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+#ycPanel .yc-pinbar-main:hover { background: var(--layout-hover, var(--bg-hover)); }
+#ycPanel .yc-pinbar-track {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 3px;
+  min-height: 32px;
+}
+#ycPanel .yc-pinbar-track > i {
+  flex: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--layout-focus, var(--accent)) 30%, transparent);
+}
+#ycPanel .yc-pinbar-track > i.on { background: var(--layout-focus, var(--accent)); }
+#ycPanel .yc-pinbar-thumb {
+  flex: none;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--layout-inset-surface, var(--bg-secondary));
+}
+#ycPanel .yc-pinbar-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#ycPanel .yc-pinbar-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+}
+#ycPanel .yc-pinbar-label {
+  color: var(--layout-focus, var(--accent));
+  font-size: .72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#ycPanel .yc-pinbar-text {
+  overflow: hidden;
+  color: var(--layout-ink, var(--text-primary));
+  font-size: .82rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ycPanel .yc-pinbar-text > b { font-weight: 600; }
+#ycPanel .yc-pinbar-text :is(img.emoji, .yc-emoji) { width: 1.05em; height: 1.05em; vertical-align: -.18em; }
+
+#ycPanel .yc-pin-list {
+  top: calc(100% + 4px);
+  right: var(--yc-pane-gutter, 12px);
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100% - 2 * var(--yc-pane-gutter, 12px)));
+  max-height: min(440px, 62vh);
+  overflow: hidden;
+}
+#ycPanel .yc-sheet-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 7px 7px 13px;
+  border-bottom: 1px solid var(--layout-stroke, var(--border));
+}
+#ycPanel .yc-sheet-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: .86rem;
+  font-weight: 600;
+}
+#ycPanel .yc-sheet-count {
+  position: static;
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--layout-inset-surface, var(--bg-secondary));
+  color: var(--layout-muted, var(--text-secondary));
+  font-size: .7rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#ycPanel .yc-sheet-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#ycPanel .yc-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+}
+#ycPanel .yc-sheet-row:hover { background: var(--layout-hover, var(--bg-hover)); }
+#ycPanel .yc-sheet-item {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+}
+#ycPanel .yc-sheet-act {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-inline-end: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--layout-muted, var(--text-secondary));
+  cursor: pointer;
+}
+#ycPanel .yc-sheet-act svg { width: 15px; height: 15px; pointer-events: none; }
+#ycPanel .yc-sheet-act:hover:not(:disabled) {
+  background: var(--layout-hover, var(--bg-hover));
+  color: var(--layout-ink, var(--text-primary));
+}
+#ycPanel .yc-sheet-act:disabled { opacity: .45; cursor: default; }
+
+/* The pin next to a pinned message. */
+#ycPanel .yc-msg-pinmark {
+  display: grid;
+  flex: none;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  color: var(--layout-focus, var(--accent));
+  opacity: .8;
+}
+#ycPanel .yc-msg-pinmark svg { width: 100%; height: 100%; }
+
+/* "Finding that message…", floating just under the header while older pages load. */
+#ycPanel .yc-jump-status {
+  position: relative;
+  z-index: 7;
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+#ycPanel .yc-jump-status > span {
+  margin-top: 8px;
+  padding: 5px 12px;
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 999px;
+  background: var(--yc-sheet-surface);
+  color: var(--layout-ink, var(--text-primary));
+  font-size: .75rem;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px #0000003d;
+}
+#ycPanel .yc-jump-status > span:empty { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.performance-mode) #ycPanel :is(.yc-head-tool, .yc-pinbar-main, .yc-find-hit, .yc-sheet-row, .yc-sheet-act) {
+    transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+  }
+  body:not(.performance-mode) #ycPanel .yc-pinbar-track > i { transition: background-color 200ms ease; }
+}
+@media (max-width: 860px) {
+  #ycPanel .yc-find-field input { font-size: 16px; }   /* no zoom-on-focus on phones */
+  #ycPanel .yc-pin-list { left: var(--yc-pane-gutter, 12px); width: auto; }
+}
+@media (pointer: coarse) {
+  #ycPanel .yc-find .yc-head-tool { width: 36px; height: 36px; }
+  #ycPanel .yc-sheet-act { width: 36px; height: 36px; }
+}

@@ -3158,6 +3158,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <div class="yc-view" id="ycViewRoom" style="display:none">
           <header class="yc-thread-head yc-room-heading">
             <div class="yc-row-main"><span class="yc-row-name">Public room</span></div>
+            <button type="button" class="yc-head-tool yc-find-open" id="ycRoomFindBtn" title="Search this chat" aria-label="Search this chat" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
             <button type="button" class="yc-exp-latest" id="ycRoomLatest" title="Jump to latest messages" aria-label="Jump to latest messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button>
           </header>
           <div class="yc-scroll" id="ycRoomScroll"></div>
@@ -3195,8 +3196,23 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
               <div class="yc-row-name" id="ycThreadName">—</div>
               <div class="yc-row-sub" id="ycThreadSub"></div>
             </div>
+            <button type="button" class="yc-head-tool yc-find-open" id="ycThreadFindBtn" title="Search this chat" aria-label="Search this chat" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
             <button type="button" class="yc-exp-latest" id="ycThreadLatest" aria-label="Jump to latest messages" title="Jump to latest messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg><span>Latest</span></button>
           </div>
+          <!-- pinned messages: the newest pin, tap to jump there and step back through the rest -->
+          <div class="yc-pinbar" id="ycPinBar" hidden>
+            <button type="button" class="yc-pinbar-main" id="ycPinBarMain">
+              <span class="yc-pinbar-track" id="ycPinBarTrack" aria-hidden="true"></span>
+              <span class="yc-pinbar-thumb" id="ycPinBarThumb" aria-hidden="true" hidden></span>
+              <span class="yc-pinbar-body">
+                <span class="yc-pinbar-label" id="ycPinBarLabel">Pinned message</span>
+                <span class="yc-pinbar-text" id="ycPinBarText"></span>
+              </span>
+            </button>
+            <button type="button" class="yc-head-tool" id="ycPinListBtn" title="All pinned messages" aria-label="All pinned messages" aria-expanded="false" aria-controls="ycPinList"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+            <section class="yc-chat-sheet yc-pin-list" id="ycPinList" aria-labelledby="ycPinListTitle" hidden></section>
+          </div>
+          <div class="yc-jump-status" id="ycJumpStatus" role="status" aria-live="polite"><span></span></div>
           <div class="yc-scroll" id="ycThreadScroll"></div>
         </div>
 
