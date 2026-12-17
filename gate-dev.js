@@ -193,6 +193,9 @@ async function submit(ev) {
     busy = false;
     $("gSubmit").disabled = false;
     setNote(authErrorMessage(err));
+    const pass = $("gPass");   // shake the field so a wrong password is obvious
+    if (pass && pass.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+      pass.animate({ translate: ["0 0", "-10px 0", "10px 0", "-6px 0", "6px 0", "-3px 0", "0 0"] }, { duration: 360, easing: "ease-out" });
   }
 }
 

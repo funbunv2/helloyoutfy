@@ -9407,12 +9407,12 @@ html.yt-live:not(.yt-playing) #queueList .queue-item.playing .queue-number::befo
   html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item {
     animation: yt-rise .5s var(--yt-ease) both;
   }
-  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(2) { animation-delay: 40ms; }
-  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(3) { animation-delay: 80ms; }
-  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(4) { animation-delay: 120ms; }
-  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(5) { animation-delay: 160ms; }
-  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(6) { animation-delay: 200ms; }
-  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(n+7) { animation-delay: 240ms; }
+  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(2) { animation-delay: 30ms; }
+  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(3) { animation-delay: 60ms; }
+  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(4) { animation-delay: 90ms; }
+  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(5) { animation-delay: 120ms; }
+  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(6) { animation-delay: 150ms; }
+  html.yt-live body:not(.performance-mode) #queueList[data-yt-enter] .queue-item:nth-child(n+7) { animation-delay: 180ms; }
 
   /* Rows answer the pointer: a slight nudge, and the action buttons slide in. */
   @media (hover: hover) and (pointer: fine) {
@@ -9421,7 +9421,7 @@ html.yt-live:not(.yt-playing) #queueList .queue-item.playing .queue-number::befo
     }
     html.yt-live body:not(.performance-mode) #queueList .queue-item:hover .queue-info { translate: 4px 0; }
     html.yt-live body:not(.performance-mode) #queueList .queue-item .queue-action-btn {
-      transition: translate .3s var(--yt-ease), opacity .2s ease, background-color .15s ease;
+      transition: translate .3s var(--yt-ease), scale .15s ease-out, opacity .2s ease, background-color .15s ease;
     }
     html.yt-live body:not(.performance-mode) #queueList .queue-item:not(:hover):not(:focus-within) .queue-action-btn { translate: 6px 0; }
   }
@@ -9451,5 +9451,34 @@ html.yt-live:not(.yt-playing) #queueList .queue-item.playing .queue-number::befo
   @keyframes yt-float {
     0%, 100% { translate: 0 0; rotate: 0deg; }
     50%      { translate: 0 -6px; rotate: -4deg; }
+  }
+}
+
+/* Lively layer, pass 2: small motion details that make controls feel physical. */
+html.yt-theme-switching *, html.yt-theme-switching *::before, html.yt-theme-switching *::after {
+  transition: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Icons crossfade with a little blur when play/pause, repeat or shuffle change. */
+  html.yt-live:not(.ym-experimental) body:not(.performance-mode) #player .player-btn > svg.yt-icon-in {
+    animation: yt-icon-in .22s cubic-bezier(.22, 1, .36, 1);
+  }
+  @keyframes yt-icon-in {
+    from { opacity: 0; scale: .6; filter: blur(4px); }
+    to   { opacity: 1; scale: 1; filter: blur(0); }
+  }
+
+  /* Every button dips to .97 when pressed, so a click always registers. */
+  html.yt-live:not(.ym-experimental) body:not(.performance-mode)
+    :is(.btn, .player-btn:not(#playPauseBtn), .volume-btn, .queue-action-btn, .queue-utility-btn,
+        .lyrics-toggle-btn, .effects-toggle-btn, .uq-toggle-btn, .yc-send, .yc-attach) {
+    transition-property: scale, background-color, border-color, color, opacity, box-shadow;
+    transition-duration: .15s;
+    transition-timing-function: ease-out;
+  }
+  html.yt-live:not(.ym-experimental) body:not(.performance-mode)
+    :is(.btn, .player-btn:not(#playPauseBtn), .volume-btn, .queue-action-btn, .queue-utility-btn,
+        .lyrics-toggle-btn, .effects-toggle-btn, .uq-toggle-btn, .yc-send, .yc-attach):not(:disabled):active {
+    scale: .97;
   }
 }
