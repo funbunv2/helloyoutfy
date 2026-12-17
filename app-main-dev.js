@@ -10460,9 +10460,18 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const previous = states.get(animation);
             const changed = !previous || previous.rate !== animationRate || previous.epoch !== epoch;
             if (animation.playbackRate !== animationRate) animation.updatePlaybackRate(animationRate);
-            // Use the actual media clock on every rendered frame, with no drift deadband.
-            // Seeking an existing animation changes its time without recreating it.
-            if (force || changed || animation.currentTime !== position) animation.currentTime = position;
+            // Follow the actual media clock on every rendered frame. Seeking an existing
+            // animation changes its time without recreating it. The browser's animation
+            // clock and the audio clock never agree to the exact millisecond, so seeking on
+            // any difference rewrote ~11 animations every frame and kept them from running
+            // on their own. With speed-ups on, only drift beyond 20 ms (about a frame, too
+            // small to see) is corrected; rate, epoch, seek and pause changes still write
+            // right away. Speed-ups off keeps the exact comparison.
+            const current = animation.currentTime;
+            const drifted = globalThis.window?.YoutifySpeedups?.on === false
+                ? current !== position
+                : !(typeof current === 'number' && Math.abs(current - position) <= 20);
+            if (force || changed || drifted) animation.currentTime = position;
             if (changed) states.set(animation, { rate: animationRate, epoch });
             // A word's rise can finish after its line loses focus.
             if (scoped && position < Number(effect.getComputedTiming().endTime)) scope.running.add(animation);

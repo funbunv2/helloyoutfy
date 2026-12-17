@@ -685,6 +685,34 @@ for (const rate of [0.5, 0.75, 1, 1.5, 2]) {
     assert.equal(animation.clockWrites, 1, 'The waiting animation must not repeatedly snap back');
   });
 }
+if (dev) {
+  // Real browsers: the animation clock and the audio clock differ by a few ms each frame.
+  const jitter = i => (i % 2 ? 3 : -3);
+  test('speed-ups: clock jitter under 20 ms does not seek word effects every frame', () => {
+    const { addAnimation, tick } = speedFixture();
+    const animation = addAnimation(); tick(0);
+    for (let i = 1; i <= 100; i++) {
+      animation.advance(16 + jitter(i)); tick(i * 16);
+      assert(Math.abs(animation.currentTime - i * 16) <= 20);
+    }
+    assert.equal(animation.clockWrites, 1, 'Small clock differences must not seek the animation');
+  });
+  test('speed-ups: drift beyond 20 ms snaps word effects back to the audio', () => {
+    const { addAnimation, tick } = speedFixture();
+    const animation = addAnimation(); tick(1000);
+    animation.advance(16); tick(1000); animation.advance(16); tick(1000);   // audio stalls
+    assert.equal(animation.currentTime, 1000);
+    assert.equal(animation.clockWrites, 2);
+  });
+  test('speed-ups off keeps seeking on every clock difference', () => {
+    const { ctx, addAnimation, tick } = speedFixture();
+    ctx.window.YoutifySpeedups = { on: false };
+    const animation = addAnimation(); tick(0);
+    for (let i = 1; i <= 100; i++) { animation.advance(16 + jitter(i)); tick(i * 16); }
+    assert.equal(animation.clockWrites, 101);
+    assert.equal(animation.currentTime, 1600);
+  });
+}
 test('changing speed before a word starts preserves its remaining wait', () => {
   const { ctx, addAnimation, tick } = speedFixture();
   const animation = addAnimation(1000); tick(500);
