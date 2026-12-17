@@ -1474,7 +1474,18 @@ class DevConsoleClass {
     input.style.height = Math.min(200, input.scrollHeight) + 'px';
   }
 
-  scrollToBottom() { const { output } = this.elements; output.scrollTop = output.scrollHeight; }
+  scrollToBottom() {
+    const { output } = this.elements;
+    if (globalThis.window?.YoutifySpeedups?.on === false) { output.scrollTop = output.scrollHeight; return; }
+    // Speed-ups: reading scrollHeight forces a layout, and every console.* call lands
+    // here. A closed console scrolls when it opens (toggle), and an open one scrolls
+    // once per frame however many lines arrive.
+    if (!this.isOpen || this.scrollFrame) return;
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = 0;
+      output.scrollTop = output.scrollHeight;
+    });
+  }
   setStatus(text, color) { const { status } = this.elements; status.textContent = text; status.style.color = color; }
   escapeHtml(text) { return Utils.escapeHtml(String(text)); }
 }
