@@ -42,16 +42,29 @@ async function runReplyRaceTests(source) {
     eq(f.compose.target,b,"metadata error keeps new reply");eq(f.input.value,"new","metadata error keeps new draft");eq(f.notices.at(-1),"Message sent, but thread preview couldn't update.","no false send failure");
   }
   {
-    const f=fixture();f.startReply(a);const picture=f.handlePictureFile({});
-    eq(f.compose.mode,null,"image consumes reply before resize");
-    f.input.value="next";const text=f.send();eq(f.pushes[0].payload.replyTo,undefined,"text after image plain");
-    f.images[0].resolve({dataUrl:"image",gif:false});await tick();eq(f.pushes[1].payload.replyTo.key,"a","image retains reply snapshot");
-    f.startReply(b);f.pushes[1].resolve({key:"2"});f.pushes[0].resolve({key:"1"});await Promise.all([picture,text]);eq(f.compose.target,b,"image completion keeps newer reply");
+    const f=fixture();f.startReply(a);const staging=f.handlePictureFile({});
+    eq(f.compose.mode,"reply","staging a picture keeps the reply open");
+    f.images[0].resolve({dataUrl:"image",gif:false});await staging;eq(f.pushes.length,0,"staged picture waits for send");
+    f.input.value="look";const sent=f.send();eq(f.compose.mode,null,"sending the picture consumes the reply");
+    eq(f.pushes[0].payload.image,"image","picture payload");eq(f.pushes[0].payload.caption,"look","caption rides along");eq(f.pushes[0].payload.replyTo.key,"a","picture keeps reply snapshot");
+    f.input.value="next";const text=f.send();eq(f.pushes[1].payload.replyTo,undefined,"text after picture plain");eq(f.pushes[1].payload.image,undefined,"text after picture has no image");
+    f.startReply(b);f.pushes[1].resolve({key:"2"});f.pushes[0].resolve({key:"1"});await Promise.all([sent,text]);eq(f.compose.target,b,"picture completion keeps newer reply");
+  }
+  {
+    const f=fixture();f.startReply(a);const staging=f.handlePictureFile({});f.images[0].resolve({dataUrl:"img",gif:false});await staging;
+    f.input.value="cap";const p=f.send();f.pushes[0].reject(Error("offline"));await p;
+    eq(f.compose.target,a,"failed picture restores reply");eq(f.input.value,"cap","failed picture restores caption");
+    f.input.value="";const again=f.send();eq(f.pushes[1].payload.image,"img","failed picture stays parked for a retry");f.pushes[1].resolve({key:"1"});await again;
+  }
+  {
+    const f=fixture();const staging=f.handlePictureFile({});f.images[0].resolve({dataUrl:"img",gif:false});await staging;
+    f.state.view="thread";f.state.openThread={uid:"peer",name:"Peer"};f.input.value="hi";const p=f.send();
+    eq(f.pushes[0].payload.image,undefined,"parked picture never jumps conversations");eq(f.pushes[0].payload.text,"hi","text still sends after switching");f.pushes[0].resolve({key:"1"});void p;
   }
   {
     const f=fixture();f.startReply(a);const card=f.send("card");eq(f.pushes[0].payload.replyTo.key,"a","card owns reply");eq(f.compose.mode,null,"card consumes reply");
     f.cancelCompose();f.state.view="thread";f.state.openThread={uid:"other"};f.pushes[0].reject(Error("offline"));await card;eq(f.compose.mode,null,"failure cannot restore across conversation");
   }
-  return 5;
+  return 7;
 }
 runReplyRaceTests(fs.readFileSync(path.join(__dirname, '..', 'app-main-dev.js'), 'utf8')).then(n => console.log(n + ' reply race regression checks passed')).catch(error => { console.error(error); process.exitCode = 1; });
