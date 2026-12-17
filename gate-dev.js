@@ -110,10 +110,20 @@ async function boot() {
     showLoading("login isn't configured (config.js)");
     return;
   }
+  // Returning users are signed straight back in, so fetch the app while Firebase starts.
+  if (SPEEDUPS && localStorage.getItem("yc_name")) startAppDownloads();
   try {
-    const appMod = await import(FB + "firebase-app.js");
-    dbfns   = await import(FB + "firebase-database.js");
-    authfns = await import(FB + "firebase-auth.js");
+    let appMod;
+    if (SPEEDUPS) {
+      // One round trip for all three modules instead of three in a row.
+      [appMod, dbfns, authfns] = await Promise.all([
+        import(FB + "firebase-app.js"), import(FB + "firebase-database.js"), import(FB + "firebase-auth.js")
+      ]);
+    } else {
+      appMod  = await import(FB + "firebase-app.js");
+      dbfns   = await import(FB + "firebase-database.js");
+      authfns = await import(FB + "firebase-auth.js");
+    }
     const app = appMod.initializeApp(CFG, "youtify-chat");   // same name the chat uses
     db   = dbfns.getDatabase(app);
     auth = authfns.getAuth(app);
@@ -223,9 +233,12 @@ function launch() {
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    const url = new URL(src);
-    url.searchParams.set("_cb", Date.now().toString());
-    s.src = url.href;
+    if (SPEEDUPS) s.src = src;            // cached normally, see startAppDownloads()
+    else {
+      const url = new URL(src);
+      url.searchParams.set("_cb", Date.now().toString());
+      s.src = url.href;
+    }
     s.async = false;
     const timeout = setTimeout(() => { s.remove(); reject(new Error("loading timed out: " + src)); }, 20000);
     s.onload = () => { clearTimeout(timeout); resolve(); };
@@ -233,6 +246,29 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
 }
+/* Speed-ups: start every download at once and let the browser cache them.
+   The scripts still run one at a time, in the same order, from loadApp().
+   - html2canvas isn't used by the app, so it isn't downloaded.
+   - jsmediatags is a version-pinned CDN file, so the cached copy is always right.
+   - app-dev.html and app-main-dev.js drop the ?_cb cache-buster. Vercel serves them
+     with "max-age=0, must-revalidate", so the browser still asks for a newer version
+     every launch and only downloads them again when they changed. */
+let appAssets = null;
+function startAppDownloads() {
+  if (appAssets) return appAssets;
+  const libs = (G.libs || []).filter((src) => !/\/html2canvas\//.test(src));
+  const app = G.appJs;
+  for (const href of [...libs, app]) {
+    const link = document.createElement("link");
+    link.rel = "preload"; link.as = "script"; link.href = href;
+    document.head.appendChild(link);
+  }
+  const page = fetch(G.appHtml, { cache: "no-cache", signal: AbortSignal.timeout(20000) })
+    .then((res) => { if (!res.ok) throw new Error("app-dev.html " + res.status); return res.text(); });
+  page.catch(() => {});                   // loadApp() reports it
+  return (appAssets = { page, libs, app });
+}
+
 /* Time from opening the page to the app showing, for the speed-ups row in settings.
    Only launches with no login form and no time in a background tab are comparable. */
 function recordLaunch() {
@@ -703,18 +739,25 @@ async function loadApp() {
   showLoading("loading…");
   let insertedNodes = [];
   try {
-    const url = new URL(G.appHtml);
-    url.searchParams.set("_cb", Date.now().toString());
-    const res = await fetch(url.href, { cache: "no-store", signal: AbortSignal.timeout(20000) });
-    if (!res.ok) throw new Error("app-dev.html " + res.status);
-    const html = await res.text();
+    let html, libs = G.libs || [], appJs = G.appJs;
+    if (SPEEDUPS) {
+      const assets = startAppDownloads();
+      html = await assets.page;
+      libs = assets.libs; appJs = assets.app;
+    } else {
+      const url = new URL(G.appHtml);
+      url.searchParams.set("_cb", Date.now().toString());
+      const res = await fetch(url.href, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new Error("app-dev.html " + res.status);
+      html = await res.text();
+    }
     const t = document.createElement("template");
     t.innerHTML = html;
     insertedNodes = Array.from(t.content.childNodes);
     document.body.appendChild(t.content);
 
-    for (const lib of (G.libs || [])) { try { await loadScript(lib); } catch (e) { console.warn("[gate]", e.message); } }
-    await loadScript(G.appJs);
+    for (const lib of libs) { try { await loadScript(lib); } catch (e) { console.warn("[gate]", e.message); } }
+    await loadScript(appJs);
 
     document.dispatchEvent(new Event("DOMContentLoaded"));
     window.dispatchEvent(new Event("load"));
@@ -727,6 +770,7 @@ async function loadApp() {
     console.error("[gate] couldn't load the app", err);
     insertedNodes.forEach(node => node.remove());
     launched = false;
+    appAssets = null;                     // try again downloads everything fresh
     autoLaunch = false;                   // a retried launch isn't a fair time
     showLoading("couldn't load the app — check your connection and try again");
     const retry = document.createElement('button');
