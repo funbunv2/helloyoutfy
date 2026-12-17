@@ -4112,6 +4112,15 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
   :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus { color: var(--full-lyrics-muted); }
   :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus { margin: .6rem .65rem 0; font-size: .8rem; }
   :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus:empty { display: none; }
+  /* "Wrong lyrics?" search */
+  #lyricsSearchDialog [hidden] { display: none !important; }
+  #lyricsSearchDialog .dialog-card-description { margin-bottom: 14px; }
+  #lyricsSearchDialog .form-input { box-sizing: border-box; width: 100%; margin: 0 0 12px; padding: 11px 14px; font: inherit; }
+  #lyricsSearchDialog .lyrics-search-dialog-status { margin: 0; color: var(--full-lyrics-muted); font-size: .85rem; }
+  #lyricsSearchDialog .lyrics-search-dialog-status:empty { display: none; }
+  #lyricsSearchDialog .lyrics-search-dialog-status[data-kind="error"] { color: color-mix(in srgb, #ef6676 74%, var(--layout-ink)); }
+  #lyricsSearchDialog .dialog-actions { margin-top: 14px; }
+  .lyrics-not-found .lyrics-search-by-name { margin-top: 12px; font-size: 12px; }
   #fullLyricsPlayer .full-lyrics-next-track {
     display: flex;
     align-items: center;
@@ -4167,6 +4176,9 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
   #fullLyricsPlayer #fullLyricsContent > :is(.lyrics-empty, .lyrics-loading, .lyrics-not-found, .lyrics-error) {
     margin-top: max(calc(10 * var(--full-lyrics-unit)), calc(var(--full-lyrics-edge-space) - calc(75 * var(--full-lyrics-unit))));
     color: var(--full-lyrics-muted);
+    /* Start where the first lyric would, so the message and its buttons stay clear of the bottom fade. */
+    height: auto;
+    justify-content: flex-start;
   }
   #fullLyricsPlayer #fullLyricsContent:not(:has(> am-lyrics, .lyrics-tools)) {
     mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
@@ -4553,6 +4565,12 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
             <button id="fullLyricsSwapSide" class="full-lyrics-icon" type="button" aria-label="Move player to the right" title="Move player to the right">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18m-4-4 4 4-4 4M21 16H3m4-4-4 4 4 4"/></svg>
             </button>
+            <button id="fullLyricsRomanize" class="full-lyrics-icon" type="button" aria-label="Romanization" title="Show romanization" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.8 20v-4.1l1.9.2a2.3 2.3 0 0 0 2.164-2.1V8.3A5.37 5.37 0 0 0 2 8.25c0 2.8.656 3.054 1 4.55a5.77 5.77 0 0 1 .029 2.758L2 20"/><path d="M19.8 17.8a7.5 7.5 0 0 0 .003-10.603"/><path d="M17 15a3.5 3.5 0 0 0-.025-4.975"/></svg>
+            </button>
+            <button id="fullLyricsTranslate" class="full-lyrics-icon" type="button" aria-label="Translation" title="Show translation" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+            </button>
             <button id="fullLyricsSettingsButton" class="full-lyrics-icon" type="button" aria-label="Big lyrics settings" title="Big lyrics settings" aria-haspopup="dialog" aria-controls="fullLyricsSettingsDialog">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3h4l.7 2.5 2 .9 2.3-1.2 2 3.5-1.8 1.7v2.3l1.8 1.7-2 3.5-2.3-1.2-2 .9L14 20h-4l-.7-2.4-2-.9-2.3 1.2-2-3.5 1.8-1.7v-2.3L3 8.7l2-3.5 2.3 1.2 2-.9z"/><circle cx="12" cy="11.5" r="3"/></svg>
             </button>
@@ -4647,6 +4665,28 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       </div>
     </div>
   </dialog>
+  <dialog id="lyricsSearchDialog" class="app-dialog full-lyrics-dialog lyrics-search-dialog" aria-labelledby="lyricsSearchTitle">
+    <header class="app-dialog-header">
+      <h2 class="app-dialog-title" id="lyricsSearchTitle">Find the right lyrics</h2>
+      <button class="app-dialog-close" type="button" data-lyrics-search-close aria-label="Close lyrics search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <form id="lyricsSearchForm" class="app-dialog-body dialog-stack" novalidate>
+      <div class="dialog-card">
+        <p class="dialog-card-description">Type the song's real name and Youtify looks again. It'll remember it for this song.</p>
+        <label class="form-label" for="lyricsSearchTitleInput">Song title</label>
+        <input id="lyricsSearchTitleInput" class="form-input" name="title" type="text" autocomplete="off" spellcheck="false">
+        <label class="form-label" for="lyricsSearchArtistInput">Artist</label>
+        <input id="lyricsSearchArtistInput" class="form-input" name="artist" type="text" autocomplete="off" spellcheck="false">
+        <p id="lyricsSearchStatus" class="lyrics-search-dialog-status" role="status"></p>
+        <div class="dialog-actions">
+          <button class="btn primary" type="submit">Search lyrics</button>
+          <button class="btn secondary" type="button" data-lyrics-search-reset hidden>Use the song's own name</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
   <dialog id="fullLyricsSettingsDialog" class="app-dialog full-lyrics-dialog" aria-labelledby="fullLyricsSettingsTitle">
     <div class="full-lyrics-settings-header">
       <header class="app-dialog-header">
@@ -4718,12 +4758,26 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
           <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
         </label>
         <label class="full-lyrics-setting">
+          <span>Translation</span>
+          <input name="translate" type="checkbox" role="switch">
+          <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
+        </label>
+        <label class="full-lyrics-setting">
+          <span>Romanization</span>
+          <input name="romanize" type="checkbox" role="switch">
+          <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
+        </label>
+        <label class="full-lyrics-setting">
           <span>Hide past lyrics</span>
           <input id="fullLyricsSettingsHidePast" name="hidePast" type="checkbox" role="switch">
           <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
         </label>
         <div class="full-lyrics-settings-actions">
           <button id="miniBigLyricsSource" class="full-lyrics-settings-action" type="button" hidden>Choose lyrics source</button>
+          <button class="full-lyrics-settings-action" type="button" onclick="openLyricsSearch()">
+            <span>Wrong lyrics? Search by name</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
           <button class="full-lyrics-settings-action lyrics-fetch-btn" type="button" onclick="this.closest('dialog').close(); fetchCurrentTrackLyrics()">
             <span data-lyrics-fetch-label>Find lyrics</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6m9.5-2A8 8 0 0 0 6 6m-1.5 7A8 8 0 0 0 18 18"/></svg>

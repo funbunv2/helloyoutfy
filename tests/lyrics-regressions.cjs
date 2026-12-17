@@ -1548,3 +1548,142 @@ if (dev) test('a manual refresh replaces a lookup that is still running', async 
   await m.fetchLyrics(track, true);
   assert.equal(calls, 1); assert.equal(m.parsedLines[0].text, 'Fresh');
 });
+function memoryStorage(ctx) {
+  const store = {};
+  ctx.localStorage = { getItem: key => store[key] ?? null, setItem: (key, value) => { store[key] = String(value); }, removeItem: key => { delete store[key]; } };
+  return store;
+}
+const syncedLine = (text, timestamp, endtime) => ({ timestamp, endtime, isWordSynced: false, text: [{ text, timestamp, endtime, lineSynced: true }] });
+if (dev) test('line-synced lyrics end before a long instrumental break so the dots can show', () => {
+  const { manager: m } = fixture();
+  const lines = [syncedLine('Hold me close tonight', 10000, 40000), syncedLine('Here we go', 40000, 42000),
+    syncedLine('Again', 42000, 47000), syncedLine('End', 47000, 60000)];
+  const out = m.withInstrumentalGaps(lines);
+  assert.notEqual(out, lines);
+  assert.equal(out[0].endtime, 13900);
+  assert.equal(out[0].text[0].endtime, 13900);
+  assert.equal(lines[0].endtime, 40000, 'the original lines are not changed');
+  assert.equal(out[1], lines[1], 'short waits are left alone');
+  assert.equal(out[2], lines[2]);
+  assert.equal(out[3], lines[3], 'the last line keeps its end');
+  const ownEnd = [syncedLine('Ends on its own', 10000, 15000), syncedLine('Next', 40000, 45000)];
+  assert.equal(m.withInstrumentalGaps(ownEnd), ownEnd);
+  const words = [{ timestamp: 10000, endtime: 40000, isWordSynced: true, text: [{ text: 'Word ', timestamp: 10000, endtime: 11000 }, { text: 'synced', timestamp: 11000, endtime: 40000 }] }, syncedLine('Next', 40000, 45000)];
+  assert.equal(m.withInstrumentalGaps(words), words, 'word timing already says when a line ends');
+  const saved = m.toAmDisplayData({ source: 'saved-amlyrics', duration: 60, parsedLines: [{ text: 'First line here', startMs: 5000 }, { text: 'After the solo', startMs: 40000 }] });
+  assert.equal(saved.lines[0].endtime, 8500);
+  assert.equal(saved.lines[1].timestamp, 40000);
+});
+if (dev) test('the upkeep loop swaps in break-aware lines once per set of lyrics', async () => {
+  const { manager: m } = fixture(); let jumps = 0;
+  const lines = [syncedLine('Hold me close tonight', 10000, 40000), syncedLine('After the solo', 40000, 45000)];
+  const el = { isConnected: true, isLoading: false, cachedIsUnsynced: false, lyrics: lines, updateComplete: Promise.resolve(true) };
+  Object.assign(m, { amEl: el, amActive: true, hideAmChrome() {}, handleTimeUpdate() {}, jumpAmToCurrentLine() { jumps++; } });
+  assert.equal(m.applyLyricGaps(), true);
+  const swapped = el.lyrics;
+  assert.notEqual(swapped, lines);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(jumps, 1, 'the current line stays in view');
+  assert.equal(m.applyLyricGaps(), false);
+  assert.equal(el.lyrics, swapped);
+});
+if (dev) test('a name typed into "wrong lyrics?" is tried before the song\'s own tags', () => {
+  const { ctx, manager: m, track } = fixture();
+  memoryStorage(ctx);
+  m.setLyricsQuery(track, { title: 'Real Title', artist: 'Real Artist' });
+  const list = m.amCandidates(track);
+  assert.deepEqual([list[0].title, list[0].artist], ['Real Title', 'Real Artist']);
+  assert.ok(list.some(c => c.title === 'Song' && c.artist === 'Artist'), 'the own name is still a fallback');
+  m.setLyricsQuery(track, null);
+  assert.equal(m.amCandidates(track)[0].title, 'Song');
+});
+if (dev) test('searching by name shows the found lyrics and remembers the name for the song', async () => {
+  const { ctx, manager: m, track } = fixture();
+  memoryStorage(ctx);
+  const data = { lyrics: [{ text: 'Found' }], parsedLines: [{ text: 'Found' }], source: 'saved-amlyrics', amData: { version: 1, lines: [] } };
+  let looked, rendered;
+  m.lookupPreloadedLyrics = async wanted => { looked = wanted; return data; };
+  m.cancelLyricsFetch = () => {}; m.renderCachedLyrics = async found => { rendered = found; };
+  assert.equal((await m.searchLyricsByName('  Real Title ', 'Real Artist')).ok, true);
+  assert.equal(looked.title, 'Real Title');
+  assert.equal(looked.__skipLyricsQuery, true);
+  assert.equal(rendered, data);
+  assert.equal(m.cache.get(m.getLyricsTrackId(track)), data, 'saved under the song itself');
+  assert.equal(m.getLyricsQuery(track).title, 'Real Title');
+  m.lookupPreloadedLyrics = async () => null;
+  const miss = await m.searchLyricsByName('Nope', '');
+  assert.equal(miss.ok, false);
+  assert.match(miss.message, /No lyrics found for "Nope"/);
+  assert.equal(m.getLyricsQuery(track).title, 'Real Title', 'a miss keeps the last name that worked');
+  assert.equal((await m.searchLyricsByName('   ', 'x')).ok, false);
+});
+function extrasFixture(lines, prefs) {
+  const { ctx, manager: m, track } = fixture();
+  const toasts = []; ctx.toast = message => toasts.push(message);
+  const el = { isConnected: true, isLoading: false, lyrics: lines, updateComplete: Promise.resolve(true) };
+  Object.assign(m, { amEl: el, amActive: true, amTrackKey: m.getLyricsTrackId(track), amTranslate: false, amRomanize: false, ...prefs,
+    hideAmChrome() {}, handleTimeUpdate() {}, jumpAmToCurrentLine() {}, syncLyricExtrasUi() {}, captureAmData: e => ({ version: 1, lines: e.lyrics }) });
+  return { ctx, m, el, toasts, track };
+}
+if (dev) test('turning translation on merges translated lines into the renderer and saves them', async () => {
+  const lines = [{ timestamp: 0, endtime: 1000, text: [{ text: 'こんにちは' }] }, { timestamp: 1000, endtime: 2000, text: [{ text: '世界' }] }];
+  const { m, el, toasts, track } = extrasFixture(lines, { amTranslate: true });
+  m.detectLyricsLanguage = async () => { throw new Error('other scripts never need a language check'); };
+  m.fetchLyricExtras = async (input, want) => {
+    assert.deepEqual({ ...want }, { translate: true, romanize: false });
+    return input.map((line, i) => ({ ...line, translation: ['Hello', 'World'][i] }));
+  };
+  m._lyricExtrasAnnounce = 'translate';
+  await m.applyLyricExtras();
+  assert.equal(el.showTranslation, true);
+  assert.deepEqual(el.lyrics.map(line => line.translation), ['Hello', 'World']);
+  assert.equal(lines[0].translation, undefined, 'the old lines are left as they were');
+  assert.deepEqual(toasts, ['Translating lyrics…']);
+  assert.deepEqual(m.cache.get(m.getLyricsTrackId(track)).amData.lines.map(line => line.translation), ['Hello', 'World']);
+  m.fetchLyricExtras = async () => { throw new Error('fetched twice'); };
+  await m.applyLyricExtras();
+  m.amTranslate = false;
+  await m.applyLyricExtras();
+  assert.equal(el.showTranslation, false);
+});
+if (dev) test('english lyrics are not translated and latin lyrics are not romanized', async () => {
+  const lines = [{ timestamp: 0, endtime: 1000, text: [{ text: 'Don’t stop me now' }] }];
+  const { m, el, toasts } = extrasFixture(lines, { amTranslate: true });
+  m.detectLyricsLanguage = async () => 'en';
+  m.fetchLyricExtras = async () => { throw new Error('nothing should be fetched'); };
+  m._lyricExtrasAnnounce = 'translate';
+  await m.applyLyricExtras();
+  assert.equal(el.lyrics, lines);
+  m.amTranslate = false; m.amRomanize = true; m._lyricExtrasAnnounce = 'romanize';
+  await m.applyLyricExtras();
+  assert.equal(el.showRomanization, true);
+  assert.equal(el.lyrics, lines);
+  assert.deepEqual(toasts, ['These lyrics are already in English', 'These lyrics are already in latin letters']);
+});
+if (dev) test('a failed translation says so once and is not retried for the same lyrics', async () => {
+  const lines = [{ timestamp: 0, endtime: 1000, text: [{ text: 'Hola mi amor' }] }];
+  const { m, el, toasts } = extrasFixture(lines, { amTranslate: true });
+  let calls = 0;
+  m.detectLyricsLanguage = async () => null;
+  m.fetchLyricExtras = async input => { calls++; return input; };
+  m._lyricExtrasAnnounce = 'translate';
+  await m.applyLyricExtras();
+  await m.applyLyricExtras();
+  assert.equal(calls, 1);
+  assert.equal(el.lyrics, lines);
+  assert.deepEqual(toasts, ['Translating lyrics…', "Couldn't translate these lyrics"]);
+});
+if (dev) test('going back to the song\'s own name forgets the typed name and its saved lyrics', async () => {
+  const { ctx, manager: m, track } = fixture();
+  memoryStorage(ctx);
+  const deleted = [];
+  m.db = { transaction: () => { const tx = { objectStore: () => ({ delete(id) { deleted.push(id); queueMicrotask(() => tx.oncomplete()); } }) }; return tx; } };
+  m.setLyricsQuery(track, { title: 'Typed', artist: '' });
+  m.cache.set(m.getLyricsTrackId(track), { lyrics: 'from the typed name' });
+  let fetched;
+  m.cancelLyricsFetch = () => {}; m.fetchLyrics = async (wanted, force) => { fetched = [wanted, force, m.getLyricsQuery(wanted)]; };
+  await m.resetLyricsSearch();
+  assert.deepEqual(deleted, [m.getLyricsTrackId(track)]);
+  assert.equal(m.cache.has(m.getLyricsTrackId(track)), false);
+  assert.deepEqual(fetched, [track, true, null]);
+});

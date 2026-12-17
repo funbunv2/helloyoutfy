@@ -7332,6 +7332,9 @@ changelogOverlay.addEventListener('keydown', event => Utils.handleDialogKeys(eve
 
 // ---- am-lyrics: loader + IndexedDB fetch cache ----------------------------
 const AM_LYRICS_URL = 'https://cdn.jsdelivr.net/npm/@uimaxbai/am-lyrics@1.8.7/dist/src/am-lyrics.min.js';
+// Same icons am-lyrics uses for its own translation / romanization toggles.
+const LYRIC_TRANSLATE_ICON = '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>';
+const LYRIC_ROMANIZE_ICON = '<path d="M8.8 20v-4.1l1.9.2a2.3 2.3 0 0 0 2.164-2.1V8.3A5.37 5.37 0 0 0 2 8.25c0 2.8.656 3.054 1 4.55a5.77 5.77 0 0 1 .029 2.758L2 20"/><path d="M19.8 17.8a7.5 7.5 0 0 0 .003-10.603"/><path d="M17 15a3.5 3.5 0 0 0-.025-4.975"/>';
 
 // Caches GET responses from the lyric providers am-lyrics talks to (7 days).
 // Only those hosts are touched, so the rest of the app's fetches are unaffected.
@@ -7544,6 +7547,9 @@ class UnifiedLyricsManager {
         this.amBarTimer = null;
         this.amFontScale = Math.max(0.7, Math.min(1.8, Number(localStorage.getItem('youtifiy_lyrics_fontscale')) || 1));
         this.karaokeEnabled = localStorage.getItem('youtify.dev.karaoke') === '1';
+        // am-lyrics' own translation / romanization, shown as a second line under each lyric
+        this.amTranslate = localStorage.getItem('youtify.dev.lyrics.translate') === '1';
+        this.amRomanize = localStorage.getItem('youtify.dev.lyrics.romanize') === '1';
         this.amFocus = localStorage.getItem('youtifiy_lyrics_focus') === '1';
         this.amAmbient = true;       // cover glow is part of the normal lyrics view now
         this.amMenu = null; this.amSearch = null; this.amGlow = null;
@@ -7878,6 +7884,7 @@ class UnifiedLyricsManager {
                     text: [{ text: line.text, timestamp, endtime, lineSynced: true }] };
             });
         }
+        if (!unsynced) lines = this.withInstrumentalGaps(lines);
         return { version: 1, lines, unsynced, source: snapshot?.source || ({ spotify: 'Spotify', musix: 'Musix', genius: 'Genius', 'imported-lrc': 'Local LRC', 'imported-text': 'Local text' })[data.source] || 'Saved',
             songwriters: snapshot?.songwriters || '',
             ...(Array.isArray(snapshot?.contributors) ? { contributors: snapshot.contributors } : {}),
@@ -8087,6 +8094,7 @@ class UnifiedLyricsManager {
             if (this.isOpen) this.updateLyricPreloads();
             if (this.amActive && this.isOpen) {
                 this.placeAm();
+                if (!this.applyLyricGaps()) this.applyLyricExtras();
                 this.updateAmJump();
                 if (this.amEl?.parentElement?.id === 'fullLyricsContent') FullLyricsPlayer.syncEndingInfo();
             }
@@ -8369,6 +8377,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         el.autoScroll = true;
         el.interpolate = false;
         el.noBlur = true;
+        el.noAutoAlternates = true;
         el.fontFamily = getComputedStyle(document.body).fontFamily || 'inherit';
         const accent = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim();
         el.highlightColor = /^(#|rgb|hsl)/i.test(accent) ? accent : '#ff0000';
@@ -9018,6 +9027,14 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     // lookups to try, best guess first (the original behaviour is always attempt #1)
     amCandidates(track) {
+        // A name typed into "Wrong lyrics?" wins over the file's own tags.
+        const query = track.__skipLyricsQuery ? null : this.getLyricsQuery?.(track);
+        if (query && (query.title !== String(track.title || '').trim() || query.artist !== String(track.artist || '').trim())) {
+            const typed = this.amCandidates({ ...track, title: query.title, artist: query.artist, __skipLyricsQuery: true });
+            const own = this.amCandidates({ ...track, __skipLyricsQuery: true });
+            const seen = new Set();
+            return [...typed, ...own].filter(c => { const k = `${c.title}|${c.artist}`.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+        }
         const title = String(track.title || '').trim();
         const artist = String(track.artist || '').split(/\s*[,;]\s*/)[0].trim();
         const list = [{ title, artist }];
@@ -9075,7 +9092,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }
         if (generation !== this.fetchGeneration || !this.isCurrentLyricsTrack(track)) return null;
         el.__amSaved = false;
-        el.noAutoAlternates = false;
+        el.noAutoAlternates = true;
         const token = ++this.amToken;
         this.amActive = true;
         this.placeAm();
@@ -9185,6 +9202,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           <span class="yl-sep"></span>
           <button data-act="loop" title="Loop the current line (click another line to move the loop)">${ico('<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>')}</button>
           <button data-act="focus" title="Focus mode: dim every line but the current one">${ico('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>')}</button>
+          <button data-act="romanize" title="Romanize: show lyrics in other scripts in latin letters">${ico(LYRIC_ROMANIZE_ICON)}</button>
+          <button data-act="translate" title="Translate lyrics">${ico(LYRIC_TRANSLATE_ICON)}</button>
           <button data-act="copy" title="Copy lyrics">${ico('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>')}</button>
           <button data-act="more" title="More">${ico('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>')}</button>`;
         bar.addEventListener('click', e => {
@@ -9245,6 +9264,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             case 'off-val':   this.nudgeOffset(0); break;
             case 'loop':      this.toggleLineLoop(); break;
             case 'focus':     this.toggleFocus(); break;
+            case 'translate': this.setLyricExtra('translate'); break;
+            case 'romanize':  this.setLyricExtra('romanize'); break;
+            case 'wrong':     openLyricsSearch(); break;
             case 'copy':      this.copyLyrics(); break;
             case 'more':      this.toggleAmMenu(); return;
             case 'search':    if (this.amSearch?.classList.contains('open')) this.closeAmSearch(); else this.openAmSearch(); break;
@@ -9252,9 +9274,10 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             case 'share':     this.shareLineCard(null); break;
             case 'lrc':       this.exportLrc(); break;
         }
-        if (['search', 'share', 'lrc'].includes(act)) this.closeAmMenu();
+        if (['search', 'share', 'lrc', 'wrong'].includes(act)) this.closeAmMenu();
     }
     refreshAmBar() {
+        this.syncLyricExtrasUi();
         if (typeof FullLyricsPlayer !== 'undefined') FullLyricsPlayer.syncSettingsLyrics();
         const mini = document.getElementById('playerEmbedLyricsContent');
         if (mini) {
@@ -9269,6 +9292,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         if (val) val.textContent = `${v > 0 ? '+' : ''}${v.toFixed(1)}s`;
         bar.querySelector('[data-act="loop"]')?.classList.toggle('on', !!this.amLoop);
         bar.querySelector('[data-act="focus"]')?.classList.toggle('on', !!this.amFocus);
+        bar.querySelector('[data-act="translate"]')?.classList.toggle('on', !!this.amTranslate);
+        bar.querySelector('[data-act="romanize"]')?.classList.toggle('on', !!this.amRomanize);
         this.amMenu?.querySelector('[data-act="search"]')?.classList.toggle('on', !!this.amSearch?.classList.contains('open'));
         const sl = this.amMenu?.querySelector('.yl-sp-label');
         if (sl) sl.textContent = 'Spacing: ' + ({ 0.6: 'Compact', 1: 'Normal', 1.6: 'Airy' }[this.amSpacing] || 'Normal');
@@ -9540,6 +9565,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           <button data-act="spacing"><span class="yl-sp-label">Spacing: Normal</span></button>
           <button data-act="search"><span>Search lyrics</span><i class="yl-chk"></i></button>
           <hr>
+          <button data-act="wrong"><span>Wrong lyrics? Search by name</span></button>
           <button data-act="share"><span>Save line as image</span></button>
           <button data-act="lrc"><span>Export .lrc</span></button>`;
         menu.addEventListener('click', e => {
@@ -9960,6 +9986,263 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             return animate(-top, force, duration, line);
         };
     }
+    // ---- instrumental breaks ----
+    // Line-synced lyrics only say when each line starts, so a line looks like it lasts
+    // until the next one and am-lyrics never sees a break. Before a long wait, end the
+    // line after a generous singing time so am-lyrics' dots fill the rest of the break.
+    withInstrumentalGaps(lines) {
+        if (!Array.isArray(lines) || lines.length < 2) return lines;
+        let out = lines;
+        for (let i = 0; i < lines.length - 1; i++) {
+            const line = lines[i];
+            const start = Number(line?.timestamp), end = Number(line?.endtime), nextStart = Number(lines[i + 1]?.timestamp);
+            if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(nextStart) || !Array.isArray(line.text)) continue;
+            if (!(line.isWordSynced === false || line.text.some(word => word?.lineSynced)) || line.backgroundText?.length) continue;
+            const text = this.lyricLineText(line).trim();
+            if (!text) continue;
+            // Words for spaced scripts, about two characters per beat for CJK.
+            const units = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(text) ? Array.from(text.replace(/\s+/g, '')).length / 2 : text.split(/\s+/).length;
+            const cut = start + Math.min(8000, Math.max(3500, 1500 + units * 600));
+            // Leave lines that already end on their own, and short waits.
+            if (end <= cut || end < nextStart - 1 || nextStart - cut < 8000) continue;
+            if (out === lines) out = lines.slice();
+            out[i] = { ...line, endtime: cut, text: line.text.map(word => ({ ...word, endtime: Math.min(Number(word?.endtime) || cut, cut) })) };
+        }
+        return out;
+    }
+    // Swaps the lines on screen without a loading state, keeping the current line in view.
+    async replaceAmLines(el, lines) {
+        el.lyrics = lines;
+        try { await el.updateComplete; } catch {}
+        if (this.amEl !== el || el.lyrics !== lines) return false;
+        this.hideAmChrome();
+        this._lastAmT = null;
+        this.amWordTimingStates = new WeakMap();
+        this.handleTimeUpdate();
+        this.jumpAmToCurrentLine(false, true);
+        return true;
+    }
+    // Upkeep loop: true when it swapped the lines this tick.
+    applyLyricGaps() {
+        const el = this.amEl;
+        if (!el?.isConnected || !this.amActive || el.isLoading || el.cachedIsUnsynced || !Array.isArray(el.lyrics) || !el.lyrics.length) return false;
+        if (this._lyricGapsFor === el.lyrics) return false;
+        const lines = this.withInstrumentalGaps(el.lyrics);
+        this._lyricGapsFor = lines;
+        if (lines === el.lyrics) return false;
+        this.replaceAmLines(el, lines);
+        return true;
+    }
+
+    // ---- translation / romanization (am-lyrics' own Google-backed helpers) ----
+    lyricLineText(line) {
+        return Array.isArray(line?.text) ? line.text.map(word => word?.text || '').join('') : String(line?.text || '');
+    }
+    lyricLineHasRomanization(line) {
+        return !!line?.romanizedText || (Array.isArray(line?.text) && line.text.some(word => word?.romanizedText));
+    }
+    setLyricExtra(kind, on) {
+        const prop = kind === 'translate' ? 'amTranslate' : 'amRomanize';
+        this[prop] = on === undefined ? !this[prop] : !!on;
+        this.setPref(kind === 'translate' ? 'youtify.dev.lyrics.translate' : 'youtify.dev.lyrics.romanize', this[prop]);
+        if (this[prop]) this._lyricExtrasAnnounce = kind;
+        if (!this.amActive || !this.amEl?.lyrics?.length) {
+            if (this[prop]) toast(kind === 'translate' ? 'Lyrics will be translated when they load' : 'Lyrics will be romanized when they load');
+            this._lyricExtrasAnnounce = null;
+        }
+        this.refreshAmBar();
+        this.applyLyricExtras();
+    }
+    // Letters from any script but latin (kana, hangul, cyrillic, arabic...).
+    lyricsUseOtherScripts(lines) {
+        if (!Array.isArray(lines) || !lines.length) return false;
+        if (this._scriptCheck?.lines !== lines) {
+            this._scriptCheck = { lines, other: lines.some(line => /(?!\p{Script=Latin})\p{L}/u.test(this.lyricLineText(line))) };
+        }
+        return this._scriptCheck.other;
+    }
+    syncLyricExtrasUi() {
+        const lines = this.amActive && Array.isArray(this.amEl?.lyrics) ? this.amEl.lyrics : this.parsedLines;
+        // Romanizing only does something for other scripts, so the button stays out of the way otherwise.
+        const romanizeUseful = !!this.amRomanize || this.lyricsUseOtherScripts(lines);
+        for (const [id, on, label] of [['fullLyricsTranslate', this.amTranslate, 'translation'], ['fullLyricsRomanize', this.amRomanize, 'romanization']]) {
+            const button = globalThis.document?.getElementById?.(id);
+            if (!button) continue;
+            button.setAttribute('aria-pressed', String(!!on));
+            button.title = `${on ? 'Hide' : 'Show'} ${label}`;
+            if (id === 'fullLyricsRomanize') button.hidden = !romanizeUseful;
+        }
+        const romanize = this.amBar?.querySelector('[data-act="romanize"]');
+        if (romanize) romanize.hidden = !romanizeUseful;
+    }
+    // Google's own guess at the language, from a short sample. null when it can't be reached.
+    async detectLyricsLanguage(lines) {
+        const text = lines.map(line => this.lyricLineText(line).trim()).filter(Boolean).join('\n').slice(0, 500);
+        if (!text) return null;
+        try {
+            const response = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=' + encodeURIComponent(text));
+            if (!response.ok) return null;
+            const data = await response.json();
+            return typeof data?.[2] === 'string' ? data[2].toLowerCase() : null;
+        } catch { return null; }
+    }
+    // Runs from the 400ms upkeep loop and after toggles; cheap when nothing is needed.
+    async applyLyricExtras() {
+        const el = this.amEl;
+        if (!el?.isConnected || !this.amActive || el.isLoading || !Array.isArray(el.lyrics) || !el.lyrics.length) return;
+        if (this._lyricExtrasUiFor !== el.lyrics) { this._lyricExtrasUiFor = el.lyrics; this.syncLyricExtrasUi(); }
+        const showT = !!this.amTranslate, showR = !!this.amRomanize;
+        if (!!el.showTranslation !== showT || !!el.showRomanization !== showR) {
+            el.showTranslation = showT; el.showRomanization = showR;
+            // Line heights change, so keep following the current line.
+            Promise.resolve(el.updateComplete).then(() => { if (this.amEl === el) this.jumpAmToCurrentLine(false, true); }).catch(() => {});
+        }
+        if (!showT && !showR) { this._lyricExtrasAnnounce = null; return; }
+        const lines = el.lyrics, done = this._lyricExtrasDone;
+        if (this._lyricExtrasBusy === lines) return;
+        if (done?.lines === lines && (!showT || done.translate) && (!showR || done.romanize)) return;
+        const announce = this._lyricExtrasAnnounce; this._lyricExtrasAnnounce = null;
+        const key = this.amTrackKey;
+        const finish = () => { this._lyricExtrasDone = { lines, translate: showT, romanize: showR }; };
+        const otherScripts = this.lyricsUseOtherScripts(lines);
+        let needT = showT && lines.some(line => !line?.translation && this.lyricLineText(line).trim());
+        const needR = showR && otherScripts && lines.some(line => !this.lyricLineHasRomanization(line) &&
+            /(?!\p{Script=Latin})\p{L}/u.test(this.lyricLineText(line)));
+        this._lyricExtrasBusy = lines;
+        let english = false, out = null;
+        try {
+            // Latin-only lyrics are often English already; one small request saves translating them into themselves.
+            if (needT && !otherScripts) {
+                english = await this.detectLyricsLanguage(lines) === 'en';
+                if (english) needT = false;
+            }
+            if (this.amEl !== el || el.lyrics !== lines || this.amTrackKey !== key) return;
+            if (!needT && !needR) {
+                finish();
+                if (announce === 'translate' && english) toast('These lyrics are already in English');
+                if (announce === 'romanize' && !otherScripts) toast('These lyrics are already in latin letters');
+                return;
+            }
+            if (announce) toast(announce === 'translate' ? 'Translating lyrics…' : 'Romanizing lyrics…');
+            try { out = await this.fetchLyricExtras(lines, { translate: needT, romanize: needR }); }
+            catch (error) { console.warn('[Lyrics] Translation / romanization failed', error); }
+        } finally { if (this._lyricExtrasBusy === lines) this._lyricExtrasBusy = null; }
+        if (this.amEl !== el || el.lyrics !== lines || this.amTrackKey !== key) return;
+        // Don't retry a failed song every 400ms; a new song or source gets a fresh try.
+        finish();
+        const merge = (line, extra) => {
+            if (!line || !extra) return line;
+            const text = this.lyricLineText(line).trim();
+            const next = { ...line };
+            if (!line.translation && extra.translation && extra.translation.trim() && extra.translation.trim() !== text) next.translation = extra.translation;
+            if (!this.lyricLineHasRomanization(line) && extra.romanizedText && extra.romanizedText.trim() && extra.romanizedText.trim() !== text) next.romanizedText = extra.romanizedText;
+            return next;
+        };
+        const merged = Array.isArray(out) ? lines.map((line, i) => merge(line, out[i])) : lines;
+        const changed = merged.some((line, i) => line.translation !== lines[i].translation || line.romanizedText !== lines[i].romanizedText);
+        if (!changed) {
+            if (announce) toast(announce === 'translate' ? "Couldn't translate these lyrics" : "Couldn't romanize these lyrics");
+            return;
+        }
+        // A hybrid keeps the unmerged provider lines too; give them the same extras.
+        const hybrid = el.__youtifyHybrid;
+        if (Array.isArray(hybrid?.baseLines)) {
+            const byText = new Map(merged.map((line, i) => [this.lyricLineText(lines[i]).trim(), line]));
+            hybrid.baseLines = hybrid.baseLines.map(line => merge(line, byText.get(this.lyricLineText(line).trim())));
+        }
+        this._lyricExtrasDone = { lines: merged, translate: showT, romanize: showR };
+        this._lyricExtrasUiFor = merged;
+        if (!await this.replaceAmLines(el, merged)) return;
+        // Keep them with the saved lyrics so the next play needs no lookup.
+        const track = queue?.[currentTrackIndex];
+        if (track && this.getLyricsTrackId(track) === key) {
+            const amData = this.captureAmData(el);
+            const parsedLines = this.amLinesToParsed(amData.lines);
+            this.rememberLyrics(track, { lyrics: parsedLines, parsedLines,
+                source: el.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics', amData });
+        }
+    }
+    // A detached am-lyrics does the lookups, so the one on screen never shows a
+    // loading state or loses its place.
+    async fetchLyricExtras(lines, { translate, romanize }) {
+        await loadAmLyrics();
+        const helper = document.createElement('am-lyrics');
+        helper.noAutoAlternates = false;
+        helper.lyrics = JSON.parse(JSON.stringify(lines));
+        if (romanize) { helper.showRomanization = true; await helper.applyRomanization(); }
+        if (translate) { helper.showTranslation = true; await helper.applyTranslation(); }
+        return helper.lyrics;
+    }
+
+    // ---- "wrong lyrics?" search by name ----
+    getLyricsQueryStore() {
+        try { const value = JSON.parse(localStorage.getItem('youtify.dev.lyrics.queries') || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+        catch { return {}; }
+    }
+    getLyricsQuery(track) {
+        const saved = track ? this.getLyricsQueryStore()[this.getLyricsTrackId(track)] : null;
+        return saved && typeof saved.title === 'string' && saved.title.trim() ? { title: saved.title.trim(), artist: String(saved.artist || '').trim() } : null;
+    }
+    setLyricsQuery(track, query) {
+        const store = this.getLyricsQueryStore(), key = this.getLyricsTrackId(track);
+        delete store[key];
+        if (query) store[key] = { title: query.title, artist: query.artist || '' };
+        const keys = Object.keys(store);
+        if (keys.length > 200) keys.slice(0, keys.length - 200).forEach(k => delete store[k]);
+        try { localStorage.setItem('youtify.dev.lyrics.queries', JSON.stringify(store)); } catch {}
+    }
+    // Looks the typed name up without touching what's on screen; only a hit replaces it.
+    async searchLyricsByName(title, artist) {
+        const track = queue?.[currentTrackIndex];
+        title = String(title || '').trim(); artist = String(artist || '').trim();
+        if (!track) return { ok: false, message: 'Play a song first.' };
+        if (!title) return { ok: false, message: 'Type the song title.' };
+        this.lyricsSearchAbort?.abort();
+        const controller = this.lyricsSearchAbort = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 45000);
+        let data = null;
+        try { data = await this.lookupPreloadedLyrics({ ...track, title, artist, __skipLyricsQuery: true }, controller.signal); }
+        catch (error) {
+            if (error?.name === 'AbortError') return { ok: false, message: this.lyricsSearchAbort === controller ? 'That took too long. Try again.' : '' };
+            console.warn('[Lyrics] Search by name failed', error);
+            return { ok: false, message: "Couldn't search right now. Try again." };
+        } finally {
+            clearTimeout(timeout);
+            if (this.lyricsSearchAbort === controller) this.lyricsSearchAbort = null;
+        }
+        if (!data) return { ok: false, message: `No lyrics found for "${title}"${artist ? ` by ${artist}` : ''}. Try another spelling.` };
+        if (!this.isCurrentLyricsTrack(track)) return { ok: false, message: 'The song changed. Try again.' };
+        this.setLyricsQuery(track, { title, artist });
+        await this.rememberLyrics(track, data);
+        this.cancelLyricsFetch();
+        this.loadCachedLyrics(data, 'search by name');
+        await this.renderCachedLyrics(data, track);
+        this.updateFetchButtonVisibility();
+        return { ok: true };
+    }
+    async resetLyricsSearch() {
+        const track = queue?.[currentTrackIndex];
+        if (!track) return;
+        this.setLyricsQuery(track, null);
+        this.cancelLyricsFetch();
+        // The saved copy came from the typed name, so look the song up fresh under its own.
+        await this.forgetSavedLyrics(track).catch(error => console.warn('[Lyrics] Could not forget saved lyrics', error));
+        this.isOpen = true;
+        await this.fetchLyrics(track, true);
+    }
+    async forgetSavedLyrics(track) {
+        const id = this.getLyricsTrackId(track);
+        this.cache.delete(id);
+        if (!this.db && this.dbReady) await this.dbReady;
+        if (!this.db) return;
+        await new Promise((resolve, reject) => {
+            const tx = this.db.transaction(['lyrics'], 'readwrite');
+            tx.objectStore('lyrics').delete(id);
+            tx.oncomplete = () => resolve();
+            tx.onerror = tx.onabort = () => reject(tx.error);
+        });
+    }
+
     setKaraokeEnabled(enabled) {
         this.karaokeEnabled = enabled;
         try { localStorage.setItem('youtify.dev.karaoke', enabled ? '1' : '0'); } catch (e) {}
@@ -10266,7 +10549,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     showNotFound(msg = 'No lyrics found') {
         const c = document.getElementById('lyricsContent');
         if (!c) return;
-        c.innerHTML = `<div class="lyrics-not-found"><div class="lyrics-empty-icon">😕</div><div>${this.escapeHtml(msg)}</div></div>`;
+        c.innerHTML = `<div class="lyrics-not-found"><div class="lyrics-empty-icon">😕</div><div>${this.escapeHtml(msg)}</div><button class="btn secondary lyrics-search-by-name" type="button" onclick="openLyricsSearch()">Search by name</button></div>`;
         this.updateFetchButtonVisibility();
     }
     showError(title, msg) {
@@ -10286,6 +10569,68 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
 function toggleLyrics() {
   if (lyricsManager) return lyricsManager.toggle();
 }
+
+// "Wrong lyrics?": look the song up again under the name the user types.
+function openLyricsSearch() {
+  const dialog = document.getElementById('lyricsSearchDialog');
+  const track = queue?.[currentTrackIndex];
+  if (!dialog || !lyricsManager) return;
+  if (!track) { toast('Play a song first'); return; }
+  document.getElementById('fullLyricsSettingsDialog')?.close();
+  const form = document.getElementById('lyricsSearchForm');
+  const query = lyricsManager.getLyricsQuery(track);
+  form.elements.title.value = query?.title || track.title || '';
+  form.elements.artist.value = query?.artist ?? (track.artist || '');
+  form.querySelector('[data-lyrics-search-reset]').hidden = !query;
+  setLyricsSearchStatus('');
+  setLyricsSearchBusy(false);
+  if (!dialog.open) dialog.showModal();
+  form.elements.title.focus();
+  form.elements.title.select();
+}
+
+function setLyricsSearchStatus(message, kind = '') {
+  const status = document.getElementById('lyricsSearchStatus');
+  if (!status) return;
+  status.textContent = message;
+  status.dataset.kind = kind;
+}
+
+function setLyricsSearchBusy(busy) {
+  const form = document.getElementById('lyricsSearchForm');
+  if (!form) return;
+  form.toggleAttribute('aria-busy', busy);
+  const submit = form.querySelector('[type="submit"]');
+  submit.disabled = busy;
+  submit.textContent = busy ? 'Searching…' : 'Search lyrics';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const dialog = document.getElementById('lyricsSearchDialog');
+  const form = document.getElementById('lyricsSearchForm');
+  if (!dialog || !form) return;
+  dialog.querySelector('[data-lyrics-search-close]')?.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => lyricsManager?.lyricsSearchAbort?.abort());
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!lyricsManager || form.hasAttribute('aria-busy')) return;
+    setLyricsSearchBusy(true);
+    setLyricsSearchStatus('Looking for lyrics…');
+    const result = await lyricsManager.searchLyricsByName(form.elements.title.value, form.elements.artist.value);
+    setLyricsSearchBusy(false);
+    if (result.ok) {
+      dialog.close();
+      toast('Lyrics updated');
+    } else {
+      setLyricsSearchStatus(result.message, 'error');
+      if (result.message) form.elements.title.focus();
+    }
+  });
+  form.querySelector('[data-lyrics-search-reset]')?.addEventListener('click', async () => {
+    dialog.close();
+    await lyricsManager?.resetLyricsSearch();
+  });
+});
 
 // ============================================================================
 // DEV SETTINGS PREFERENCES
@@ -11938,6 +12283,8 @@ const FullLyricsPlayer = (() => {
     elements.layout.value = overlay.dataset.layout;
     elements.hidePast.checked = hidePastLyrics;
     elements.karaoke.checked = !!lyricsManager?.karaokeEnabled;
+    elements.translate.checked = !!lyricsManager?.amTranslate;
+    elements.romanize.checked = !!lyricsManager?.amRomanize;
     elements.motion.checked = LyricsBackdrop.isMotionEnabled();
     dialog.showModal();
     settings.scrollTo({ top: 0, behavior: 'instant' });
@@ -12914,6 +13261,9 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('fullLyricsSwapSide')?.addEventListener('click', () => {
     FullLyricsPlayer.setPlayerSide(fullLyricsOverlay.dataset.playerSide === 'right' ? 'left' : 'right');
   });
+  document.getElementById('fullLyricsTranslate')?.addEventListener('click', () => lyricsManager?.setLyricExtra('translate'));
+  document.getElementById('fullLyricsRomanize')?.addEventListener('click', () => lyricsManager?.setLyricExtra('romanize'));
+  lyricsManager?.syncLyricExtrasUi?.();
   const pane = document.getElementById('fullLyricsContent');
   if (pane) {
     // An active line can finish while the pointer is still where the user clicked.
@@ -12958,6 +13308,8 @@ document.addEventListener('DOMContentLoaded', () => {
     switch (input.name) {
       case 'layout': FullLyricsPlayer.setLayout(input.value); break;
       case 'karaoke': lyricsManager?.setKaraokeEnabled(input.checked); break;
+      case 'translate': lyricsManager?.setLyricExtra('translate', input.checked); break;
+      case 'romanize': lyricsManager?.setLyricExtra('romanize', input.checked); break;
       case 'hidePast': FullLyricsPlayer.setHidePastLyrics(input.checked); break;
       case 'motion': LyricsBackdrop.setMotion(input.checked); break;
       case 'spacing': lyricsManager?.setSpacing(Number(input.value)); break;
@@ -13595,8 +13947,8 @@ function createSecondaryLyricsView(win,list,resume) {
       el.availableSources = [{ lines:data.lines,source:snapshot.provider,songwriters:snapshot.writers }];
       el.currentSourceIndex = 0;
       el.hasFetchedAllProviders = true;
-      el.showRomanization = data.lines.some(line => line.romanizedText || line.text?.some(word => word.romanizedText));
-      el.showTranslation = data.lines.some(line => line.translation);
+      el.showRomanization = !!manager.amRomanize && data.lines.some(line => line.romanizedText || line.text?.some(word => word.romanizedText));
+      el.showTranslation = !!manager.amTranslate && data.lines.some(line => line.translation);
       stylePipAm(el);
       el.addEventListener('line-click', event => {
         if (stale() || el.cachedIsUnsynced) return;
