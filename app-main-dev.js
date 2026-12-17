@@ -17818,21 +17818,33 @@ function closeLightbox(e) {
 }
 
 /* ---------- rendering ---------- */
+// Whether the reader was at the bottom before content grew. Measuring at image
+// load time is too late: the new image height already counts as distance.
+function watchChatPin(box) {
+  if (!box || box.__ycPinWatch) return;
+  box.__ycPinWatch = true;
+  box.addEventListener("scroll", () => {
+    box.__ycAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight <= 120;
+  }, { passive: true });
+}
 function keepChatPinnedAfterMedia(box, img) {
   if (!box || !img.isConnected || !box.contains(img)) return;
+  watchChatPin(box);
   // Recheck at callback time, not when the row was originally created.
-  if (box.scrollHeight - box.scrollTop - box.clientHeight <= 120) {
+  if (box.__ycAtBottom || box.scrollHeight - box.scrollTop - box.clientHeight <= 120) {
     const top = box.scrollTop;
     requestAnimationFrame(() => {
-      if (img.isConnected && box.contains(img) && Math.abs(box.scrollTop - top) < 2 &&
-          box.scrollHeight - box.scrollTop - box.clientHeight <= 120) {
+      if (img.isConnected && box.contains(img) && Math.abs(box.scrollTop - top) < 2) {
         box.scrollTop = box.scrollHeight;
+        box.__ycAtBottom = true;
       }
     });
   }
 }
 function scrollToBottom(box, smooth = false) {
   if (!box || !box.clientHeight) return;
+  watchChatPin(box);
+  box.__ycAtBottom = true;
   // Commit the scroll before the browser paints the newly visible chat.
   // A delayed RAF would expose the oldest rows and could override user scrolling.
   if (smooth) box.scrollTo({top:box.scrollHeight,behavior:"smooth"});

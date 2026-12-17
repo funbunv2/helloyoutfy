@@ -8790,6 +8790,11 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
     content-visibility: auto;
     contain-intrinsic-block-size: auto 64px;
   }
+  /* The newest rows must have real heights: with 64px placeholders, pinning to
+     the bottom lands short once they render taller, leaving the chat mid-history. */
+  :is(#ycThreadScroll, #ycRoomScroll, #ycNewsScroll) > .yc-msg:nth-last-child(-n + 50) {
+    content-visibility: visible;
+  }
 }
 
 
