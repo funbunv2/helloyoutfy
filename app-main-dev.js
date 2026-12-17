@@ -224,6 +224,42 @@ const CHANGELOG_DATA = {
 // BOOTSTRAP
 // ============================================================================
 console.log('It works now');
+
+/* Speed-ups switch (Settings > Player). Read once at startup; flipping it saves and
+   reloads, so a session runs either all of the speed-ups or none of them. Off runs the
+   original code. gate-dev.js reads the same key and times each launch for the
+   settings row. Code that tests may load on its own checks
+   `globalThis.window?.YoutifySpeedups?.on !== false` (on unless switched off). */
+window.YoutifySpeedups = (() => {
+  const KEY = 'youtify_speedups', LAUNCHES = 'youtify_speedups_launches';
+  let on = true;
+  try { on = localStorage.getItem(KEY) !== 'off'; } catch {}
+  const seconds = ms => (ms / 1000).toFixed(2) + ' s';
+  function render() {
+    const button = document.getElementById('speedupsBtn');
+    if (button) button.setAttribute('aria-checked', String(on));
+    const info = document.getElementById('speedupsLaunchInfo');
+    if (!info) return;
+    let launches = {};
+    try { launches = JSON.parse(localStorage.getItem(LAUNCHES) || '{}') || {}; } catch {}
+    const last = launches[launches.last], other = launches[launches.last === 'on' ? 'off' : 'on'];
+    if (!last) {
+      info.textContent = 'Launch times show here after you open Youtify while logged in.';
+      return;
+    }
+    info.textContent = `Last launch: ${seconds(last.ms)} with speed-ups ${launches.last}.` +
+      (other ? ` Last with them ${launches.last === 'on' ? 'off' : 'on'}: ${seconds(other.ms)}.` : '');
+  }
+  function toggle() {
+    try { localStorage.setItem(KEY, on ? 'off' : 'on'); } catch { return; }
+    location.reload();
+  }
+  window.addEventListener('youtify-launch-timed', render);
+  document.addEventListener('DOMContentLoaded', render);
+  if (document.readyState !== 'loading') render();
+  return Object.freeze({ on, toggle, render });
+})();
+
 let backgroundImages = '';
 try { backgroundImages = localStorage.getItem('youtifiy_bgimage') || ''; } catch (e) {}
 

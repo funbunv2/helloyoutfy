@@ -49,6 +49,13 @@ let launched = false;   // app code has been loaded
 let busy = false;       // a login/signup is in flight (ignore auth observer)
 let mode = "login";     // "login" | "signup"
 
+/* Speed-ups switch (Settings > Player in the app). Read once per page load; the
+   switch reloads the page. "off" runs the original loading code below. */
+const SPEEDUPS = (() => { try { return localStorage.getItem("youtify_speedups") !== "off"; } catch { return true; } })();
+let autoLaunch = false;                                   // signed straight back in, no login form
+let hiddenDuringLaunch = document.visibilityState === "hidden";
+document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenDuringLaunch = true; });
+
 /* ---------- helpers (match the chat's account scheme) ---------- */
 function usernameKey(raw) {
   return (raw || "").trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 24);
@@ -119,7 +126,7 @@ async function boot() {
   authfns.onAuthStateChanged(auth, (user) => {
     if (launched) { if (!user) location.reload(); return; }   // logged out from inside the app
     if (busy) return;                                          // login/signup handler will launch
-    if (user && localStorage.getItem("yc_name")) { launch(); return; }
+    if (user && localStorage.getItem("yc_name")) { autoLaunch = true; launch(); return; }
     if (user) { authfns.signOut(auth).catch(() => {}); return; }   // signed in but no chat name -> start clean
     showForm("login");
     const n = localStorage.getItem("yc_name"); if (n) $("gName").value = n;
@@ -226,6 +233,21 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
 }
+/* Time from opening the page to the app showing, for the speed-ups row in settings.
+   Only launches with no login form and no time in a background tab are comparable. */
+function recordLaunch() {
+  if (!autoLaunch || hiddenDuringLaunch) return;
+  try {
+    const key = "youtify_speedups_launches";
+    const launches = JSON.parse(localStorage.getItem(key) || "{}") || {};
+    const mode = SPEEDUPS ? "on" : "off";
+    launches[mode] = { ms: Math.round(performance.now()), at: Date.now() };
+    launches.last = mode;
+    localStorage.setItem(key, JSON.stringify(launches));
+  } catch { return; }
+  window.dispatchEvent(new Event("youtify-launch-timed"));
+}
+
 function setupLayoutEditor() {
   const app = document.querySelector("#app");
   const dialog = document.querySelector("#devLayoutCanvas");
@@ -700,10 +722,12 @@ async function loadApp() {
     setupLayoutEditor();
     const el = $("gate");
     if (el) el.remove();
+    recordLaunch();
   } catch (err) {
     console.error("[gate] couldn't load the app", err);
     insertedNodes.forEach(node => node.remove());
     launched = false;
+    autoLaunch = false;                   // a retried launch isn't a fair time
     showLoading("couldn't load the app — check your connection and try again");
     const retry = document.createElement('button');
     retry.type = 'button'; retry.textContent = 'Try again';
