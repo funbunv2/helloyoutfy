@@ -15037,6 +15037,7 @@ function endSessionLocal() {
   state.stats = {}; state.lastSeen = {}; state.typing = {};
   state.people = {}; state.threads = {}; state.groups = {};
   lastRoomMsgs = null; lastThreadMsgs = null; lastNewsMsgs = null;
+  clearStagedPic();
   for (const id of ["ycRoomScroll", "ycThreadScroll", "ycNewsScroll"]) {
     const box = $(id);
     if (box) { box.innerHTML = ""; box.__rows = new Map(); box.dataset.rendered = ""; box.inert = false; }
@@ -15966,7 +15967,9 @@ function maybeNotify(m, kind, threadUid, liveUpdate = false) {
     return;
   }
 
-  const body = imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") + (m.caption ? ": " + String(m.caption) : "") : plainFmt(previewText(m.text || ""));
+  const body = kind === "announce"
+    ? (String(m.text || "").trim() ? plainFmt(previewText(m.text)) : announcementImageOf(m) ? (m.gif ? "Posted a GIF" : "Posted a picture") : "")
+    : imageSrcOf(m) ? (m.gif ? "Sent a GIF" : "Sent a picture") + (m.caption ? ": " + String(m.caption) : "") : plainFmt(previewText(m.text || ""));
   if (kind === "announce") {
     notify("New announcement", body, "announce:" + m.key, () => openNotifiedChannel("announce",m.key), "Announcement", "news", m.key || String(ts), ts);
   } else if (kind === "room") {
@@ -17204,6 +17207,12 @@ body.performance-mode #ycPanel #ycSharePop {
 /* ---------- message helpers ---------- */
 const LEGACY_IMG_TAG = "[ThisIsAnImage]";
 
+/* announcement pictures only ever come from the admin panel: data: URLs or https */
+function announcementImageOf(m) {
+  const src = m && typeof m.image === "string" ? m.image : "";
+  return src.startsWith("data:image/") || /^https:\/\//i.test(src) ? src : null;
+}
+
 /* handles both the new {kind:"image"} payloads and the old inline-tag ones */
 function imageSrcOf(m) {
   if (m.image) return m.image;
@@ -17880,8 +17889,8 @@ function buildMessageRow(m, ctx) {
       bub.appendChild(img);
       if (m.caption) {
         const cap = document.createElement("div");
-        cap.style.cssText = "padding:6px 8px 3px;font-size:13.5px;line-height:1.4";
-        cap.textContent = m.caption;
+        cap.className = "yc-pic-caption";
+        richText(cap, String(m.caption), m.key);
         bub.appendChild(cap);
       }
     } else if (card) {
@@ -17923,6 +17932,37 @@ function buildMessageRow(m, ctx) {
         }
         bub.appendChild(wrap);
       }
+    }
+
+    // announcements can carry a picture under their text
+    const newsPic = isNews ? announcementImageOf(m) : null;
+    if (newsPic) {
+      const isGif = !!m.gif || /^data:image\/gif/i.test(newsPic);
+      const hasText = !!String(m.text || "").trim();
+      if (!hasText) bub.classList.add("img", "embed-only");
+      const pic = document.createElement("div");
+      pic.className = "yc-embed yc-news-pic" + (isGif ? " gif" : "");
+      const img = document.createElement("img");
+      img.alt = isGif ? "Announcement GIF" : "Announcement picture";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.title = "Click to view";
+      img.onload = () => { if (stick) keepChatPinnedAfterMedia(box, img); };
+      img.onclick = (e) => { e.stopPropagation(); openLightbox(newsPic); };
+      img.onerror = () => {
+        pic.remove();
+        bub.classList.remove("img", "embed-only");
+        if (!hasText) bub.textContent = "picture didn't load...";
+      };
+      img.src = newsPic;
+      pic.appendChild(img);
+      if (isGif) {
+        const tag = document.createElement("span");
+        tag.className = "yc-gif-tag";
+        tag.textContent = "GIF";
+        pic.appendChild(tag);
+      }
+      bub.appendChild(pic);
     }
 
     if (bub.__quote) { col.appendChild(bub.__quote); bub.__quote = null; }
@@ -18913,6 +18953,10 @@ function showView(v) {
   if (inp) inp.placeholder = v === "thread" ? ("message " + (state.openThread?.name || "")) : "message the room…";
   if (state.openThread?.name === "System") {inp.disabled = true; comp.style.display = "none";} else {inp.disabled = false; comp.style.display = (v === "room" || v === "thread") ? "flex" : "none";}
 
+  if (inp) inp.dataset.basePlaceholder = inp.placeholder;
+  syncStagedPic();
+  if (stagedPic && inp) inp.placeholder = "add a caption…";
+
   renderVisibleChat();
   if (v === "room" && canSee(v)) { markRoomRead(); scrollToBottom($("ycRoomScroll")); }
   if (v === "announce" && canSee(v)) { markNewsRead(); scrollToBottom($("ycNewsScroll"));  }
@@ -19094,6 +19138,9 @@ function setUploading(on, text) {
   const s = $("ycSendBtn");    if (s) s.disabled = !!on;
 }
 
+/* Picking, pasting or dropping a picture no longer fires it off straight away.
+   It gets shrunk, then parked above the composer with a preview (like every
+   other chat app) so you can add a caption, swap it, or bin it before sending. */
 async function handlePictureFile(file) {
   if (!file) return;
   if (state.sending) { say("Hang on, still sending the last one."); return; }
@@ -19101,31 +19148,116 @@ async function handlePictureFile(file) {
   if (!sessionStarted) { say("You need to log in to chat."); return; }
   if (state.kicked) { say("You've been removed from the chat."); return; }
   if (state.muted)  { say("You're muted in chat."); return; }
-
-  const target = (state.view === "thread" && state.openThread) ? { ...state.openThread } : null;
-
   if (compose.mode === "edit") { say("Finish or cancel your edit first."); return; }
-  const outgoing = consumeOutgoingReply();
-  const originalDraft = $("ycInput")?.value;
-  let delivered = false;
+  const scope = composeScope();
+  if (!scope) return;
 
-  setUploading(true, "resizing picture…");
+  const seq = ++stagingSeq;
+  stagedPic = null;
+  paintStagedPic({ loading: true, name: file.name });
   try {
     const { dataUrl: image, gif } = await prepareImage(file, {
       maxDim: IMG_MAX_DIM, maxBytes: IMG_MAX_BYTES, gifMaxBytes: GIF_MAX_BYTES
     });
-    setUploading(true, gif ? "sending GIF…" : "sending picture…");
+    if (seq !== stagingSeq) return;                     // replaced or cancelled meanwhile
+    if (composeScope() !== scope) { clearStagedPic(); return; }   // moved to another chat
+    stagedPic = { image, gif: !!gif, size: Math.round(image.length * 0.75), name: file.name || "", scope };
+    paintStagedPic();
+    $("ycInput")?.focus({ preventScroll: true });
+  } catch (err) {
+    if (seq !== stagingSeq) return;
+    console.error("[chat] picture failed", err);
+    clearStagedPic();
+    say(err && err.message ? "Can't use that picture — " + err.message : "Can't use that picture.");
+  } finally {
+    const el = $("ycPictureInput"); if (el) el.value = "";
+  }
+}
 
+let stagedPic = null;        // { image, gif, size, name, scope }
+let stagingSeq = 0;
+
+function composeScope() {
+  if (state.view === "thread" && state.openThread) return threadId(state.uid, state.openThread.uid);
+  return state.view === "room" ? "room" : null;
+}
+
+function clearStagedPic() {
+  stagingSeq++;
+  stagedPic = null;
+  paintStagedPic();
+}
+
+/* drop a parked picture if you've switched to a different conversation */
+function syncStagedPic() {
+  if (stagedPic && stagedPic.scope !== composeScope()) clearStagedPic();
+}
+
+function paintStagedPic(pending) {
+  const tray = $("ycPicTray");
+  const inp = $("ycInput");
+  if (!tray) return;
+  const on = !!(stagedPic || pending);
+  tray.hidden = !on;
+  $("ycComposeDock")?.classList.toggle("has-pic", on);
+  if (inp) {
+    if (!inp.placeholder.startsWith("add a caption")) inp.dataset.basePlaceholder = inp.placeholder;
+    inp.placeholder = on ? "add a caption…" : (inp.dataset.basePlaceholder || inp.placeholder);
+  }
+  const thumb = $("ycPicTrayThumb"), title = $("ycPicTrayTitle"), meta = $("ycPicTrayMeta");
+  if (!on) { if (thumb) thumb.removeAttribute("src"); return; }
+  tray.classList.toggle("loading", !stagedPic);
+  tray.classList.toggle("gif", !!stagedPic?.gif);
+  if (stagedPic) {
+    thumb.src = stagedPic.image;
+    thumb.alt = stagedPic.gif ? "GIF to send" : "Picture to send";
+    title.textContent = stagedPic.gif ? "GIF" : "Picture";
+    meta.textContent = fmtSize(stagedPic.size);
+  } else {
+    thumb.removeAttribute("src");
+    thumb.alt = "";
+    title.textContent = "Getting it ready…";
+    meta.textContent = pending?.name || "";
+  }
+}
+
+async function sendStagedPicture(captionRaw) {
+  const pic = stagedPic;
+  if (!pic) return;
+  if (state.sending) { say("Hang on, still sending the last one."); return; }
+  if (!state.ready || !state.name) return;
+  if (!sessionStarted) { say("You need to log in to chat."); return; }
+  if (state.kicked) { say("You've been removed from the chat."); return; }
+  if (state.muted)  { say("You're muted in chat."); return; }
+  if (pic.scope !== composeScope()) { clearStagedPic(); return; }
+
+  const target = (state.view === "thread" && state.openThread) ? { ...state.openThread } : null;
+  const caption = shortcodeToEmoji(String(captionRaw || "").trim()).slice(0, 1000);
+  const inp = $("ycInput");
+  const outgoing = consumeOutgoingReply();
+  let delivered = false;
+
+  // clear the composer straight away so it feels instant; put it back on failure
+  clearStagedPic();
+  if (inp) { inp.value = ""; autoGrow(); closeMentionPop(); stopTyping(); }
+
+  setUploading(true, pic.gif ? "sending GIF…" : "sending picture…");
+  try {
     const { ref, push, update } = dbfns;
     const payload = {
       uid: state.uid,
       name: state.name,
       kind: "image",
-      image,
-      gif: !!gif,
+      image: pic.image,
+      gif: !!pic.gif,
       text: "",
       ts: Date.now()
     };
+    if (caption) {
+      payload.caption = caption;
+      const mentions = findMentions(caption);
+      if (mentions.length) payload.mentions = mentions;
+    }
     if (outgoing.replyTo) payload.replyTo = outgoing.replyTo;
 
     if (target) {
@@ -19133,7 +19265,7 @@ async function handlePictureFile(file) {
       const pushed = await push(ref(db, `${msgsPath(tid)}`), payload);
       delivered = true;
       bumpThreadMeta(tid, pushed && pushed.key);   // tells other clients their cache is stale
-      const preview = gif ? "GIF" : "📷 Picture";
+      const preview = ((pic.gif ? "GIF" : "📷 Picture") + (caption ? ": " + previewText(caption) : "")).slice(0, 60);
       if (isGroupId(target.uid)) {
         await touchGroup(target.uid, preview, payload.ts);
       } else {
@@ -19151,12 +19283,15 @@ async function handlePictureFile(file) {
     }
   } catch (err) {
     console.error("[chat] picture failed", err);
-    if (!delivered && $("ycInput")?.value === originalDraft) restoreOutgoingReply(outgoing);
+    if (!delivered && composeScope() === pic.scope && !stagedPic && (!inp || !inp.value)) {
+      stagedPic = pic; paintStagedPic();
+      if (inp && caption) { inp.value = caption; autoGrow(); }
+      restoreOutgoingReply(outgoing);
+    }
     say(delivered ? "Picture sent, but thread preview couldn't update."
       : (err && err.message ? "Picture didn't send — " + err.message : "Picture didn't send."));
   } finally {
     setUploading(false);
-    const el = $("ycPictureInput"); if (el) el.value = "";
   }
 }
 
@@ -20037,6 +20172,10 @@ async function send(override) {
   const inp = $("ycInput");
   if (!inp) return;
   const isCard = typeof override === "string";   // share cards skip the composer box entirely
+  if (!isCard && stagedPic && compose.mode !== "edit") {
+    if (stagedPic.scope === composeScope()) { await sendStagedPicture(inp.value); return; }
+    clearStagedPic();   // parked in another conversation, never send it here
+  }
   const text = isCard ? override : shortcodeToEmoji(inp.value.trim());
   if (!text || !state.ready || !state.name) return;
   if (!sessionStarted) { say("You need to log in to chat."); return; }
@@ -20145,12 +20284,28 @@ function listenAnnouncement() {
     const bar = $("ycAnnounce");
     const closeBtn = $("ycAnnounceClose");
     if (closeBtn) closeBtn.style.display = "";
-    if (!a || !a.text) { if (bar) bar.classList.remove("show"); return; }
+    lastBanner = a && (a.text || a.image) ? a : null;
+    if (!lastBanner) { if (bar) bar.classList.remove("show"); return; }
     if (localStorage.getItem("yc_announce_dismissed") === String(a.id)) return;
-    $("ycAnnounceText").textContent = a.text;
+    $("ycAnnounceText").textContent = a.text || "";
+    setAnnouncePicture(a.image);
     bar.classList.add("show");
     bar.dataset.id = a.id;
   });
+}
+
+/* the persistent banner can carry a picture; command banners never do */
+let lastBanner = null;
+function setAnnouncePicture(src) {
+  const btn = $("ycAnnouncePic");
+  if (!btn) return;
+  const img = btn.querySelector("img");
+  const ok = typeof src === "string" && (src.startsWith("data:image/") || /^https:\/\//i.test(src));
+  btn.hidden = !ok;
+  $("ycAnnounce")?.classList.toggle("has-pic", ok);
+  if (!ok) { if (img) img.removeAttribute("src"); btn.onclick = null; return; }
+  if (img) { img.onerror = () => setAnnouncePicture(null); img.src = src; }
+  btn.onclick = () => openLightbox(src);
 }
 
 function dismissAnnouncement() {
@@ -20329,14 +20484,56 @@ function initAdmin() {
   /* ---------- broadcast ---------- */
   const text = () => ($a("ycAdmText").value || "").trim();
   const clearText = () => { $a("ycAdmText").value = ""; };
+  const clearBroadcast = () => { clearText(); clearPicture(); };
+
+  /* One picture can ride along with a banner or an announcement post. It goes
+     through the same shrinker as chat pictures, since everyone downloads it. */
+  let attached = null;      // { image, gif }
+  let attachBusy = false;
+  async function attachPicture(file) {
+    if (!file || attachBusy) return;
+    attachBusy = true;
+    renderAttach("Getting the picture ready…");
+    try {
+      const { dataUrl, gif } = await prepareImage(file, { maxDim: IMG_MAX_DIM, maxBytes: IMG_MAX_BYTES, gifMaxBytes: GIF_MAX_BYTES });
+      attached = { image: dataUrl, gif: !!gif };
+      renderAttach();
+    } catch (e) {
+      attached = null;
+      renderAttach(errMsg(e));
+    } finally {
+      attachBusy = false;
+    }
+  }
+  function clearPicture() {
+    attached = null;
+    const input = $a("ycAdmPicInput"); if (input) input.value = "";
+    renderAttach();
+  }
+  function renderAttach(note) {
+    const box = $a("ycAdmPic"); if (!box) return;
+    box.innerHTML = "";
+    box.hidden = !attached && !note;
+    if (attached) {
+      box.append(h("img", { src: attached.image, alt: "Attached picture" }),
+        h("span", { class: "pic-meta", text: (attached.gif ? "GIF" : "Picture") + " · " + fmtSize(Math.round(attached.image.length * 0.75)) }),
+        h("button", { type: "button", class: "dng", "aria-label": "Remove picture", onclick: clearPicture }, "Remove"));
+    } else if (note) {
+      box.append(h("span", { class: "pic-meta", text: note }));
+    }
+    const pick = $a("ycAdmPicBtn");
+    if (pick) { pick.textContent = attached ? "Change picture" : "Add picture"; pick.disabled = attachBusy && !attached; }
+  }
+  const imageFields = () => attached ? { image: attached.image, gif: attached.gif } : {};
 
   const sendBanner = () => guarded("Banner", async () => {
-    const t = text(); if (!t) return;
+    const t = text(); if (!t && !attached) return;
     const id = Date.now();
-    if (target() === "all") await dbSet(ref(db, `${ROOT}/announcement`), { text: t, id, ts: id });  // persistent
-    await pushCmd("announce", t);
-    logLine(`Banner → ${targetLabel()}: ${t}`);
-    clearText();
+    if (target() === "all") await dbSet(ref(db, `${ROOT}/announcement`), { text: t, id, ts: id, ...imageFields() });  // persistent
+    else if (attached) logLine("Pictures only show on banners sent to everyone, sending the text only.");
+    if (t) await pushCmd("announce", t);
+    logLine(`Banner → ${targetLabel()}: ${t || "(picture)"}${attached ? " + picture" : ""}`);
+    clearBroadcast();
   });
   const takeBannerDown = () => guarded("Take down", async () => {
     await remove(ref(db, `${ROOT}/announcement`));
@@ -20350,10 +20547,11 @@ function initAdmin() {
     clearText();
   });
   const postToNews = () => guarded("Post", async () => {
-    const t = text(); if (!t) return;
-    await push(ref(db, `${ROOT}/news`), { uid: SYS_UID, name: "Daniel", text: t, ts: Date.now(), system: true, kind: "announce" });
-    logLine(`Posted to announcements: ${t}`);
-    clearText();
+    const t = text(); if (!t && !attached) return;
+    // text stays a string even when it's empty: the reaction rules check for it
+    await push(ref(db, `${ROOT}/news`), { uid: SYS_UID, name: "Daniel", text: t, ts: Date.now(), system: true, kind: "announce", ...imageFields() });
+    logLine(`Posted to announcements: ${t || "(picture)"}${attached && t ? " + picture" : ""}`);
+    clearBroadcast();
   });
   const sendDM = (puid) => guarded("DM", async () => {
     const t = text(); if (!t) return;
@@ -20451,6 +20649,21 @@ function initAdmin() {
     });
     const themeIn = h("input", { type: "text", id: "ycAdmTheme", "aria-label": "Theme name", placeholder: "theme name" });
     const renameIn = h("input", { type: "text", id: "ycAdmRename", "aria-label": "New chat name", placeholder: "new chat name (pick a person)" });
+    const annText = h("textarea", { id: "ycAdmText", placeholder: "Announce an update or smth :\\" });
+    const picInput = h("input", { type: "file", id: "ycAdmPicInput", accept: "image/*", hidden: true, "aria-label": "Pick a picture" });
+    picInput.addEventListener("change", () => attachPicture(picInput.files && picInput.files[0]));
+    const imageFrom = (list) => [...(list || [])].find((f) => f && /^image\//i.test(f.type || ""));
+    annText.addEventListener("paste", (e) => {
+      const file = imageFrom([...(e.clipboardData?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()));
+      if (file) { e.preventDefault(); attachPicture(file); }
+    });
+    annText.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); annText.classList.add("drop"); } });
+    annText.addEventListener("dragleave", () => annText.classList.remove("drop"));
+    annText.addEventListener("drop", (e) => {
+      annText.classList.remove("drop");
+      const file = imageFrom(e.dataTransfer?.files);
+      if (file) { e.preventDefault(); attachPicture(file); }
+    });
 
     const navigation = h("nav", { class: "admin-nav", "aria-label": "Admin sections" });
     function page(key, label, ...cards) {
@@ -20494,7 +20707,12 @@ function initAdmin() {
             h("label", { for: "ycAdmTarget", text: "Send to" }), sel,
             h("div", { id: "ycAdmBanner" }),
             h("label", { for: "ycAdmText", text: "Announcement" }),
-            h("textarea", { id: "ycAdmText", placeholder: "Announce an update or smth :\\" }),
+            annText,
+            picInput,
+            h("div", { id: "ycAdmPic", class: "pic", hidden: true }),
+            h("div", { class: "row" },
+              h("button", { type: "button", id: "ycAdmPicBtn", onclick: () => { picInput.value = ""; picInput.click(); } }, "Add picture"),
+              h("span", { class: "hint", text: "or paste / drop one in the box. pictures go on banners and posts to everyone" })),
             h("div", { class: "row" },
               h("button", { class: "pri", type: "button", onclick: sendBanner }, "Show banner"),
               h("button", { type: "button", onclick: sendToast }, "Send as toast"),
@@ -20627,10 +20845,11 @@ function initAdmin() {
   function renderBanner() {
     const box = $a("ycAdmBanner"); if (!box) return;
     box.innerHTML = "";
-    if (!banner || !banner.text) return;
+    if (!banner || (!banner.text && !banner.image)) return;
     box.appendChild(h("div", { class: "banner" },
       h("div", { style: "opacity:.6;font-size:11px;margin-bottom:4px", text: "Banner currently showing" }),
-      h("div", { text: banner.text }),
+      banner.text ? h("div", { text: banner.text }) : null,
+      banner.image ? h("img", { src: banner.image, alt: "Banner picture" }) : null,
       h("div", { style: "margin-top:8px" }, mkBtn("Take it down", takeBannerDown, true))));
   }
 
@@ -20649,7 +20868,7 @@ function initAdmin() {
       const c = h("div", { class: "c" },
         h("div", { class: "hd" }, h("b", { text: m.system ? "system" : (m.name || who || "someone") }), ` · ${fmtTime(m.ts)}`));
       if (img) {
-        c.append(m.caption || "picture");
+        c.append(m.caption || (m.image && raw) || "picture");
         const im = h("img", { src: img, alt: "picture", style: "cursor:pointer" });
         im.addEventListener("click", () => window.open(img, "_blank"));
         c.append(im);
@@ -20720,6 +20939,8 @@ function runCommand(cmd) {
 
     case "announce":
       $("ycAnnounceText").textContent = p || "";
+      // a broadcast to everyone also lands in /announcement, which may have a picture
+      setAnnouncePicture(lastBanner && lastBanner.text === p ? lastBanner.image : null);
       $("ycAnnounce").classList.add("show");
       $("ycAnnounce").dataset.id = cmd.ts;
       if ($("ycAnnounceText").textContent.includes('Update Available!')) {
@@ -21525,6 +21746,7 @@ async function logOut() {
 /* ---------- wire up ---------- */
 window.YoutifyChat = {
   open, close, toggle, send,
+  clearStagedPicture: () => { clearStagedPic(); $("ycInput")?.focus({ preventScroll: true }); },
   refreshVisible,
   gateSubmit, gateSwitchMode, logOut,
   keysChanged,
@@ -21826,6 +22048,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // Ctrl/Cmd + Shift + C toggles the chat
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyC") { e.preventDefault(); toggle(); }
     if (e.key === "Escape") { closeReactPicker(); closeEmoji(); closeShare(); }
+    if (e.key === "Escape" && stagedPic && document.activeElement === $("ycInput") && !$("ycLightbox")?.classList.contains("show")) {
+      e.preventDefault();
+      clearStagedPic();
+    }
     if (e.key === "Escape" && $("ycLightbox") && $("ycLightbox").classList.contains("show")) {
       e.preventDefault();
       e.stopPropagation();

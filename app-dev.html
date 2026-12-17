@@ -3297,6 +3297,21 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
           <button class="x" type="button" onclick="YoutifyChat.cancelCompose()" title="Cancel" aria-label="Cancel"><span class="yc-cancel-glyph" aria-hidden="true">×</span><span class="yc-edit-cancel">Cancel</span></button>
         </div>
 
+        <div class="yc-pic-tray" id="ycPicTray" role="group" aria-label="Picture to send" hidden>
+          <span class="yc-pic-tray-frame">
+            <img id="ycPicTrayThumb" alt="" decoding="async">
+            <span class="yc-pic-tray-spin yc-spinner" aria-hidden="true"></span>
+          </span>
+          <span class="yc-pic-tray-body">
+            <span class="yc-pic-tray-title" id="ycPicTrayTitle">Picture</span>
+            <span class="yc-pic-tray-meta" id="ycPicTrayMeta"></span>
+          </span>
+          <button type="button" class="yc-pic-tray-swap" onclick="YoutifyChat.sendPicture()" title="Pick a different picture">Change</button>
+          <button type="button" class="yc-pic-tray-x" onclick="YoutifyChat.clearStagedPicture()" title="Remove picture" aria-label="Remove picture">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+
         <div class="yc-composer" id="ycComposer" style="display:none">
           <div class="yc-composer-inner">
             <button type="button" class="yc-attach" id="ycEmojiBtn" onclick="YoutifyChat.toggleEmoji(event)" title="Emoji" aria-controls="ycEmojiPop" aria-expanded="false">
@@ -5335,6 +5350,13 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
 #ycAdm .msg .c .hd{font-size:11.5px;opacity:.55;margin-bottom:2px}
 #ycAdm .msg .c img{display:block;max-width:140px;max-height:100px;border-radius:8px;margin-top:4px}
 #ycAdm .banner{border:1px solid var(--accent,#1db954);border-radius:10px;padding:10px;margin-top:10px;font-size:13px}
+#ycAdm .banner img{display:block;max-width:160px;max-height:100px;border-radius:8px;margin-top:6px}
+#ycAdm .pic{display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px;border:1px solid var(--layout-stroke);border-radius:12px;font-size:12.5px}
+#ycAdm .pic[hidden]{display:none}
+#ycAdm .pic img{width:64px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0}
+#ycAdm .pic .pic-meta{flex:1;min-width:0;color:var(--tool-muted)}
+#ycAdm .hint{font-size:12px;color:var(--tool-muted)}
+#ycAdm textarea.drop{border-color:var(--tool-accent);border-style:dashed}
 #ycAdm .ycAdmLogRow{font-size:12.5px;padding:3px 2px;display:flex;gap:8px}
 #ycAdm .ycAdmLogRow .t{opacity:.45;flex-shrink:0}
 #ycAdm .updbar{display:flex;align-items:center;gap:10px;padding:10px;margin-bottom:10px;border-radius:10px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);font-size:13px}
@@ -5487,6 +5509,7 @@ body.big-lyrics-layout.performance-mode #devConsole { background:var(--tool-surf
 <div class="yc-announce" id="ycAnnounce">
   <div class="yc-announce-inner">
     <span class="yc-announce-label">Announcement</span>
+    <button class="yc-announce-pic" id="ycAnnouncePic" type="button" aria-label="View the announcement picture" hidden><img alt="" decoding="async"></button>
     <span class="yc-announce-text" id="ycAnnounceText"></span>
     <span id="ycAnnounceUpBut"></span>
     <button class="yc-announce-close" id="ycAnnounceClose" onclick="YoutifyChat.dismissAnnouncement()">✕</button>

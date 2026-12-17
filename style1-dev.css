@@ -7056,6 +7056,52 @@ body.performance-mode #ycPanel #ycReactPicker {
   background: rgba(255,255,255,0.05); border: 1px solid var(--border);
   border-radius: 12px;
 }
+/* picture parked above the composer before it's sent */
+.yc-pic-tray {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 12px 6px; padding: 6px 6px 6px 6px;
+  background: var(--layout-inset-surface, rgba(255,255,255,0.05));
+  border: 1px solid var(--layout-edge, var(--border));
+  border-radius: 14px;
+  animation: ycPicTrayIn .22s cubic-bezier(.2,.8,.2,1);
+}
+.yc-pic-tray[hidden] { display: none; }
+body.yc-experimental-chat #ycWorkspace #ycPanel .yc-pic-tray { margin-inline: var(--yc-pane-gutter); }
+@keyframes ycPicTrayIn { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+.yc-pic-tray-frame {
+  position: relative; flex-shrink: 0; width: 56px; height: 56px;
+  border-radius: 10px; overflow: hidden; background: rgba(0,0,0,0.25);
+}
+.yc-pic-tray-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.yc-pic-tray-frame img:not([src]) { visibility: hidden; }
+.yc-pic-tray-spin { position: absolute; inset: 0; margin: auto; display: none; }
+.yc-pic-tray.loading .yc-pic-tray-spin { display: block; }
+.yc-pic-tray.gif .yc-pic-tray-frame::after {
+  content: "GIF"; position: absolute; left: 4px; bottom: 4px;
+  font-size: 9px; font-weight: 800; letter-spacing: .5px; padding: 1px 4px; border-radius: 4px;
+  background: rgba(0,0,0,0.6); color: #fff;
+}
+.yc-pic-tray-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.yc-pic-tray-title { font-size: 12.5px; font-weight: 700; color: var(--layout-ink, var(--text-primary)); }
+.yc-pic-tray-meta {
+  font-size: 11.5px; color: var(--layout-muted, var(--text-muted));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.yc-pic-tray-swap, .yc-pic-tray-x {
+  flex-shrink: 0; border: none; cursor: pointer; font: inherit; color: var(--layout-muted, var(--text-muted));
+  background: transparent; border-radius: 9px; transition: background .15s ease, color .15s ease;
+}
+.yc-pic-tray-swap { font-size: 12px; font-weight: 600; padding: 6px 9px; }
+.yc-pic-tray-x { display: grid; place-items: center; width: 30px; height: 30px; }
+.yc-pic-tray-x svg { width: 15px; height: 15px; }
+.yc-pic-tray-swap:hover, .yc-pic-tray-x:hover { background: var(--layout-active, rgba(255,255,255,0.08)); color: var(--layout-ink, var(--text-primary)); }
+.yc-pic-tray.loading .yc-pic-tray-swap { display: none; }
+@media (prefers-reduced-motion: reduce) { .yc-pic-tray { animation: none; } }
+body.performance-mode .yc-pic-tray { animation: none; }
+
+/* captions under sent pictures */
+.yc-msg-bubble.img .yc-pic-caption { padding: 6px 8px 3px; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+
 .yc-compose-chip .bar { width: 3px; align-self: stretch; border-radius: 2px; background: var(--accent); }
 .yc-compose-chip .body { flex: 1; min-width: 0; }
 .yc-compose-chip .lbl { display: block; font-size: 11px; font-weight: 700; color: var(--accent); }
@@ -7528,8 +7574,19 @@ body.performance-mode .yc-handle-wrap { background: var(--bg-tertiary) !importan
   border-radius: 8px; padding: 5px 11px; font-weight: 800; font-size: 14px; flex-shrink: 0;
 }
 
+.yc-announce-pic {
+  flex-shrink: 0; padding: 0; border: none; background: rgba(0,0,0,0.18);
+  width: 52px; height: 52px; border-radius: 10px; overflow: hidden; cursor: zoom-in;
+  margin: -6px 0;
+}
+.yc-announce-pic[hidden] { display: none; }
+.yc-announce-pic img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .2s ease; }
+.yc-announce-pic:hover img { transform: scale(1.06); }
+.yc-announce-pic:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
 @media (max-width: 900px) {
   .yc-announce-label { display: none; }
+  .yc-announce-pic { width: 42px; height: 42px; }
 }
 
 
@@ -8916,6 +8973,9 @@ body.performance-mode :is(.ym-confetti, .ym-input-ghost) { display: none; }
 #ycNewsScroll .yc-news-avatar svg { width: 16px; height: 16px; }
 #ycNewsScroll .yc-news-entry .yc-msg-meta { flex-wrap: wrap; }
 #ycNewsScroll .yc-news-entry .yc-msg-bubble { max-width: 100%; }
+#ycNewsScroll .yc-news-pic { margin-top: 8px; }
+#ycNewsScroll .yc-msg-bubble.embed-only .yc-news-pic { margin-top: 0; }
+#ycNewsScroll .yc-news-pic img { max-width: min(100%, 420px); max-height: 420px; width: auto; object-fit: contain; border-radius: 12px; }
 
 #ycNewsScroll .yc-news-entry .yc-reacts { gap: 4px; }
 #ycNewsScroll .yc-news-react-add {
