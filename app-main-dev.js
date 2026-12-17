@@ -11133,10 +11133,7 @@ document.addEventListener('DOMContentLoaded', () => {
 (function () {
   const options = {
     restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
-    hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false },
-    experimentalMotion: { key: 'youtify_dev_experimental_motion_v2', id: 'experimentalMotionBtn', defaultOn: false },
-    advancedMotion: { key: 'youtify_dev_advanced_motion_v1', id: 'advancedMotionBtn', defaultOn: false },
-    livelyMotion: { key: 'youtify_dev_lively_motion_v1', id: 'livelyMotionBtn' }
+    hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false }
   };
   const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
     try { const saved = localStorage.getItem(option.key); return [name, saved === null ? option.defaultOn !== false : saved === 'on']; }
@@ -11147,8 +11144,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let source = 'auto';
   try { const saved = localStorage.getItem(sourceKey); if (sources.has(saved)) source = saved; } catch {}
   function sync() {
-    window.YoutifyExperimentalMotion?.sync(values.experimentalMotion,values.advancedMotion);
-    window.YoutifyLively?.set(values.livelyMotion);
+    // All dev motion is part of the app now (no settings toggles). Reduced motion
+    // and Performance Mode still pause it inside each layer.
+    window.YoutifyExperimentalMotion?.sync(true,true);
+    window.YoutifyLively?.set(true);
     const modal=document.getElementById('settingsModal');if(modal)modal.inert=!modal.classList.contains('active');
     const select = document.getElementById('preferredLyricsSource');
     if (select) select.value = source;
@@ -22404,9 +22403,8 @@ function setDevMotionMenuOpen(menu, open, trigger) {
   }
 
   const calm = () => !root.classList.contains('yt-live') || matchMedia('(prefers-reduced-motion: reduce)').matches || document.body?.classList.contains('performance-mode');
-  const wanted = () => window.DevSettingsPreferences?.enabled('livelyMotion') !== false;
 
-  // Settings > Appearance > Lively Animations turns the whole layer on or off.
+  // Always on in dev; set(false) stays available for tests and debugging.
   function set(on) {
     root.classList.toggle('yt-live', !!on);
     if (!on) root.classList.remove('yt-playing');
@@ -22470,7 +22468,7 @@ function setDevMotionMenuOpen(menu, open, trigger) {
   }
 
   function start() {
-    set(wanted());
+    set(true);
     watchIcons();
     watchTheme();
     watchQueueAdds();
