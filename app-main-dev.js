@@ -12593,7 +12593,8 @@ const FullLyricsPlayer = (() => {
     overlay.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('full-lyrics-open');
     if (document.body.classList.contains('yc-chat-open')) window.YoutifyChat?.refreshVisible();
-    $('playerImg')?.focus({ preventScroll: true });
+    // Return focus without drawing a focus ring around the artwork after a mouse close.
+    $('playerImg')?.focus({ preventScroll: true, focusVisible: false });
 
     // If the normal lyrics panel is not open and the desktop embedded player
     // is not using lyrics, release the manager's live state so the existing
@@ -12631,17 +12632,18 @@ const BigLyricsMorph = (() => {
 
   const $ = id => document.getElementById(id);
 
-  // Each browser snapshot uses the ACTUAL miniature / fullscreen element.
-  // No copied sliders, text nodes, or hand-authored geometry animations.
+  // Only the artwork and the song name travel between the two views.
+  // Lyrics and controls have very different shapes on each side, so
+  // stretching their snapshots looks broken: they fade and slide instead.
   const pairs = [
     ['youtify-vt-art', '#player #playerImg', '#fullLyricsPlayer #fullLyricsArt'],
     ['youtify-vt-title', '#player #playerTitle', '#fullLyricsPlayer #fullLyricsTitle'],
-    ['youtify-vt-artist', '#player #playerArtist', '#fullLyricsPlayer #fullLyricsArtist'],
-    ['youtify-vt-progress', '#player .progress-section', '#fullLyricsPlayer .full-lyrics-progress-row'],
-    ['youtify-vt-transport', '#player .player-controls', '#fullLyricsPlayer .full-lyrics-buttons'],
-    ['youtify-vt-mute', '#player #volumebutton', '#fullLyricsPlayer #fullLyricsMute'],
-    ['youtify-vt-volume', '#player .player-right .volume-slider', '#fullLyricsPlayer #fullLyricsVolume'],
-    ['youtify-vt-lyrics', '#player #playerEmbedLyricsContent', '#fullLyricsPlayer #fullLyricsContent']
+    ['youtify-vt-artist', '#player #playerArtist', '#fullLyricsPlayer #fullLyricsArtist']
+  ];
+  // Big Lyrics' own pieces, animated on their own (in on open, out on close).
+  const stage = [
+    ['youtify-vt-lyrics', '#fullLyricsPlayer .full-lyrics-lyrics-side'],
+    ['youtify-vt-controls', '#fullLyricsPlayer .full-lyrics-controls']
   ];
 
   function supported() {
@@ -12649,26 +12651,7 @@ const BigLyricsMorph = (() => {
       !document.body.classList.contains('performance-mode') &&
       window.innerWidth > 860 &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-      typeof document.startViewTransition === 'function' &&
-      $('fullLyricsPlayer')?.dataset.layout !== 'minimal';
-  }
-
-  function miniLyricsVisible() {
-    const embed = $('playerEmbed');
-    const stage = $('playerEmbedStage');
-    const lyrics = $('playerEmbedLyricsContent');
-    if (!embed || !lyrics || stage?.classList.contains('flipped') ||
-        stage?.classList.contains('show-queue')) return false;
-    const rect = embed.getBoundingClientRect();
-    const style = getComputedStyle(embed);
-    if (style.display === 'none' || style.visibility === 'hidden' ||
-        rect.width < 100 || rect.height < 70 ||
-        rect.bottom < 70 || rect.top > window.innerHeight - 70 ||
-        rect.left > window.innerWidth - 50 || rect.right < 50) return false;
-    const am = lyricsManager?.amEl;
-    const rendered = lyricsManager?.amActive && am?.parentElement === lyrics
-      ? am.shadowRoot : lyrics;
-    return !!rendered?.querySelector('.lyrics-line:not(.lyrics-footer)');
+      typeof document.startViewTransition === 'function';
   }
 
   function visible(node) {
@@ -12728,30 +12711,20 @@ const BigLyricsMorph = (() => {
     cancel();
     if (opening === FullLyricsPlayer.isOpen()) return;
 
-    const motion=globalThis.window?.YoutifyExperimentalMotion;
-    if(motion?.active()){
-      const session=PlayerController.crossfadeSession;
-      session?.completeVisualUpdate?.();session?.transition?.skipTransition();session?.visualCleanup?.();
-      const small=()=> {
-        const mini=$('miniImg'),player=$('playerImg');
-        return $('miniPlayer')?.classList.contains('show')&&mini?.getClientRects().length ? mini : player;
-      };
-      motion.morphArtwork(opening?small():$('fullLyricsArt'),()=>changeNormally(opening),()=>opening?$('fullLyricsArt'):small(),{duration:720,easing:'cubic-bezier(.4,0,.2,1)'});
-      return;
-    }
-    if (!supported() || (opening && !miniLyricsVisible())) {
+    // A song crossfade owns its own view transition; finish it first.
+    const session = typeof PlayerController !== 'undefined' ? PlayerController.crossfadeSession : null;
+    session?.completeVisualUpdate?.(); session?.transition?.skipTransition(); session?.visualCleanup?.();
+    if (!supported()) {
       changeNormally(opening);
       return;
     }
-    // On exit, the original mini panel will reappear after closing; there
-    // are no cached destinations that can become stale during playback.
     const selected = selectPairs(opening);
-    if (!selected.some(pair => pair.name === 'youtify-vt-art') ||
-        !selected.some(pair => pair.name === 'youtify-vt-transport') ||
-        !selected.some(pair => pair.name === 'youtify-vt-lyrics')) {
+    if (!selected.some(pair => pair.name === 'youtify-vt-art')) {
       changeNormally(opening);
       return;
     }
+    const stageNodes = () => stage.map(([name, selector]) => [name, document.querySelector(selector)])
+      .filter(([, node]) => visible(node));
 
     const state = { revision: ++revision, cleaned: false, priorStyles: new Map(), transition: null };
     const name = (node, value) => {
@@ -12762,17 +12735,23 @@ const BigLyricsMorph = (() => {
 
     try {
       for (const pair of selected) name(pair.oldNode, pair.name);
+      // Closing: Big Lyrics' lyrics and controls leave on their own.
+      const leaving = opening ? [] : stageNodes();
+      for (const [value, node] of leaving) name(node, value + '-out');
       document.documentElement.classList.add(ROOT_CLASS);
       active = state;
       state.transition = document.startViewTransition(() => {
         if (state.revision !== revision) return;
         for (const pair of selected) name(pair.oldNode, 'none');
+        for (const [, node] of leaving) name(node, 'none');
         // View Transition callbacks run while rendering is suspended:
         // never await requestAnimationFrame here (it cannot run yet).
         changeNormally(opening);
         for (const pair of selected) {
           if (visible(pair.newNode)) name(pair.newNode, pair.name);
         }
+        // Opening: Big Lyrics' lyrics and controls arrive on their own.
+        if (opening) for (const [value, node] of stageNodes()) name(node, value + '-in');
       });
       state.transition.finished.then(() => cleanup(state), () => cleanup(state));
     } catch (error) {

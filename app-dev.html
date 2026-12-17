@@ -2264,57 +2264,62 @@ html.youtify-big-lyrics-view-transition #fullLyricsPlayer :is(
   opacity: 1 !important;
 }
 
-/* Only animate the actual positions and sizes of the shared elements.
-   The destination snapshot is visible for the entire move, so neither
-   side can fade out, blink, or double up halfway through. */
-@keyframes youtify-vt-old-root { to { opacity: 0; } }
-@keyframes youtify-vt-new-root { from { opacity: 0; } }
-html.youtify-big-lyrics-view-transition::view-transition-group(*) {
-  animation-duration: 600ms;
-  animation-timing-function: cubic-bezier(.22, 1, .36, 1);
+/* Big Lyrics open/close. The artwork and song name glide between their
+   two spots and crossfade; the rest of the app fades. Big Lyrics' lyrics and
+   controls rise in on open and sink away on close instead of being stretched
+   between shapes that don't match. */
+@keyframes youtify-vt-fade-out { to { opacity: 0; } }
+@keyframes youtify-vt-fade-in { from { opacity: 0; } }
+@keyframes youtify-vt-rise-in {
+  from { opacity: 0; transform: translateY(32px) scale(.97); filter: blur(8px); }
 }
-/* Blend the shared backdrop evenly through the root snapshots. */
+@keyframes youtify-vt-sink-out {
+  to { opacity: 0; transform: translateY(18px) scale(.985); filter: blur(6px); }
+}
+html.youtify-big-lyrics-view-transition::view-transition-group(*) {
+  animation-duration: 560ms;
+  animation-timing-function: cubic-bezier(.32, .72, 0, 1);
+}
+/* Equal, opposite fades with plus-lighter keep the shared backdrop steady.
+   A strong ease-out clears the old view out early, before Big Lyrics'
+   lyrics and controls rise in. */
 html.youtify-big-lyrics-view-transition::view-transition-old(root),
 html.youtify-big-lyrics-view-transition::view-transition-new(root) {
   mix-blend-mode: plus-lighter;
+  animation-duration: 300ms;
+  animation-timing-function: cubic-bezier(.2, 0, 0, 1);
+  animation-fill-mode: both;
 }
-html.youtify-big-lyrics-view-transition::view-transition-old(root) {
-  animation: 390ms ease-out both youtify-vt-old-root;
-}
-html.youtify-big-lyrics-view-transition::view-transition-new(root) {
-  animation: 390ms ease-out both youtify-vt-new-root;
-}
-html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-art),
+html.youtify-big-lyrics-view-transition::view-transition-old(root) { animation-name: youtify-vt-fade-out; }
+html.youtify-big-lyrics-view-transition::view-transition-new(root) { animation-name: youtify-vt-fade-in; }
+/* Text keeps its own proportions while the box moves, so it never stretches. */
 html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-title),
-html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-artist),
-html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-progress),
-html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-transport),
-html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-mute),
-html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-volume),
-html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-lyrics) {
-  animation: none !important;
-  opacity: 0;
-}
-html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-art),
 html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-title),
-html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-artist),
-html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-progress),
-html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-transport),
-html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-mute),
-html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-volume),
-html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-lyrics) {
-  animation: none !important;
-  opacity: 1;
+html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-artist),
+html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-artist) {
+  width: auto;
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
 }
-html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-lyrics),
-html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-transport) {
-  isolation: isolate;
+html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-lyrics-in),
+html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-controls-in) {
+  mix-blend-mode: normal;
+  animation: youtify-vt-rise-in 620ms cubic-bezier(.32, .72, 0, 1) both;
+}
+html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-lyrics-in) { animation-delay: 120ms; }
+html.youtify-big-lyrics-view-transition::view-transition-new(youtify-vt-controls-in) { animation-delay: 170ms; }
+html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-lyrics-out),
+html.youtify-big-lyrics-view-transition::view-transition-old(youtify-vt-controls-out) {
+  mix-blend-mode: normal;
+  animation: youtify-vt-sink-out 240ms cubic-bezier(.2, 0, 0, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
   html.youtify-big-lyrics-view-transition::view-transition-group(*),
   html.youtify-big-lyrics-view-transition::view-transition-old(*),
   html.youtify-big-lyrics-view-transition::view-transition-new(*) {
     animation-duration: .01ms !important;
+    animation-delay: 0s !important;
   }
 }
 /* Apply custom bounds only while a saved layout or preview is active. */

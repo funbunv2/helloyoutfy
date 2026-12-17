@@ -15,6 +15,17 @@ assert(!controllerCode.includes('setEnabled'), 'Animation cannot be disabled sep
 
 assert(html.includes('::view-transition-group(*)'), 'CSS view transition animation exists');
 
+if (dev) {
+  // Dev: only artwork and song name travel; lyrics and controls rise in / sink out.
+  for (const rule of ['::view-transition-new(youtify-vt-lyrics-in)', '::view-transition-new(youtify-vt-controls-in)',
+    '::view-transition-old(youtify-vt-lyrics-out)', '::view-transition-old(youtify-vt-controls-out)',
+    '::view-transition-new(youtify-vt-title)', '::view-transition-old(root)'])
+    assert(html.includes(rule), rule + ' is styled');
+  assert(!/youtify-vt-(?:progress|transport|mute|volume)/.test(html + controllerCode), 'mismatched controls are not stretched');
+  assert(/object-fit:\s*none/.test(html), 'moving text keeps its proportions');
+  assert(/html\.youtify-big-lyrics-view-transition #fullLyricsPlayer\s*,\s*html\.youtify-big-lyrics-view-transition #fullLyricsPlayer \*\s*\{\s*transition:\s*none\s*!important/.test(html),
+    'fullscreen CSS transitions do not compete with browser snapshots');
+} else {
 // Shared controls and lyrics should move continuously, without opacity
 // crossfades or an overlapping fullscreen entrance animation.
 const sharedNames = ['art', 'title', 'artist', 'progress',
@@ -39,6 +50,7 @@ assert(!/youtify-vt-(?:old|new)-(?:controls|lyrics)/.test(html),
   'shared element opacity keyframes were removed');
 assert(/html\.youtify-big-lyrics-view-transition #fullLyricsPlayer\s*,\s*html\.youtify-big-lyrics-view-transition #fullLyricsPlayer \*\s*\{\s*transition:\s*none\s*!important/.test(html),
   'fullscreen CSS transitions do not compete with browser snapshots');
+}
 
 
 const rect = (x = 0, y = 0, width = 200, height = 100) => ({
@@ -189,7 +201,7 @@ async function check(name, run) {
     const t = setup();
     t.controller.open();
     assert.equal(t.calls, 1);
-    assert.equal([...t.selectors.values()].filter(n => n.style.viewTransitionName.startsWith('youtify-vt-')).length, 8);
+    assert.equal([...t.selectors.values()].filter(n => n.style.viewTransitionName.startsWith('youtify-vt-')).length, dev ? 3 : 8);
     t.flush(); await Promise.resolve(); await Promise.resolve();
     assert(t.open); assert(t.clean());
     t.controller.close();
@@ -197,7 +209,22 @@ async function check(name, run) {
     assert(!t.open); assert(t.clean()); assert.equal(t.calls, 2);
     assert(t.movedBack > 0);
   });
-  for (const [name, options] of Object.entries({
+  // Dev only needs the artwork on screen, so these still get the transition.
+  if (dev) for (const [name, options] of Object.entries({
+    minimal: { minimal:true }, eqSelected: { eqSelected:true }, noLyrics: { noLyrics:true }, offscreen: { offscreen:true }
+  })) {
+    await check('artwork transition still runs: '+name, async () => {
+      const t = setup(options);
+      t.controller.open(); assert.equal(t.calls,1); t.flush(); await Promise.resolve(); await Promise.resolve();
+      assert(t.open); assert(t.clean());
+      t.controller.close(); t.flush(); await Promise.resolve(); await Promise.resolve();
+      assert(!t.open); assert(t.clean());
+    });
+  }
+  for (const [name, options] of Object.entries(dev ? {
+    layoutMissing: { layoutMissing:true }, unsupported: { unsupported:true },
+    mobile: { mobile:true }, reducedMotion: { reduceMotion:true }, performance: { performance:true }
+  } : {
     layoutMissing: { layoutMissing:true }, unsupported: { unsupported:true },
     minimal: { minimal:true }, mobile: { mobile:true },
     reducedMotion: { reduceMotion:true }, performance: { performance:true },
